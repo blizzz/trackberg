@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "configmodels.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSqlError>
+#include <QSqlQuery>
+
+namespace
+{
+QStringList fromJson(const QVariant &v)
+{
+    return QVariant(QJsonDocument::fromJson(v.toByteArray()).array().toVariantList()).toStringList();
+}
+
+QString toJson(const QVariant &v)
+{
+    QStringList list;
+    for (const auto &s : v.toStringList()) {
+        if (!s.trimmed().isEmpty()) {
+            list << s.trimmed();
+        }
+    }
+    return QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(list)).toJson(QJsonDocument::Compact));
+}
+
+bool exec(QSqlQuery &q)
+{
+    if (!q.exec()) {
+        qWarning() << "Query failed:" << q.lastQuery() << q.lastError().text();
+        return false;
+    }
+    return true;
+}
+}
+
+MapListModel::MapListModel(const QByteArrayList &keys, QObject *parent)
+    : QAbstractListModel(parent)
+    , m_keys(keys)
+{
+}
+
+int MapListModel::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : m_rows.size();
+}
+
+QVariant MapListModel::data(const QModelIndex &index, int role) const
+{
+    if (!checkIndex(index, CheckIndexOption::IndexIsValid)) {
+        return {};
+    }
+    return m_rows[index.row()].value(QString::fromLatin1(m_keys.value(role - Qt::UserRole)));
+}
+
+QHash<int, QByteArray> MapListModel::roleNames() const
+{
+    QHash<int, QByteArray> roles;
+    for (int i = 0; i < m_keys.size(); ++i) {
+        roles[Qt::UserRole + i] = m_keys[i];
+    }
+    return roles;
+}
+
+QVariantMap MapListModel::get(int row) const
+{
+    return m_rows.value(row);
+}
+
+int MapListModel::indexOfId(int id) const
+{
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (m_rows[i].value(QStringLiteral("id")).toInt() == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void MapListModel::setRows(QList<QVariantMap> rows)
+{
+    if (rows.size() == m_rows.size() && !rows.isEmpty()) {
+        m_rows = std::move(rows);
+        Q_EMIT dataChanged(index(0), index(m_rows.size() - 1));
+    } else {
+        beginResetModel();
+        m_rows = std::move(rows);
+        endResetModel();
+    }
+    Q_EMIT rowsUpdated();
+}
+
+BucketModel::BucketModel(QObject *parent)
+    : MapListModel({"id", "name", "repos", "repoIds"}, parent)
+{
+    reload();
+}
+
+void BucketModel::reload()
+{
+    QList<QVariantMap> rows;
+    QSqlQuery q(QStringLiteral("SELECT id, name FROM buckets ORDER BY sort, name COLLATE NOCASE"));
+    QSqlQuery r;
+    r.prepare(QStringLiteral("SELECT r.id, r.owner || '/' || r.name AS full FROM bucket_repos b JOIN repos r ON r.id = b.repo_id"
+                             " WHERE b.bucket_id = ? ORDER BY full COLLATE NOCASE"));
+    while (q.next()) {
+        QVariantList repos, repoIds;
+        r.addBindValue(q.value(0));
+        exec(r);
+        while (r.next()) {
+            repos << QVariantMap{{QStringLiteral("id"), r.value(0)}, {QStringLiteral("name"), r.value(1)}};
+            repoIds << r.value(0);
+        }
+        rows << QVariantMap{{QStringLiteral("id"), q.value(0)}, {QStringLiteral("name"), q.value(1)}, {QStringLiteral("repos"), repos}, {QStringLiteral("repoIds"), repoIds}};
+    }
+    setRows(rows);
+}
+
+int BucketModel::addBucket(const QString &name)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("INSERT INTO buckets (name, sort) VALUES (?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM buckets))"));
+    q.addBindValue(name.trimmed());
+    exec(q);
+    reload();
+    return q.lastInsertId().toInt();
+}
+
+void BucketModel::renameBucket(int id, const QString &name)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("UPDATE buckets SET name = ? WHERE id = ?"));
+    q.addBindValue(name.trimmed());
+    q.addBindValue(id);
+    exec(q);
+    reload();
+}
+
+void BucketModel::removeBucket(int id)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("DELETE FROM buckets WHERE id = ?"));
+    q.addBindValue(id);
+    exec(q);
+    reload();
+}
+
+void BucketModel::addRepo(int bucketId, const QString &nameWithOwner)
+{
+    const auto parts = nameWithOwner.split(QLatin1Char('/'));
+    if (parts.size() != 2) {
+        return;
+    }
+    QSqlQuery q;
+    q.prepare(QStringLiteral("INSERT INTO repos (owner, name) VALUES (?, ?)"));
+    q.addBindValue(parts[0]);
+    q.addBindValue(parts[1]);
+    exec(q);
+    q.prepare(QStringLiteral("INSERT OR IGNORE INTO bucket_repos SELECT ?, id FROM repos WHERE owner = ? AND name = ?"));
+    q.addBindValue(bucketId);
+    q.addBindValue(parts[0]);
+    q.addBindValue(parts[1]);
+    exec(q);
+    reload();
+}
+
+void BucketModel::removeRepo(int bucketId, int repoId)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("DELETE FROM bucket_repos WHERE bucket_id = ? AND repo_id = ?"));
+    q.addBindValue(bucketId);
+    q.addBindValue(repoId);
+    exec(q);
+    reload();
+}
+
+ViewModel::ViewModel(QObject *parent)
+    : MapListModel({"id", "name", "hideBots", "excludedAuthors", "includeLabels", "excludeLabels"}, parent)
+{
+    reload();
+}
+
+void ViewModel::reload()
+{
+    QList<QVariantMap> rows;
+    QSqlQuery q(QStringLiteral("SELECT id, name, hide_bots, excluded_authors, include_labels, exclude_labels FROM views ORDER BY name COLLATE NOCASE"));
+    while (q.next()) {
+        rows << QVariantMap{
+            {QStringLiteral("id"), q.value(0)},
+            {QStringLiteral("name"), q.value(1)},
+            {QStringLiteral("hideBots"), q.value(2).toBool()},
+            {QStringLiteral("excludedAuthors"), fromJson(q.value(3))},
+            {QStringLiteral("includeLabels"), fromJson(q.value(4))},
+            {QStringLiteral("excludeLabels"), fromJson(q.value(5))},
+        };
+    }
+    setRows(rows);
+}
+
+int ViewModel::addView(const QString &name)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("INSERT INTO views (name) VALUES (?)"));
+    q.addBindValue(name.trimmed());
+    exec(q);
+    reload();
+    return q.lastInsertId().toInt();
+}
+
+void ViewModel::saveView(int id, const QVariantMap &view)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("UPDATE views SET name = ?, hide_bots = ?, excluded_authors = ?, include_labels = ?, exclude_labels = ? WHERE id = ?"));
+    q.addBindValue(view.value(QStringLiteral("name")).toString().trimmed());
+    q.addBindValue(view.value(QStringLiteral("hideBots")).toBool());
+    q.addBindValue(toJson(view.value(QStringLiteral("excludedAuthors"))));
+    q.addBindValue(toJson(view.value(QStringLiteral("includeLabels"))));
+    q.addBindValue(toJson(view.value(QStringLiteral("excludeLabels"))));
+    q.addBindValue(id);
+    exec(q);
+    reload();
+}
+
+void ViewModel::removeView(int id)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("DELETE FROM views WHERE id = ?"));
+    q.addBindValue(id);
+    exec(q);
+    reload();
+}

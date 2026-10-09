@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.kirigamiaddons.formcard as FormCard
+import org.kde.trackberg
+
+FormCard.FormCardPage {
+    id: page
+
+    readonly property QQC2.StackView stack: QQC2.StackView.view
+
+    required property int viewId
+    readonly property var view: ViewModel.get(ViewModel.indexOfId(viewId))
+
+    title: view.name ?? ""
+
+    function split(text) {
+        return text.split(/[\s,]+/).filter(s => s.length > 0);
+    }
+
+    function save() {
+        ViewModel.saveView(viewId, {
+            name: nameField.text.trim() || view.name,
+            hideBots: botsSwitch.checked,
+            excludedAuthors: split(authorsField.text),
+            includeLabels: includeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
+            excludeLabels: excludeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
+        });
+        page.stack.pop();
+    }
+
+    FormCard.FormCard {
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        FormCard.FormTextFieldDelegate {
+            id: nameField
+            label: i18n("Name")
+            text: page.view.name ?? ""
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormSwitchDelegate {
+            id: botsSwitch
+            text: i18n("Hide bots")
+            description: i18n("Authors that GitHub marks as bots, or whose login ends in [bot]")
+            checked: page.view.hideBots ?? false
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormTextAreaDelegate {
+            id: authorsField
+            label: i18n("Excluded authors (logins, separated by spaces, commas or new lines)")
+            text: (page.view.excludedAuthors ?? []).join("\n")
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormTextFieldDelegate {
+            id: includeField
+            label: i18n("Only items with any of these labels (comma separated)")
+            text: (page.view.includeLabels ?? []).join(", ")
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormTextFieldDelegate {
+            id: excludeField
+            label: i18n("Hide items with any of these labels (comma separated)")
+            text: (page.view.excludeLabels ?? []).join(", ")
+        }
+    }
+
+    FormCard.FormCard {
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        FormCard.FormButtonDelegate {
+            text: i18n("Save")
+            icon.name: "document-save"
+            onClicked: page.save()
+        }
+        FormCard.FormButtonDelegate {
+            text: i18n("Delete view")
+            icon.name: "edit-delete"
+            onClicked: {
+                ViewModel.removeView(page.viewId);
+                page.stack.pop();
+            }
+        }
+    }
+}

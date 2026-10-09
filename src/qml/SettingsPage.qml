@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import org.kde.kirigami as Kirigami
+import org.kde.kirigamiaddons.formcard as FormCard
+import org.kde.trackberg
+
+FormCard.FormCardPage {
+    id: page
+
+    readonly property QQC2.StackView stack: QQC2.StackView.view
+
+    title: i18n("Settings")
+
+    FormCard.FormHeader {
+        title: i18n("GitHub")
+    }
+    FormCard.FormCard {
+        FormCard.FormPasswordFieldDelegate {
+            id: tokenField
+            label: i18n("Personal access token")
+            placeholderText: Syncer.hasToken ? i18n("Stored in the keychain") : "ghp_…"
+        }
+        FormCard.FormTextDelegate {
+            text: i18n("A fine-grained token with read-only access to public repositories is enough.")
+            textItem.wrapMode: Text.Wrap
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormButtonDelegate {
+            text: i18n("Save token")
+            icon.name: "document-save"
+            enabled: tokenField.text.trim().length > 0
+            onClicked: {
+                Syncer.setToken(tokenField.text);
+                tokenField.text = "";
+            }
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormSpinBoxDelegate {
+            label: i18n("Sync interval (minutes)")
+            from: 1
+            to: 1440
+            value: Syncer.intervalMinutes
+            onValueChanged: Syncer.intervalMinutes = value
+        }
+    }
+
+    FormCard.FormHeader {
+        title: i18n("Buckets")
+    }
+    FormCard.FormCard {
+        Repeater {
+            model: BucketModel
+            delegate: FormCard.FormButtonDelegate {
+                required property var model
+                required property string name
+                required property var repos
+                text: name
+                description: i18np("%1 repository", "%1 repositories", repos.length)
+                onClicked: page.stack.push(Qt.createComponent("org.kde.trackberg", "BucketPage"), { bucketId: model.id })
+            }
+        }
+        FormCard.FormButtonDelegate {
+            text: i18n("Add bucket")
+            icon.name: "list-add"
+            onClicked: {
+                const newId = BucketModel.addBucket(i18n("New bucket"));
+                page.stack.push(Qt.createComponent("org.kde.trackberg", "BucketPage"), { bucketId: newId });
+            }
+        }
+    }
+
+    FormCard.FormHeader {
+        title: i18n("Views")
+    }
+    FormCard.FormCard {
+        Repeater {
+            model: ViewModel
+            delegate: FormCard.FormButtonDelegate {
+                required property var model
+                required property string name
+                text: name
+                onClicked: page.stack.push(Qt.createComponent("org.kde.trackberg", "ViewPage"), { viewId: model.id })
+            }
+        }
+        FormCard.FormButtonDelegate {
+            text: i18n("Add view")
+            icon.name: "list-add"
+            onClicked: {
+                const newId = ViewModel.addView(i18n("New view"));
+                page.stack.push(Qt.createComponent("org.kde.trackberg", "ViewPage"), { viewId: newId });
+            }
+        }
+    }
+}

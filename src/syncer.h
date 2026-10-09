@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "githubclient.h"
+
+#include <QQmlEngine>
+#include <QTimer>
+
+class Syncer : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool hasToken READ hasToken NOTIFY hasTokenChanged)
+    Q_PROPERTY(int intervalMinutes READ intervalMinutes WRITE setIntervalMinutes NOTIFY intervalMinutesChanged)
+
+public:
+    explicit Syncer(QObject *parent = nullptr);
+
+    bool running() const;
+    QString status() const;
+    bool hasToken() const;
+    int intervalMinutes() const;
+    void setIntervalMinutes(int minutes);
+
+    Q_INVOKABLE void syncNow();
+    Q_INVOKABLE void setToken(const QString &token);
+    Q_INVOKABLE void validateRepo(const QString &fullName);
+
+Q_SIGNALS:
+    void runningChanged();
+    void statusChanged();
+    void hasTokenChanged();
+    void intervalMinutesChanged();
+    void dataChanged();
+    void repoValidated(const QString &input, bool ok, const QString &nameWithOwner, const QString &error);
+
+private:
+    struct Repo {
+        int id;
+        QString owner;
+        QString name;
+    };
+
+    QCoro::Task<> worker();
+    QCoro::Task<QString> syncConnection(Repo repo, bool isPr);
+    QCoro::Task<> doValidate(QString fullName);
+    void setStatus(const QString &status);
+
+    GithubClient m_client;
+    QTimer m_timer;
+    QList<Repo> m_queue;
+    QStringList m_errors;
+    int m_total = 0;
+    int m_done = 0;
+    int m_workers = 0;
+    QString m_status;
+};

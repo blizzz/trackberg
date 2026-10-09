@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.kirigamiaddons.formcard as FormCard
+import org.kde.trackberg
+
+FormCard.FormCardPage {
+    id: page
+
+    readonly property QQC2.StackView stack: QQC2.StackView.view
+
+    required property int bucketId
+    property var bucket: ({})
+    function reload() {
+        bucket = BucketModel.get(BucketModel.indexOfId(bucketId));
+    }
+    Component.onCompleted: reload()
+    property string error
+    property bool validating: false
+
+    title: bucket.name ?? ""
+
+    Connections {
+        target: BucketModel
+        function onRowsUpdated() { page.reload(); }
+    }
+
+    Connections {
+        target: Syncer
+        function onRepoValidated(input, ok, nameWithOwner, error) {
+            if (input !== repoField.text) {
+                return;
+            }
+            page.validating = false;
+            if (ok) {
+                BucketModel.addRepo(page.bucketId, nameWithOwner);
+                repoField.text = "";
+                page.error = "";
+                Syncer.syncNow();
+            } else {
+                page.error = error || i18n("Repository not found");
+            }
+        }
+    }
+
+    FormCard.FormCard {
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        FormCard.FormTextFieldDelegate {
+            label: i18n("Name")
+            text: page.bucket.name ?? ""
+            onEditingFinished: if (text.trim().length > 0 && text !== page.bucket.name) BucketModel.renameBucket(page.bucketId, text)
+        }
+    }
+
+    FormCard.FormHeader {
+        title: i18n("Repositories")
+    }
+    FormCard.FormCard {
+        Repeater {
+            model: page.bucket.repos ?? []
+            delegate: FormCard.AbstractFormDelegate {
+                id: repoDelegate
+                required property var modelData
+                background: null
+                contentItem: RowLayout {
+                    QQC2.Label {
+                        text: repoDelegate.modelData.name
+                        Layout.fillWidth: true
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "list-remove"
+                        text: i18n("Remove")
+                        display: QQC2.AbstractButton.IconOnly
+                        onClicked: BucketModel.removeRepo(page.bucketId, repoDelegate.modelData.id)
+                    }
+                }
+            }
+        }
+        FormCard.FormTextFieldDelegate {
+            id: repoField
+            label: i18n("Add repository")
+            placeholderText: "nextcloud/server"
+            status: page.error ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
+            statusMessage: page.error
+            enabled: !page.validating
+            onAccepted: addButton.clicked()
+        }
+        FormCard.FormButtonDelegate {
+            id: addButton
+            text: page.validating ? i18n("Checking…") : i18n("Add")
+            icon.name: "list-add"
+            enabled: repoField.text.indexOf("/") > 0 && !page.validating
+            onClicked: {
+                page.validating = true;
+                Syncer.validateRepo(repoField.text);
+            }
+        }
+    }
+
+    FormCard.FormCard {
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        FormCard.FormButtonDelegate {
+            text: i18n("Delete bucket")
+            icon.name: "edit-delete"
+            onClicked: {
+                BucketModel.removeBucket(page.bucketId);
+                page.stack.pop();
+            }
+        }
+    }
+}

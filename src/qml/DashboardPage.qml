@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import QtCore
+import org.kde.kirigami as Kirigami
+import org.kde.trackberg
+
+Kirigami.ScrollablePage {
+    id: page
+
+    property string scopeName
+    property var repoIds: []
+
+    title: scopeName || i18n("Trackberg")
+
+    readonly property var ranges: [
+        { text: i18n("Last 4 weeks"), days: 28 },
+        { text: i18n("Last 12 weeks"), days: 84 },
+        { text: i18n("Last 6 months"), days: 182 },
+        { text: i18n("Last 12 months"), days: 365 },
+        { text: i18n("Last 2 years"), days: 730 },
+        { text: i18n("Last 5 years"), days: 1826 },
+        { text: i18n("Custom"), days: -1 },
+    ]
+    readonly property bool custom: ranges[settings.rangeIndex].days < 0
+
+    property var viewOptions: []
+    function rebuildViews() {
+        const list = [{ id: 0, name: i18n("No filter") }];
+        for (let i = 0; i < ViewModel.rowCount(); ++i) {
+            list.push(ViewModel.get(i));
+        }
+        viewOptions = list;
+    }
+    Component.onCompleted: rebuildViews()
+    Connections {
+        target: ViewModel
+        function onRowsUpdated() { page.rebuildViews(); }
+    }
+    readonly property var currentView: viewOptions.find(v => v.id === settings.viewId) ?? viewOptions[0] ?? {}
+
+    function isoDate(d) {
+        return Qt.formatDate(d, "yyyy-MM-dd");
+    }
+    function parseDate(text) {
+        const d = new Date(text + "T00:00:00Z");
+        return isNaN(d.getTime()) ? null : d;
+    }
+
+    Settings {
+        id: settings
+        category: "Dashboard"
+        property int viewId: 0
+        property bool monthly: false
+        property int rangeIndex: 3
+        property string customFrom: page.isoDate(new Date(Date.now() - 365 * 86400000))
+        property string customTo: page.isoDate(new Date())
+    }
+
+    StatsModel {
+        id: stats
+        repoIds: page.repoIds
+        filter: page.currentView
+        monthly: settings.monthly
+        from: page.custom ? (page.parseDate(settings.customFrom) ?? new Date()) : new Date(Date.now() - page.ranges[settings.rangeIndex].days * 86400000)
+        to: page.custom ? (page.parseDate(settings.customTo) ?? new Date()) : new Date()
+    }
+
+    Connections {
+        target: Syncer
+        function onDataChanged() { stats.refresh(); }
+    }
+
+    actions: [
+        Kirigami.Action {
+            icon.name: "view-refresh"
+            text: Syncer.running ? i18n("Syncing…") : i18n("Sync now")
+            enabled: Syncer.hasToken && !Syncer.running
+            onTriggered: Syncer.syncNow()
+        }
+    ]
+
+    header: QQC2.ToolBar {
+        contentItem: Flow {
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.ComboBox {
+                model: page.viewOptions
+                textRole: "name"
+                valueRole: "id"
+                currentIndex: Math.max(0, page.viewOptions.findIndex(v => v.id === settings.viewId))
+                onActivated: settings.viewId = currentValue
+            }
+            QQC2.ComboBox {
+                model: page.ranges
+                textRole: "text"
+                currentIndex: settings.rangeIndex
+                onActivated: index => settings.rangeIndex = index
+            }
+            QQC2.TextField {
+                visible: page.custom
+                placeholderText: "YYYY-MM-DD"
+                text: settings.customFrom
+                inputMask: "9999-99-99"
+                onEditingFinished: if (page.parseDate(text)) settings.customFrom = text
+            }
+            QQC2.TextField {
+                visible: page.custom
+                placeholderText: "YYYY-MM-DD"
+                text: settings.customTo
+                inputMask: "9999-99-99"
+                onEditingFinished: if (page.parseDate(text)) settings.customTo = text
+            }
+            QQC2.ComboBox {
+                model: [i18n("Weekly"), i18n("Monthly")]
+                currentIndex: settings.monthly ? 1 : 0
+                onActivated: index => settings.monthly = index === 1
+            }
+        }
+    }
+
+    function hours(h) {
+        if (h < 0) return "–";
+        if (h < 48) return i18n("%1 h", Math.round(h));
+        return i18n("%1 d", Math.round(h / 24 * 10) / 10);
+    }
+
+    ColumnLayout {
+        spacing: Kirigami.Units.largeSpacing
+
+        Kirigami.PlaceholderMessage {
+            Layout.fillWidth: true
+            visible: page.repoIds.length === 0
+            icon.name: "folder-git"
+            text: Syncer.hasToken ? i18n("Select a bucket or repository") : i18n("Set a GitHub token in the settings")
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: Syncer.status !== ""
+            type: Kirigami.MessageType.Information
+            text: Syncer.status
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            visible: page.repoIds.length > 0
+            spacing: Kirigami.Units.largeSpacing
+
+            Repeater {
+                model: [
+                    { label: i18n("Issues opened"), value: stats.summary.issuesOpened },
+                    { label: i18n("Issues closed"), value: stats.summary.issuesClosed },
+                    { label: i18n("Open issues"), value: stats.summary.openIssues },
+                    { label: i18n("PRs opened"), value: stats.summary.prsOpened },
+                    { label: i18n("PRs merged"), value: stats.summary.prsMerged },
+                    { label: i18n("Open PRs"), value: stats.summary.openPrs },
+                    { label: i18n("First review (median / p90)"), value: page.hours(stats.summary.review.median) + " / " + page.hours(stats.summary.review.p90) },
+                    { label: i18n("Time to merge (median / p90)"), value: page.hours(stats.summary.merge.median) + " / " + page.hours(stats.summary.merge.p90) },
+                ]
+                delegate: Kirigami.AbstractCard {
+                    required property var modelData
+                    width: Kirigami.Units.gridUnit * 11
+                    contentItem: ColumnLayout {
+                        QQC2.Label {
+                            text: modelData.label
+                            color: Kirigami.Theme.disabledTextColor
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        Kirigami.Heading {
+                            text: modelData.value ?? "–"
+                            level: 2
+                        }
+                    }
+                }
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            visible: page.repoIds.length > 0
+            columns: page.width > Kirigami.Units.gridUnit * 50 ? 2 : 1
+            columnSpacing: Kirigami.Units.largeSpacing
+            rowSpacing: Kirigami.Units.largeSpacing
+
+            ChartCard {
+                title: i18n("Issues")
+                model: stats
+                series: [
+                    { role: "issuesOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor },
+                    { role: "issuesClosed", name: i18n("Closed"), color: Kirigami.Theme.negativeTextColor },
+                ]
+            }
+            ChartCard {
+                title: i18n("Pull requests")
+                model: stats
+                series: [
+                    { role: "prsOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor },
+                    { role: "prsMerged", name: i18n("Merged"), color: Kirigami.Theme.highlightColor },
+                    { role: "prsClosed", name: i18n("Closed unmerged"), color: Kirigami.Theme.negativeTextColor },
+                ]
+            }
+            ChartCard {
+                title: i18n("Open backlog")
+                model: stats
+                line: true
+                series: [
+                    { role: "openIssues", name: i18n("Open issues"), color: Kirigami.Theme.neutralTextColor },
+                    { role: "openPrs", name: i18n("Open PRs"), color: Kirigami.Theme.highlightColor },
+                ]
+            }
+            ChartCard {
+                title: i18n("Time to first review (median, by when the PR was opened)")
+                model: stats
+                formatValue: v => page.hours(v)
+                series: [
+                    { role: "reviewMedian", name: i18n("First review"), color: Kirigami.Theme.neutralTextColor },
+                ]
+            }
+            ChartCard {
+                title: i18n("Time to merge (median, by when the PR was merged)")
+                model: stats
+                formatValue: v => page.hours(v)
+                series: [
+                    { role: "mergeMedian", name: i18n("Merge"), color: Kirigami.Theme.highlightColor },
+                ]
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: page.repoIds.length > 0
+            spacing: Kirigami.Units.largeSpacing
+
+            Kirigami.AbstractCard {
+                Layout.fillWidth: true
+                contentItem: ColumnLayout {
+                    Kirigami.Heading {
+                        level: 3
+                        text: i18n("Top contributors")
+                    }
+                    GridLayout {
+                        columns: 4
+                        QQC2.Label { text: i18n("Author"); font.bold: true; Layout.fillWidth: true }
+                        QQC2.Label { text: i18n("PRs merged"); font.bold: true }
+                        QQC2.Label { text: i18n("PRs opened"); font.bold: true }
+                        QQC2.Label { text: i18n("Issues opened"); font.bold: true }
+                        Repeater {
+                            model: stats.contributors.reduce((cells, c) => cells.concat([c.author, c.prsMerged, c.prsOpened, c.issuesOpened]), [])
+                            delegate: QQC2.Label {
+                                required property var modelData
+                                required property int index
+                                text: modelData
+                                Layout.fillWidth: index % 4 === 0
+                                horizontalAlignment: index % 4 === 0 ? Text.AlignLeft : Text.AlignRight
+                            }
+                        }
+                    }
+                }
+            }
+
+            Kirigami.AbstractCard {
+                Layout.fillWidth: true
+                contentItem: ColumnLayout {
+                    Kirigami.Heading {
+                        level: 3
+                        text: i18np("%1 new contributor", "%1 new contributors", stats.newContributors.length)
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: stats.newContributors.join(", ")
+                    }
+                }
+            }
+        }
+    }
+}

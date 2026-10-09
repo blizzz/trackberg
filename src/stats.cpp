@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "stats.h"
+
+#include <QDateTime>
+#include <QHash>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTimeZone>
+
+#include <algorithm>
+#include <tuple>
+
+namespace
+{
+qint64 toTs(QDate d)
+{
+    return QDateTime(d, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch();
+}
+
+QString placeholders(qsizetype n)
+{
+    QStringList p(n, QStringLiteral("?"));
+    return p.join(QLatin1Char(','));
+}
+
+struct Where {
+    QString sql;
+    QVariantList binds;
+};
+
+Where buildWhere(const Stats::Filter &f)
+{
+    Where w;
+    QStringList ids;
+    for (int id : f.repoIds) {
+        ids << QString::number(id);
+    }
+    QStringList parts{QStringLiteral("i.repo_id IN (%1)").arg(ids.join(QLatin1Char(',')))};
+    if (f.hideBots) {
+        parts << QStringLiteral("i.author_is_bot = 0");
+    }
+    if (!f.excludedAuthors.isEmpty()) {
+        parts << QStringLiteral("i.author NOT IN (%1)").arg(placeholders(f.excludedAuthors.size()));
+        for (const auto &a : f.excludedAuthors) {
+            w.binds << a;
+        }
+    }
+    const auto labelClause = QStringLiteral("EXISTS (SELECT 1 FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number AND l.label IN (%1))");
+    if (!f.includeLabels.isEmpty()) {
+        parts << labelClause.arg(placeholders(f.includeLabels.size()));
+        for (const auto &l : f.includeLabels) {
+            w.binds << l;
+        }
+    }
+    if (!f.excludeLabels.isEmpty()) {
+        parts << QStringLiteral("NOT ") + labelClause.arg(placeholders(f.excludeLabels.size()));
+        for (const auto &l : f.excludeLabels) {
+            w.binds << l;
+        }
+    }
+    w.sql = parts.join(QStringLiteral(" AND "));
+    return w;
+}
+
+QDate alignStart(QDate d, Stats::Granularity g)
+{
+    return g == Stats::Granularity::Week ? d.addDays(1 - d.dayOfWeek()) : QDate(d.year(), d.month(), 1);
+}
+
+QDate nextStart(QDate d, Stats::Granularity g)
+{
+    return g == Stats::Granularity::Week ? d.addDays(7) : d.addMonths(1);
+}
+}
+
+Stats::Durations Stats::durations(QList<double> hours)
+{
+    Durations d;
+    d.count = hours.size();
+    if (hours.isEmpty()) {
+        return d;
+    }
+    std::sort(hours.begin(), hours.end());
+    const auto quantile = [&](double p) {
+        const double pos = p * (hours.size() - 1);
+        const auto lo = qsizetype(pos);
+        const auto hi = std::min(lo + 1, hours.size() - 1);
+        return hours[lo] + (hours[hi] - hours[lo]) * (pos - lo);
+    };
+    d.median = quantile(0.5);
+    d.p90 = quantile(0.9);
+    return d;
+}
+
+Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate from, QDate to, Granularity granularity, int topContributors)
+{
+    Result r;
+    if (filter.repoIds.isEmpty() || !from.isValid() || !to.isValid() || from > to) {
+        return r;
+    }
+
+    QList<qint64> bounds;
+    for (QDate d = alignStart(from, granularity); d <= to; d = nextStart(d, granularity)) {
+        Period p;
+        p.start = d;
+        r.periods << p;
+        bounds << toTs(d);
+    }
+    bounds << toTs(nextStart(r.periods.last().start, granularity));
+    const qint64 rangeStart = bounds.first();
+    const qint64 rangeEnd = bounds.last();
+    const auto n = r.periods.size();
+
+    // index of the period containing ts; -1 before the range, n after it
+    const auto periodOf = [&](qint64 ts) -> qsizetype {
+        return std::upper_bound(bounds.cbegin(), bounds.cend(), ts) - bounds.cbegin() - 1;
+    };
+
+    const Where where = buildWhere(filter);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT i.is_pr, i.author, i.created_at, i.closed_at, i.merged_at, i.first_review_at FROM items i"
+                             " WHERE %1 AND i.created_at < ? AND (i.closed_at IS NULL OR i.closed_at >= ?)")
+                  .arg(where.sql));
+    for (const auto &b : where.binds) {
+        q.addBindValue(b);
+    }
+    q.addBindValue(rangeEnd);
+    q.addBindValue(rangeStart);
+    if (!q.exec()) {
+        qWarning() << "Stats query failed:" << q.lastError().text();
+        return r;
+    }
+
+    QList<int> issueDelta(n + 1, 0);
+    QList<int> prDelta(n + 1, 0);
+    QList<QList<double>> reviewPer(n), mergePer(n);
+    QList<double> reviewAll, mergeAll;
+    QHash<QString, Contributor> contributors;
+
+    while (q.next()) {
+        const bool isPr = q.value(0).toBool();
+        const QString author = q.value(1).toString();
+        const qint64 created = q.value(2).toLongLong();
+        const bool closed = !q.value(3).isNull();
+        const qint64 closedAt = q.value(3).toLongLong();
+        const bool merged = !q.value(4).isNull();
+        const qint64 mergedAt = q.value(4).toLongLong();
+
+        const auto ci = periodOf(created);
+        if (ci >= 0 && ci < n) {
+            auto &c = contributors[author];
+            c.author = author;
+            if (isPr) {
+                ++r.periods[ci].prsOpened;
+                ++c.prsOpened;
+                if (!q.value(5).isNull()) {
+                    const double h = (q.value(5).toLongLong() - created) / 3600.0;
+                    reviewPer[ci] << h;
+                    reviewAll << h;
+                }
+            } else {
+                ++r.periods[ci].issuesOpened;
+                ++c.issuesOpened;
+            }
+        }
+
+        const auto cl = closed ? periodOf(closedAt) : n;
+        if (closed && cl >= 0 && cl < n) {
+            if (!isPr) {
+                ++r.periods[cl].issuesClosed;
+            } else if (merged) {
+                ++r.periods[cl].prsMerged;
+                auto &c = contributors[author];
+                c.author = author;
+                ++c.prsMerged;
+                const double h = (mergedAt - created) / 3600.0;
+                mergePer[cl] << h;
+                mergeAll << h;
+            } else {
+                ++r.periods[cl].prsClosed;
+            }
+        }
+
+        // open at the end of period k  <=>  max(ci,0) <= k < cl
+        auto &delta = isPr ? prDelta : issueDelta;
+        const auto first = std::max<qsizetype>(ci, 0);
+        const auto last = std::min<qsizetype>(cl, n);
+        if (first < last) {
+            ++delta[first];
+            --delta[last];
+        }
+    }
+
+    int openIssues = 0, openPrs = 0;
+    for (qsizetype k = 0; k < n; ++k) {
+        openIssues += issueDelta[k];
+        openPrs += prDelta[k];
+        r.periods[k].openIssues = openIssues;
+        r.periods[k].openPrs = openPrs;
+        r.periods[k].reviewHours = durations(reviewPer[k]);
+        r.periods[k].mergeHours = durations(mergePer[k]);
+    }
+    r.reviewHours = durations(reviewAll);
+    r.mergeHours = durations(mergeAll);
+
+    r.contributors = contributors.values();
+    std::sort(r.contributors.begin(), r.contributors.end(), [](const Contributor &a, const Contributor &b) {
+        return std::tie(a.prsMerged, a.prsOpened, a.issuesOpened, b.author) > std::tie(b.prsMerged, b.prsOpened, b.issuesOpened, a.author);
+    });
+    if (r.contributors.size() > topContributors) {
+        r.contributors.resize(topContributors);
+    }
+
+    QSqlQuery nq(db);
+    nq.prepare(QStringLiteral("SELECT i.author, MIN(i.created_at) AS first FROM items i WHERE %1"
+                              " GROUP BY i.author HAVING first >= ? AND first < ? ORDER BY first")
+                   .arg(where.sql));
+    for (const auto &b : where.binds) {
+        nq.addBindValue(b);
+    }
+    nq.addBindValue(rangeStart);
+    nq.addBindValue(rangeEnd);
+    if (nq.exec()) {
+        while (nq.next()) {
+            r.newContributors << nq.value(0).toString();
+        }
+    } else {
+        qWarning() << "New contributors query failed:" << nq.lastError().text();
+    }
+    return r;
+}

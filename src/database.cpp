@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "database.h"
+
+#include <QDebug>
+#include <QSqlError>
+#include <QSqlQuery>
+
+namespace
+{
+const char *const schemaV1[] = {
+    "CREATE TABLE repos (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, UNIQUE(owner, name) ON CONFLICT IGNORE)",
+    "CREATE TABLE sync_state (repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE, is_pr INTEGER NOT NULL,"
+    " cursor TEXT, full_done INTEGER NOT NULL DEFAULT 0, watermark INTEGER, PRIMARY KEY(repo_id, is_pr))",
+    "CREATE TABLE buckets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE bucket_repos (bucket_id INTEGER NOT NULL REFERENCES buckets(id) ON DELETE CASCADE,"
+    " repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE, PRIMARY KEY(bucket_id, repo_id))",
+    "CREATE TABLE items (repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE, number INTEGER NOT NULL,"
+    " is_pr INTEGER NOT NULL, author TEXT NOT NULL, author_is_bot INTEGER NOT NULL, created_at INTEGER NOT NULL,"
+    " closed_at INTEGER, merged_at INTEGER, updated_at INTEGER NOT NULL, first_review_at INTEGER,"
+    " PRIMARY KEY(repo_id, number))",
+    "CREATE INDEX items_created ON items(created_at)",
+    "CREATE INDEX items_closed ON items(closed_at)",
+    "CREATE INDEX items_author ON items(author)",
+    "CREATE TABLE item_labels (repo_id INTEGER NOT NULL, number INTEGER NOT NULL, label TEXT NOT NULL,"
+    " PRIMARY KEY(repo_id, number, label), FOREIGN KEY(repo_id, number) REFERENCES items(repo_id, number) ON DELETE CASCADE)",
+    "CREATE TABLE views (id INTEGER PRIMARY KEY, name TEXT NOT NULL, hide_bots INTEGER NOT NULL DEFAULT 0,"
+    " excluded_authors TEXT NOT NULL DEFAULT '[]', include_labels TEXT NOT NULL DEFAULT '[]',"
+    " exclude_labels TEXT NOT NULL DEFAULT '[]')",
+};
+}
+
+bool Database::migrate(QSqlDatabase db)
+{
+    QSqlQuery q(db);
+    q.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+    q.exec(QStringLiteral("PRAGMA user_version"));
+    const int version = q.next() ? q.value(0).toInt() : 0;
+    if (version >= 1) {
+        return true;
+    }
+    db.transaction();
+    for (const char *stmt : schemaV1) {
+        if (!q.exec(QString::fromLatin1(stmt))) {
+            qWarning() << "Schema error:" << q.lastError().text() << stmt;
+            db.rollback();
+            return false;
+        }
+    }
+    q.exec(QStringLiteral("PRAGMA user_version = 1"));
+    return db.commit();
+}
+
+bool Database::open(const QString &path)
+{
+    auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"));
+    db.setDatabaseName(path);
+    if (!db.open()) {
+        qWarning() << "Cannot open database" << path << db.lastError().text();
+        return false;
+    }
+    QSqlQuery q(db);
+    q.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
+    q.exec(QStringLiteral("PRAGMA synchronous = NORMAL"));
+    return migrate(db);
+}
