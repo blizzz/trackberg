@@ -1,0 +1,79 @@
+# AGENTS.md
+
+Guidance for coding agents working on Trackberg. Keep this file up to date when architecture, conventions or gotchas change.
+
+## What it is
+
+A Kirigami (KDE, Qt 6) desktop app showing GitHub issue and pull request statistics for user-defined **buckets** of repositories, plus a per-repository view. Named **views** are saved filters (hide bots, exclude authors, include/exclude labels) applicable to any bucket or repo. Stats only: no triage, no write access to GitHub. Inspired by juliusknorr/gh-org-dashboard. License: GPL-3.0-or-later. github.com only.
+
+## Stack
+
+C++20 + QML. Qt 6 (Quick, Sql/SQLite, Network), Kirigami, Kirigami Addons (FormCard), KQuickCharts, KI18n, QCoro6 (async/await for network), QtKeychain (token in KWallet). Build: CMake + ECM, `qt_add_qml_module` (QML is compiled into the binary, URI `org.kde.trackberg`). UI state persists via QtCore `Settings` (not KConfig).
+
+Target system: Arch Linux, Wayland only (no X11).
+
+## Layout
+
+```
+src/database.{h,cpp}      schema + migrations (PRAGMA user_version)
+src/stats.{h,cpp}         pure stats computation (no Qt GUI), unit tested
+src/statsmodel.{h,cpp}    QML list model wrapping Stats::compute
+src/githubclient.{h,cpp}  GraphQL POST, rate limit, retries
+src/syncer.{h,cpp}        QML singleton: full + incremental sync, token, timer
+src/configmodels.{h,cpp}  BucketModel, ViewModel singletons (MapListModel base)
+src/qml/                  Main, DashboardPage, ChartCard, SettingsPage, BucketPage, ViewPage
+autotests/statstest.cpp   QtTest for stats (in-memory SQLite fixture)
+```
+
+`trackbergcore` (database + stats) is a static lib shared by the app and the test.
+
+## Build, test, run
+
+```sh
+cmake -B build -G Ninja && cmake --build build && ctest --test-dir build
+cmake --build build-release          # Release build, prefix /usr/local
+```
+
+Install is done by **root**; always give the user the command with absolute paths:
+
+```sh
+install -Dm755 /home/nexx/repos/trackberg/build-release/bin/trackberg /usr/local/bin/trackberg
+```
+
+Never build as root. Runtime files (per user): `~/.local/share/trackberg/trackberg.sqlite`, `~/.config/trackberg/trackberg.conf`, token in KWallet service `trackberg`.
+
+## Architecture notes
+
+- **Data model:** `repos`, `sync_state(repo_id, is_pr, cursor, full_done, watermark)`, `buckets`, `bucket_repos`, `items(repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at)`, `item_labels`, `views`. Timestamps are UTC unix seconds. A repo is synced once even if in several buckets.
+- **Sync:** per repo, issues and PRs separately. Full sync pages `CREATED_AT ASC` and saves the cursor after every page (resumable). Watermark = time the full sync started minus 10 min. Incremental sync pages `UPDATED_AT DESC` and stops at the watermark. Issues 100/page, PRs 50/page (reviews(first:20), labels(first:30)). 3 repos concurrently. Pauses when rate limit < 200, retries 403/429/5xx. Any non-200 or `repository: null` is an error and must never be treated as an empty final page (that would mark the full sync done).
+- **Item semantics:** `closed_at` is only stored when state != OPEN (reopened issues keep a stale closedAt on GitHub). Deleted authors become `ghost`. Bot = `__typename == Bot` or login ends in `[bot]`. `first_review_at` = first submitted review not by the author and not by a bot.
+- **Stats:** `Stats::compute` loads the in-scope rows and buckets them in C++ (weekly periods start Monday UTC, or monthly). Backlog via a difference array. Median/p90 computed in C++. View filters become one SQL WHERE fragment with bound parameters. New contributors = authors whose first item in scope falls into the range. Runs on the GUI thread (30–85 ms on a 60k-item repo); move to a worker if it ever stutters.
+- **Known limits:** label filters use current labels, not historical; first review only looks at the first 20 reviews.
+
+## Conventions
+
+- Commit every verified change right away. Short messages. **No** `Co-Authored-By` line. Every commit needs the trailer `Assisted-by: AGENT_NAME:MODEL_VERSION`, e.g. `git commit --trailer "Assisted-by: Claude:claude-opus-5-5"`.
+- No code comments unless truly important. Small changesets. Reuse before re-implementing.
+- Never commit build directories (`build*/` is ignored).
+
+## QML / Kirigami gotchas (learned the hard way)
+
+- Do **not** call `applicationWindow()` in pages pushed onto `pageStack.layers`; it is undefined there. Pages use `readonly property QQC2.StackView stack: QQC2.StackView.view` and `page.stack.push/pop`.
+- A full model reset (`beginResetModel`) while layer pages are open breaks Kirigami's back button. `MapListModel::setRows` updates in place (`dataChanged`) when the row count is unchanged and always emits `rowsUpdated()`; QML listens to `onRowsUpdated`, not `onModelReset`.
+- Sidebar selection must close layers (`Main.qml: selectScope` → `closeLayers`), otherwise the dashboard stays hidden under Settings.
+- `required` properties work with `layers.push(component, { prop: value })`.
+- `Array.prototype.flatMap` failed in the QML JS engine here; use `reduce`.
+- KQuickCharts: `ChartAxisSource` bound to a chart inside a `Loader` did not update, so y-axis labels and grid lines are drawn manually in `ChartCard.qml`. Legend values were misleading and are hidden. Y range is set explicitly via `StatsModel.maxOf()`.
+- A property named `id` is invalid in QML; delegates use `required property var model` and `model.id`.
+
+## Testing the UI without a desktop session
+
+The agent sandbox has no Wayland session and no DBus (so the keychain fails there; that is expected).
+
+- `QT_QPA_PLATFORM=offscreen` uses the software scenegraph, which does **not** draw KQuickCharts. Use a headless compositor instead:
+  `XDG_RUNTIME_DIR=<scratch>/rt kwin_wayland --virtual --socket NAME --width 1300 --height 1000 --no-lockscreen --no-global-shortcuts &`
+  then run with `WAYLAND_DISPLAY=NAME QT_QPA_PLATFORM=wayland`.
+- Always set `QT_FORCE_STDERR_LOGGING=1`, otherwise Qt logs (and QML errors) go to journald.
+- For screenshots/click tests, patch a **scratch copy** of `main.cpp` (never the repo) to run JS steps via `QQmlExpression` in the root context, synthesize mouse clicks and save `grabWindow()` images. Use `XDG_DATA_HOME`/`XDG_CONFIG_HOME` pointing to scratch dirs.
+- Sync logic can be tested against a local Python mock GraphQL server with a scratch build whose API URL is patched.
+- The user can verify against real GitHub (e.g. merged PR counts matched GitHub search).
