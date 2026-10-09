@@ -77,3 +77,12 @@ The agent sandbox has no Wayland session and no DBus (so the keychain fails ther
 - For screenshots/click tests, patch a **scratch copy** of `main.cpp` (never the repo) to run JS steps via `QQmlExpression` in the root context, synthesize mouse clicks and save `grabWindow()` images. Use `XDG_DATA_HOME`/`XDG_CONFIG_HOME` pointing to scratch dirs.
 - Sync logic can be tested against a local Python mock GraphQL server with a scratch build whose API URL is patched.
 - The user can verify against real GitHub (e.g. merged PR counts matched GitHub search).
+
+## Verifying data against GitHub
+
+Verified on 2026-10-09 with the user's real cache (4 nextcloud repos, ~22k items): totals, monthly opened/closed/merged counts and open counts all match, once GitHub search quirks are accounted for. Use the public REST search API (`/search/issues`, works without a token at 10 req/min) and the REST item APIs as ground truth. Known search quirks, which are **not** Trackberg bugs:
+
+- Search omits **PRs** by deleted accounts (`ghost`), but includes their **issues**. The repository connections Trackberg syncs include both.
+- Search can undercount closed-unmerged PRs (`is:unmerged is:closed closed:...`); the REST pulls API confirmed Trackberg's values.
+- Search date qualifiers compare against UTC dates, same as Trackberg's buckets.
+- `nextcloud-command` is a regular user account, not a GitHub Bot; exclude it via a view.
