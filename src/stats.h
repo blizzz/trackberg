@@ -37,6 +37,7 @@ struct Period {
     int openPrs = 0;
     Durations reviewHours;
     Durations mergeHours;
+    Durations replyHours;
 };
 
 struct Contributor {
@@ -50,6 +51,8 @@ struct Result {
     QList<Period> periods;
     Durations reviewHours;
     Durations mergeHours;
+    Durations replyHours;
+    int waitingForReply = 0;
     QList<Contributor> contributors;
     QStringList newContributors;
 };
@@ -74,6 +77,7 @@ struct Item {
     qint64 closed = 0;
     qint64 merged = 0;
     qint64 firstReview = 0;
+    qint64 firstReply = 0;
     QStringList labels;
 };
 

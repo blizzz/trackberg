@@ -33,6 +33,7 @@ public:
         OpenPrsRole,
         ReviewMedianRole,
         MergeMedianRole,
+        ReplyMedianRole,
     };
 
     explicit StatsModel(QObject *parent = nullptr);

@@ -20,7 +20,8 @@ const auto itemFields = QStringLiteral("number title state createdAt closedAt up
 QString connectionQuery(bool isPr)
 {
     const QString connection = isPr ? QStringLiteral("pullRequests(first: 50") : QStringLiteral("issues(first: 100");
-    const QString extra = isPr ? QStringLiteral(" mergedAt reviews(first: 20) { nodes { submittedAt author { __typename login } } }") : QString();
+    const QString extra = isPr ? QStringLiteral(" mergedAt reviews(first: 20) { nodes { submittedAt author { __typename login } } }")
+                               : QStringLiteral(" comments(first: 20) { nodes { createdAt author { __typename login } } }");
     return QStringLiteral(
                "query($owner: String!, $name: String!, $cursor: String, $field: IssueOrderField!, $dir: OrderDirection!) {"
                " repository(owner: $owner, name: $name) { issueTotal: issues { totalCount } prTotal: pullRequests { totalCount } %1, after: $cursor, orderBy: {field: $field, direction: $dir}) {"
@@ -82,25 +83,28 @@ bool isBot(const QJsonObject &actor)
         || actor.value(QStringLiteral("login")).toString().endsWith(QLatin1String("[bot]"));
 }
 
+// earliest entry of `connection` by someone other than the author and not a bot
+QVariant firstByOther(const QJsonObject &node, const QString &connection, const QString &dateField, const QString &author)
+{
+    const auto entries = node.value(connection).toObject().value(QStringLiteral("nodes")).toArray();
+    for (const auto &e : entries) {
+        const auto entry = e.toObject();
+        const auto who = entry.value(QStringLiteral("author")).toObject();
+        if (entry.value(dateField).isString() && !isBot(who) && who.value(QStringLiteral("login")).toString() != author) {
+            return ts(entry.value(dateField));
+        }
+    }
+    return QVariant(QMetaType::fromType<qint64>());
+}
+
 bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, int repoId, bool isPr, const QJsonObject &n)
 {
     const auto authorObj = n.value(QStringLiteral("author")).toObject();
     const QString author = authorObj.isEmpty() ? QStringLiteral("ghost") : authorObj.value(QStringLiteral("login")).toString();
     const bool open = n.value(QStringLiteral("state")).toString() == QLatin1String("OPEN");
 
-    QVariant firstReview(QMetaType::fromType<qint64>());
-    if (isPr) {
-        const auto reviews = n.value(QStringLiteral("reviews")).toObject().value(QStringLiteral("nodes")).toArray();
-        for (const auto &r : reviews) {
-            const auto review = r.toObject();
-            const auto reviewer = review.value(QStringLiteral("author")).toObject();
-            if (review.value(QStringLiteral("submittedAt")).isString() && !isBot(reviewer)
-                && reviewer.value(QStringLiteral("login")).toString() != author) {
-                firstReview = ts(review.value(QStringLiteral("submittedAt")));
-                break;
-            }
-        }
-    }
+    const QVariant firstReview = firstByOther(n, QStringLiteral("reviews"), QStringLiteral("submittedAt"), author);
+    const QVariant firstReply = firstByOther(n, QStringLiteral("comments"), QStringLiteral("createdAt"), author);
 
     const int number = n.value(QStringLiteral("number")).toInt();
     item.addBindValue(repoId);
@@ -113,6 +117,7 @@ bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, int repo
     item.addBindValue(tsOrNull(n.value(QStringLiteral("mergedAt"))));
     item.addBindValue(ts(n.value(QStringLiteral("updatedAt"))));
     item.addBindValue(firstReview);
+    item.addBindValue(firstReply);
     item.addBindValue(n.value(QStringLiteral("title")).toString());
     if (!item.exec()) {
         qWarning() << "Storing item failed:" << item.lastError().text();
@@ -380,7 +385,7 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
 
         db.transaction();
         QSqlQuery item(db), delLabels(db), label(db);
-        item.prepare(QStringLiteral("INSERT OR REPLACE INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, title) VALUES (?,?,?,?,?,?,?,?,?,?,?)"));
+        item.prepare(QStringLiteral("INSERT OR REPLACE INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, first_reply_at, title) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"));
         delLabels.prepare(QStringLiteral("DELETE FROM item_labels WHERE repo_id = ? AND number = ?"));
         label.prepare(QStringLiteral("INSERT OR IGNORE INTO item_labels VALUES (?,?,?)"));
         bool reachedWatermark = false;

@@ -109,6 +109,8 @@ QVariant StatsModel::data(const QModelIndex &index, int role) const
         return hours(p.reviewHours);
     case MergeMedianRole:
         return hours(p.mergeHours);
+    case ReplyMedianRole:
+        return hours(p.replyHours);
     }
     return {};
 }
@@ -127,6 +129,7 @@ QHash<int, QByteArray> StatsModel::roleNames() const
         {OpenPrsRole, "openPrs"},
         {ReviewMedianRole, "reviewMedian"},
         {MergeMedianRole, "mergeMedian"},
+        {ReplyMedianRole, "replyMedian"},
     };
 }
 
@@ -151,6 +154,8 @@ QVariantMap StatsModel::summary() const
         {QStringLiteral("openPrs"), last.openPrs},
         {QStringLiteral("review"), durationMap(m_result.reviewHours)},
         {QStringLiteral("merge"), durationMap(m_result.mergeHours)},
+        {QStringLiteral("reply"), durationMap(m_result.replyHours)},
+        {QStringLiteral("waitingForReply"), m_result.waitingForReply},
     };
 }
 

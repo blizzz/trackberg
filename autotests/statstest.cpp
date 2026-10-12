@@ -19,10 +19,10 @@ class StatsTest : public QObject
     }
 
     void item(int repo, int number, bool pr, const char *author, bool bot, const char *created, const char *closed = nullptr,
-              const char *merged = nullptr, const char *review = nullptr, QStringList labels = {})
+              const char *merged = nullptr, const char *review = nullptr, QStringList labels = {}, const char *reply = nullptr)
     {
         QSqlQuery q;
-        q.prepare(QStringLiteral("INSERT INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at) VALUES (?,?,?,?,?,?,?,?,?,?)"));
+        q.prepare(QStringLiteral("INSERT INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, first_reply_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)"));
         q.addBindValue(repo);
         q.addBindValue(number);
         q.addBindValue(pr);
@@ -33,6 +33,7 @@ class StatsTest : public QObject
         q.addBindValue(merged ? QVariant(ts(merged)) : QVariant(QMetaType::fromType<qint64>()));
         q.addBindValue(ts(created));
         q.addBindValue(review ? QVariant(ts(review)) : QVariant(QMetaType::fromType<qint64>()));
+        q.addBindValue(reply ? QVariant(ts(reply)) : QVariant(QMetaType::fromType<qint64>()));
         QVERIFY(q.exec());
         for (const auto &l : labels) {
             q.prepare(QStringLiteral("INSERT INTO item_labels VALUES (?,?,?)"));
@@ -59,7 +60,8 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("PRAGMA user_version")) && q.next());
-        QCOMPARE(q.value(0).toInt(), 3);
+        QCOMPARE(q.value(0).toInt(), 4);
+        QVERIFY(q.exec(QStringLiteral("SELECT first_reply_at FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT title FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT last_sync, last_error, issue_total, pr_total FROM repos")));
         QVERIFY(Database::migrate(db));
@@ -73,7 +75,8 @@ private Q_SLOTS:
         item(1, 3, false, "bob", false, "2025-11-01T00:00:00Z", "2025-11-02T00:00:00Z");
         // January issues
         item(1, 4, false, "carol", false, "2026-01-05T00:00:00Z", nullptr, nullptr, nullptr, {QStringLiteral("bug")});
-        item(2, 5, false, "dave", false, "2026-01-20T00:00:00Z", "2026-02-03T00:00:00Z");
+        // answered after 10h; #4 stays open and unanswered
+        item(2, 5, false, "dave", false, "2026-01-20T00:00:00Z", "2026-02-03T00:00:00Z", nullptr, nullptr, {}, "2026-01-20T10:00:00Z");
         // PRs: merged after 48h with first review after 10h
         item(1, 10, true, "alice", false, "2026-01-02T00:00:00Z", "2026-01-04T00:00:00Z", "2026-01-04T00:00:00Z", "2026-01-02T10:00:00Z");
         // merged in February after 24h, reviewed after 2h
@@ -147,6 +150,21 @@ private Q_SLOTS:
         QCOMPARE(d.median, 6.0);
         QCOMPARE(d.p90, 10.0);
         QCOMPARE(durations({}).median, -1.0);
+    }
+
+    void testReplies()
+    {
+        const auto r = compute(QSqlDatabase::database(), all(), QDate(2026, 1, 1), QDate(2026, 3, 31), Granularity::Month);
+        QCOMPARE(r.replyHours.count, 1);
+        QCOMPARE(r.replyHours.median, 10.0);
+        QCOMPARE(r.periods[0].replyHours.median, 10.0);
+        QCOMPARE(r.periods[1].replyHours.count, 0);
+        // #4: opened in range, open, no reply. #1 is open without reply but opened before the range.
+        QCOMPARE(r.waitingForReply, 1);
+
+        auto f = all();
+        f.includeLabels = {QStringLiteral("bug")};
+        QCOMPARE(compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 3, 31), Granularity::Month).replyHours.count, 0);
     }
 
     void testContributors()

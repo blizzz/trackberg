@@ -167,6 +167,8 @@ Kirigami.ScrollablePage {
                     { label: i18n("Issues opened"), value: stats.summary.issuesOpened },
                     { label: i18n("Issues closed"), value: stats.summary.issuesClosed },
                     { label: i18n("Open issues"), value: stats.summary.openIssues },
+                    { label: i18n("First reply (median / p90)"), value: page.hours(stats.summary.reply.median) + " / " + page.hours(stats.summary.reply.p90) },
+                    { label: i18n("Waiting for reply"), value: stats.summary.waitingForReply },
                     { label: i18n("PRs opened"), value: stats.summary.prsOpened },
                     { label: i18n("PRs merged"), value: stats.summary.prsMerged },
                     { label: i18n("Open PRs"), value: stats.summary.openPrs },
@@ -229,6 +231,14 @@ Kirigami.ScrollablePage {
                 series: [
                     { role: "openIssues", name: i18n("Open issues"), color: Kirigami.Theme.neutralTextColor },
                     { role: "openPrs", name: i18n("Open PRs"), color: Kirigami.Theme.highlightColor },
+                ]
+            }
+            ChartCard {
+                title: i18n("Time to first reply (median, by when the issue was opened)")
+                model: stats
+                formatValue: v => page.hours(v)
+                series: [
+                    { role: "replyMedian", name: i18n("First reply"), color: Kirigami.Theme.positiveTextColor },
                 ]
             }
             ChartCard {

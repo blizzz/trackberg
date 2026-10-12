@@ -34,6 +34,7 @@ public:
         ClosedRole,
         MergedRole,
         FirstReviewRole,
+        FirstReplyRole,
         LabelsRole,
         UrlRole,
     };

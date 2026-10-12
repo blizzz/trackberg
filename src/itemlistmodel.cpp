@@ -97,6 +97,8 @@ QVariant ItemListModel::data(const QModelIndex &index, int role) const
         return dateOrNull(it.merged);
     case FirstReviewRole:
         return dateOrNull(it.firstReview);
+    case FirstReplyRole:
+        return dateOrNull(it.firstReply);
     case LabelsRole:
         return it.labels;
     case UrlRole:
@@ -119,6 +121,7 @@ QHash<int, QByteArray> ItemListModel::roleNames() const
         {ClosedRole, "closed"},
         {MergedRole, "merged"},
         {FirstReviewRole, "firstReview"},
+        {FirstReplyRole, "firstReply"},
         {LabelsRole, "labels"},
         {UrlRole, "url"},
     };

@@ -42,6 +42,10 @@ bool Database::migrate(QSqlDatabase db)
         {
             "ALTER TABLE items ADD COLUMN title TEXT",
         },
+        {
+            "ALTER TABLE items ADD COLUMN first_reply_at INTEGER",
+            "UPDATE sync_state SET full_done = 0, cursor = NULL, watermark = CAST(strftime('%s', 'now') AS INTEGER) - 600 WHERE is_pr = 0",
+        },
     };
 
     QSqlQuery q(db);

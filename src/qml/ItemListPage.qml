@@ -32,6 +32,9 @@ Kirigami.ScrollablePage {
         if (item.isPr && item.firstReview) {
             parts.push(i18n("first review after %1", duration(item.created, item.firstReview)));
         }
+        if (!item.isPr) {
+            parts.push(item.firstReply ? i18n("first reply after %1", duration(item.created, item.firstReply)) : item.closed ? i18n("closed without reply") : i18n("no reply yet"));
+        }
         if (item.merged) {
             parts.push(i18n("merged %1 (after %2)", date(item.merged), duration(item.created, item.merged)));
         } else if (item.closed) {

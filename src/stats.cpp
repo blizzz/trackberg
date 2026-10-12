@@ -112,7 +112,7 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
     const Where where = filterSql(filter);
     QSqlQuery q(db);
     q.prepare(QStringLiteral("SELECT i.repo_id, r.owner, r.name, i.number, i.is_pr, i.title, i.author, i.author_is_bot,"
-                             " i.created_at, i.closed_at, i.merged_at, i.first_review_at,"
+                             " i.created_at, i.closed_at, i.merged_at, i.first_review_at, i.first_reply_at,"
                              " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number)"
                              " FROM items i JOIN repos r ON r.id = i.repo_id WHERE %1 AND %2 ORDER BY %3 DESC, i.number DESC")
                   .arg(where.sql, condition, order));
@@ -139,7 +139,8 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
         it.closed = q.value(9).toLongLong();
         it.merged = q.value(10).toLongLong();
         it.firstReview = q.value(11).toLongLong();
-        it.labels = q.value(12).toString().split(QChar(31), Qt::SkipEmptyParts);
+        it.firstReply = q.value(12).toLongLong();
+        it.labels = q.value(13).toString().split(QChar(31), Qt::SkipEmptyParts);
         result << it;
     }
     return result;
@@ -190,7 +191,7 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
 
     const Where where = filterSql(filter);
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("SELECT i.is_pr, i.author, i.created_at, i.closed_at, i.merged_at, i.first_review_at FROM items i"
+    q.prepare(QStringLiteral("SELECT i.is_pr, i.author, i.created_at, i.closed_at, i.merged_at, i.first_review_at, i.first_reply_at FROM items i"
                              " WHERE %1 AND i.created_at < ? AND (i.closed_at IS NULL OR i.closed_at >= ?)")
                   .arg(where.sql));
     for (const auto &b : where.binds) {
@@ -205,8 +206,8 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
 
     QList<int> issueDelta(n + 1, 0);
     QList<int> prDelta(n + 1, 0);
-    QList<QList<double>> reviewPer(n), mergePer(n);
-    QList<double> reviewAll, mergeAll;
+    QList<QList<double>> reviewPer(n), mergePer(n), replyPer(n);
+    QList<double> reviewAll, mergeAll, replyAll;
     QHash<QString, Contributor> contributors;
 
     while (q.next()) {
@@ -233,6 +234,13 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
             } else {
                 ++r.periods[ci].issuesOpened;
                 ++c.issuesOpened;
+                if (!q.value(6).isNull()) {
+                    const double h = (q.value(6).toLongLong() - created) / 3600.0;
+                    replyPer[ci] << h;
+                    replyAll << h;
+                } else if (!closed) {
+                    ++r.waitingForReply;
+                }
             }
         }
 
@@ -270,9 +278,11 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
         r.periods[k].openIssues = openIssues;
         r.periods[k].openPrs = openPrs;
         r.periods[k].reviewHours = durations(reviewPer[k]);
+        r.periods[k].replyHours = durations(replyPer[k]);
         r.periods[k].mergeHours = durations(mergePer[k]);
     }
     r.reviewHours = durations(reviewAll);
+    r.replyHours = durations(replyAll);
     r.mergeHours = durations(mergeAll);
 
     r.contributors = contributors.values();
