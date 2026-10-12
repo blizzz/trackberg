@@ -23,12 +23,18 @@ QString placeholders(qsizetype n)
     return p.join(QLatin1Char(','));
 }
 
-struct Where {
-    QString sql;
-    QVariantList binds;
-};
+QDate alignStart(QDate d, Stats::Granularity g)
+{
+    return g == Stats::Granularity::Week ? d.addDays(1 - d.dayOfWeek()) : QDate(d.year(), d.month(), 1);
+}
 
-Where buildWhere(const Stats::Filter &f)
+QDate nextStart(QDate d, Stats::Granularity g)
+{
+    return g == Stats::Granularity::Week ? d.addDays(7) : d.addMonths(1);
+}
+}
+
+Stats::Where Stats::filterSql(const Filter &f)
 {
     Where w;
     QStringList ids;
@@ -62,15 +68,81 @@ Where buildWhere(const Stats::Filter &f)
     return w;
 }
 
-QDate alignStart(QDate d, Stats::Granularity g)
+Stats::Filter Stats::filterFromVariant(const QVariantList &repoIds, const QVariantMap &view)
 {
-    return g == Stats::Granularity::Week ? d.addDays(1 - d.dayOfWeek()) : QDate(d.year(), d.month(), 1);
+    Filter f;
+    for (const auto &id : repoIds) {
+        f.repoIds << id.toInt();
+    }
+    f.hideBots = view.value(QStringLiteral("hideBots")).toBool();
+    f.excludedAuthors = view.value(QStringLiteral("excludedAuthors")).toStringList();
+    f.includeLabels = view.value(QStringLiteral("includeLabels")).toStringList();
+    f.excludeLabels = view.value(QStringLiteral("excludeLabels")).toStringList();
+    return f;
 }
 
-QDate nextStart(QDate d, Stats::Granularity g)
+QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qint64 start, qint64 end, Kind kind)
 {
-    return g == Stats::Granularity::Week ? d.addDays(7) : d.addMonths(1);
-}
+    QList<Item> result;
+    if (filter.repoIds.isEmpty()) {
+        return result;
+    }
+    QString condition;
+    QString order = QStringLiteral("i.closed_at");
+    switch (kind) {
+    case Kind::IssuesOpened:
+        condition = QStringLiteral("i.is_pr = 0 AND i.created_at >= ? AND i.created_at < ?");
+        order = QStringLiteral("i.created_at");
+        break;
+    case Kind::IssuesClosed:
+        condition = QStringLiteral("i.is_pr = 0 AND i.closed_at >= ? AND i.closed_at < ?");
+        break;
+    case Kind::PrsOpened:
+        condition = QStringLiteral("i.is_pr = 1 AND i.created_at >= ? AND i.created_at < ?");
+        order = QStringLiteral("i.created_at");
+        break;
+    case Kind::PrsMerged:
+        condition = QStringLiteral("i.is_pr = 1 AND i.merged_at IS NOT NULL AND i.closed_at >= ? AND i.closed_at < ?");
+        break;
+    case Kind::PrsClosed:
+        condition = QStringLiteral("i.is_pr = 1 AND i.merged_at IS NULL AND i.closed_at >= ? AND i.closed_at < ?");
+        break;
+    }
+
+    const Where where = filterSql(filter);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT i.repo_id, r.owner, r.name, i.number, i.is_pr, i.title, i.author, i.author_is_bot,"
+                             " i.created_at, i.closed_at, i.merged_at, i.first_review_at,"
+                             " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number)"
+                             " FROM items i JOIN repos r ON r.id = i.repo_id WHERE %1 AND %2 ORDER BY %3 DESC, i.number DESC")
+                  .arg(where.sql, condition, order));
+    for (const auto &b : where.binds) {
+        q.addBindValue(b);
+    }
+    q.addBindValue(start);
+    q.addBindValue(end);
+    if (!q.exec()) {
+        qWarning() << "Item query failed:" << q.lastError().text();
+        return result;
+    }
+    while (q.next()) {
+        Item it;
+        it.repoId = q.value(0).toInt();
+        it.owner = q.value(1).toString();
+        it.name = q.value(2).toString();
+        it.number = q.value(3).toInt();
+        it.isPr = q.value(4).toBool();
+        it.title = q.value(5).toString();
+        it.author = q.value(6).toString();
+        it.isBot = q.value(7).toBool();
+        it.created = q.value(8).toLongLong();
+        it.closed = q.value(9).toLongLong();
+        it.merged = q.value(10).toLongLong();
+        it.firstReview = q.value(11).toLongLong();
+        it.labels = q.value(12).toString().split(QChar(31), Qt::SkipEmptyParts);
+        result << it;
+    }
+    return result;
 }
 
 Stats::Durations Stats::durations(QList<double> hours)
@@ -116,7 +188,7 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
         return std::upper_bound(bounds.cbegin(), bounds.cend(), ts) - bounds.cbegin() - 1;
     };
 
-    const Where where = buildWhere(filter);
+    const Where where = filterSql(filter);
     QSqlQuery q(db);
     q.prepare(QStringLiteral("SELECT i.is_pr, i.author, i.created_at, i.closed_at, i.merged_at, i.first_review_at FROM items i"
                              " WHERE %1 AND i.created_at < ? AND (i.closed_at IS NULL OR i.closed_at >= ?)")

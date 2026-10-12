@@ -39,6 +39,9 @@ bool Database::migrate(QSqlDatabase db)
             "ALTER TABLE repos ADD COLUMN issue_total INTEGER",
             "ALTER TABLE repos ADD COLUMN pr_total INTEGER",
         },
+        {
+            "ALTER TABLE items ADD COLUMN title TEXT",
+        },
     };
 
     QSqlQuery q(db);

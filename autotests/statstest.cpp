@@ -22,7 +22,7 @@ class StatsTest : public QObject
               const char *merged = nullptr, const char *review = nullptr, QStringList labels = {})
     {
         QSqlQuery q;
-        q.prepare(QStringLiteral("INSERT INTO items VALUES (?,?,?,?,?,?,?,?,?,?)"));
+        q.prepare(QStringLiteral("INSERT INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at) VALUES (?,?,?,?,?,?,?,?,?,?)"));
         q.addBindValue(repo);
         q.addBindValue(number);
         q.addBindValue(pr);
@@ -59,7 +59,8 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("PRAGMA user_version")) && q.next());
-        QCOMPARE(q.value(0).toInt(), 2);
+        QCOMPARE(q.value(0).toInt(), 3);
+        QVERIFY(q.exec(QStringLiteral("SELECT title FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT last_sync, last_error, issue_total, pr_total FROM repos")));
         QVERIFY(Database::migrate(db));
         QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1,'o','a'),(2,'o','b'),(3,'o','c')")));
@@ -160,6 +161,45 @@ private Q_SLOTS:
         QVERIFY(r.newContributors.contains(QStringLiteral("carol")));
         QVERIFY(!r.newContributors.contains(QStringLiteral("gina")));
         QVERIFY(!r.newContributors.contains(QStringLiteral("henry")));
+    }
+
+    void testItemsMatchCounts()
+    {
+        auto bots = all();
+        bots.hideBots = true;
+        auto authors = all();
+        authors.excludedAuthors = {QStringLiteral("alice")};
+        auto excluded = all();
+        excluded.excludeLabels = {QStringLiteral("dependencies")};
+        auto included = all();
+        included.includeLabels = {QStringLiteral("bug")};
+        const auto db = QSqlDatabase::database();
+        const auto utc = [](QDate d) {
+            return QDateTime(d, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch();
+        };
+        for (const auto &f : {all(), bots, authors, excluded, included}) {
+            for (auto g : {Granularity::Week, Granularity::Month}) {
+                const auto r = compute(db, f, QDate(2025, 12, 1), QDate(2026, 3, 31), g);
+                for (qsizetype k = 0; k < r.periods.size(); ++k) {
+                    const auto &p = r.periods[k];
+                    const qint64 start = utc(p.start);
+                    const qint64 end = utc(g == Granularity::Week ? p.start.addDays(7) : p.start.addMonths(1));
+                    QCOMPARE(items(db, f, start, end, Kind::IssuesOpened).size(), p.issuesOpened);
+                    QCOMPARE(items(db, f, start, end, Kind::IssuesClosed).size(), p.issuesClosed);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsOpened).size(), p.prsOpened);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsMerged).size(), p.prsMerged);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsClosed).size(), p.prsClosed);
+                }
+            }
+        }
+
+        const auto jan = items(db, all(), utc(QDate(2026, 1, 1)), utc(QDate(2026, 2, 1)), Kind::IssuesOpened);
+        QCOMPARE(jan.size(), 2);
+        QCOMPARE(jan[0].number, 5);
+        QCOMPARE(jan[0].name, QStringLiteral("b"));
+        QCOMPARE(jan[1].number, 4);
+        QCOMPARE(jan[1].labels, QStringList{QStringLiteral("bug")});
+        QVERIFY(items(db, Filter{}, 0, utc(QDate(2030, 1, 1)), Kind::IssuesOpened).isEmpty());
     }
 
     void testFilters()

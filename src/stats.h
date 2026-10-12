@@ -5,6 +5,8 @@
 #include <QList>
 #include <QSqlDatabase>
 #include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
 
 namespace Stats
 {
@@ -52,6 +54,32 @@ struct Result {
     QStringList newContributors;
 };
 
+struct Where {
+    QString sql;
+    QVariantList binds;
+};
+
+enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed };
+
+struct Item {
+    int repoId = 0;
+    QString owner;
+    QString name;
+    int number = 0;
+    bool isPr = false;
+    QString title;
+    QString author;
+    bool isBot = false;
+    qint64 created = 0;
+    qint64 closed = 0;
+    qint64 merged = 0;
+    qint64 firstReview = 0;
+    QStringList labels;
+};
+
+Where filterSql(const Filter &filter);
+Filter filterFromVariant(const QVariantList &repoIds, const QVariantMap &view);
+QList<Item> items(const QSqlDatabase &db, const Filter &filter, qint64 start, qint64 end, Kind kind);
 Durations durations(QList<double> hours);
 Result compute(const QSqlDatabase &db, const Filter &filter, QDate from, QDate to, Granularity granularity, int topContributors = 15);
 }

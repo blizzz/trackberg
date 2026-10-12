@@ -25,14 +25,7 @@ StatsModel::StatsModel(QObject *parent)
     m_refreshTimer.setSingleShot(true);
     m_refreshTimer.setInterval(0);
     connect(&m_refreshTimer, &QTimer::timeout, this, [this] {
-        Stats::Filter f;
-        for (const auto &id : std::as_const(m_repoIds)) {
-            f.repoIds << id.toInt();
-        }
-        f.hideBots = m_filter.value(QStringLiteral("hideBots")).toBool();
-        f.excludedAuthors = m_filter.value(QStringLiteral("excludedAuthors")).toStringList();
-        f.includeLabels = m_filter.value(QStringLiteral("includeLabels")).toStringList();
-        f.excludeLabels = m_filter.value(QStringLiteral("excludeLabels")).toStringList();
+        const auto f = Stats::filterFromVariant(m_repoIds, m_filter);
 
         // ponytail: runs on the GUI thread; move to a worker thread if big buckets make the UI stutter
         beginResetModel();

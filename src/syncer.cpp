@@ -15,7 +15,7 @@ const auto keychainKey = QStringLiteral("github-token");
 constexpr int concurrency = 3;
 constexpr qint64 watermarkMargin = 10 * 60;
 
-const auto itemFields = QStringLiteral("number state createdAt closedAt updatedAt author { __typename login } labels(first: 30) { nodes { name } }");
+const auto itemFields = QStringLiteral("number title state createdAt closedAt updatedAt author { __typename login } labels(first: 30) { nodes { name } }");
 
 QString connectionQuery(bool isPr)
 {
@@ -98,6 +98,7 @@ bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, int repo
     item.addBindValue(tsOrNull(n.value(QStringLiteral("mergedAt"))));
     item.addBindValue(ts(n.value(QStringLiteral("updatedAt"))));
     item.addBindValue(firstReview);
+    item.addBindValue(n.value(QStringLiteral("title")).toString());
     if (!item.exec()) {
         qWarning() << "Storing item failed:" << item.lastError().text();
         return false;
@@ -364,7 +365,7 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
 
         db.transaction();
         QSqlQuery item(db), delLabels(db), label(db);
-        item.prepare(QStringLiteral("INSERT OR REPLACE INTO items VALUES (?,?,?,?,?,?,?,?,?,?)"));
+        item.prepare(QStringLiteral("INSERT OR REPLACE INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, title) VALUES (?,?,?,?,?,?,?,?,?,?,?)"));
         delLabels.prepare(QStringLiteral("DELETE FROM item_labels WHERE repo_id = ? AND number = ?"));
         label.prepare(QStringLiteral("INSERT OR IGNORE INTO item_labels VALUES (?,?,?)"));
         bool reachedWatermark = false;
