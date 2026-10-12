@@ -47,6 +47,7 @@ public:
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE double maxOf(const QStringList &roles) const;
+    Q_INVOKABLE QVariantMap row(int row) const;
 
 Q_SIGNALS:
     void inputChanged();

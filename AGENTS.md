@@ -64,6 +64,7 @@ Never build as root. Runtime files (per user): `~/.local/share/trackberg/trackbe
 - `required` properties work with `layers.push(component, { prop: value })`.
 - `Array.prototype.flatMap` failed in the QML JS engine here; use `reduce`.
 - KQuickCharts: `ChartAxisSource` bound to a chart inside a `Loader` did not update, so y-axis labels and grid lines are drawn manually in `ChartCard.qml`. Legend values were misleading and are hidden. Y range is set explicitly via `StatsModel.maxOf()`.
+- Chart tooltips: `ChartCard.qml` overlays a hover `MouseArea` on the plot and maps `mouseX` to a period index (bars: floor over `count` slots; lines: round over `count - 1` gaps). Values come from `StatsModel::row(i)` (all roles as a map). Guard bindings against index -1, or `checkIndex` warnings appear.
 - A property named `id` is invalid in QML; delegates use `required property var model` and `model.id`.
 
 ## Testing the UI without a desktop session

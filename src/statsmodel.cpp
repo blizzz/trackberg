@@ -61,6 +61,16 @@ double StatsModel::maxOf(const QStringList &roles) const
     return max;
 }
 
+QVariantMap StatsModel::row(int row) const
+{
+    QVariantMap map;
+    const auto names = roleNames();
+    for (auto it = names.cbegin(); it != names.cend(); ++it) {
+        map.insert(QString::fromUtf8(it.value()), data(index(row), it.key()));
+    }
+    return map;
+}
+
 int StatsModel::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : m_result.periods.size();

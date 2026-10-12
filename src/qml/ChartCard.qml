@@ -70,6 +70,48 @@ Kirigami.AbstractCard {
                 sourceComponent: card.line ? lineChart : barChart
             }
 
+            MouseArea {
+                id: hoverArea
+                x: chartLoader.x
+                width: chartLoader.width
+                height: chartLoader.height
+                hoverEnabled: true
+                acceptedButtons: Qt.NoButton
+
+                readonly property int index: {
+                    if (!containsMouse || card.count === 0) {
+                        return -1;
+                    }
+                    const i = card.line ? Math.round(mouseX / width * (card.count - 1)) : Math.floor(mouseX / width * card.count);
+                    return Math.max(0, Math.min(card.count - 1, i));
+                }
+
+                Rectangle {
+                    visible: hoverArea.index >= 0
+                    x: card.line ? hoverArea.index * hoverArea.width / Math.max(card.count - 1, 1) : hoverArea.index * hoverArea.width / card.count
+                    width: card.line ? 1 : hoverArea.width / card.count
+                    height: hoverArea.height
+                    color: Kirigami.Theme.highlightColor
+                    opacity: card.line ? 0.8 : 0.2
+                }
+
+                QQC2.ToolTip {
+                    visible: hoverArea.index >= 0
+                    delay: 0
+                    x: hoverArea.mouseX > hoverArea.width / 2 ? hoverArea.mouseX - implicitWidth - Kirigami.Units.gridUnit : hoverArea.mouseX + Kirigami.Units.gridUnit
+                    y: hoverArea.mouseY
+                    text: {
+                        if (hoverArea.index < 0) {
+                            return "";
+                        }
+                        const row = card.model.row(hoverArea.index);
+                        const lines = card.series.map(s => `<font color="${s.color}">■</font> ${s.name}: <b>${card.formatValue(row[s.role])}</b>`);
+                        const period = card.model.monthly ? row.label : i18n("Week of %1", row.label);
+                        return `<b>${period}</b><br>` + lines.join("<br>");
+                    }
+                }
+            }
+
             ChartsControls.AxisLabels {
                 id: xLabels
                 x: plot.axisWidth
@@ -96,6 +138,10 @@ Kirigami.AbstractCard {
     }
 
     readonly property var valueSources: series.map(s => modelSource.createObject(card, { model: card.model, roleName: s.role }))
+    readonly property int count: {
+        card.model.summary;
+        return card.model.rowCount();
+    }
     readonly property real maxValue: {
         card.model.summary;
         return card.model.maxOf(series.map(s => s.role));
