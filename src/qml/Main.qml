@@ -109,22 +109,69 @@ Kirigami.ApplicationWindow {
                         spacing: 0
 
                         QQC2.ItemDelegate {
+                            id: bucketRow
                             Layout.fillWidth: true
                             text: bucketDelegate.name
                             icon.name: "folder"
                             font.bold: true
                             highlighted: settings.scope === "b:" + bucketDelegate.model.id
                             onClicked: root.selectScope("b:" + bucketDelegate.model.id)
+
+                            QQC2.BusyIndicator {
+                                anchors.right: parent.right
+                                anchors.rightMargin: bucketRow.rightPadding
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitWidth: Kirigami.Units.iconSizes.small
+                                implicitHeight: Kirigami.Units.iconSizes.small
+                                padding: 0
+                                running: visible
+                                visible: bucketDelegate.repos.some(r => Syncer.repoStates[r.id]?.state === "syncing")
+                            }
                         }
                         Repeater {
                             model: bucketDelegate.repos
                             delegate: QQC2.ItemDelegate {
+                                id: repoRow
                                 required property var modelData
+                                readonly property var syncState: Syncer.repoStates[modelData.id] ?? {}
                                 Layout.fillWidth: true
                                 leftPadding: Kirigami.Units.gridUnit * 2
                                 text: modelData.name
                                 highlighted: settings.scope === "r:" + bucketDelegate.model.id + ":" + modelData.id
                                 onClicked: root.selectScope("r:" + bucketDelegate.model.id + ":" + modelData.id)
+
+                                QQC2.ToolTip.visible: hovered
+                                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                QQC2.ToolTip.text: syncState, Syncer.repoStatusText(modelData.id)
+
+                                contentItem: RowLayout {
+                                    spacing: Kirigami.Units.smallSpacing
+                                    QQC2.Label {
+                                        Layout.fillWidth: true
+                                        text: repoRow.text
+                                        elide: Text.ElideMiddle
+                                        color: repoRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                    }
+                                    QQC2.Label {
+                                        visible: repoRow.syncState.state === "syncing" && !repoRow.syncState.fullDone && repoRow.syncState.total > 0
+                                        text: i18nc("first sync progress", "%1 %", Math.floor(100 * repoRow.syncState.fetched / Math.max(repoRow.syncState.total, 1)))
+                                        font: Kirigami.Theme.smallFont
+                                        color: repoRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
+                                    }
+                                    QQC2.BusyIndicator {
+                                        visible: repoRow.syncState.state === "syncing"
+                                        running: visible
+                                        implicitWidth: Kirigami.Units.iconSizes.small
+                                        implicitHeight: Kirigami.Units.iconSizes.small
+                                        padding: 0
+                                    }
+                                    Kirigami.Icon {
+                                        visible: repoRow.syncState.state === "error"
+                                        source: "dialog-warning"
+                                        implicitWidth: Kirigami.Units.iconSizes.small
+                                        implicitHeight: Kirigami.Units.iconSizes.small
+                                    }
+                                }
                             }
                         }
                     }

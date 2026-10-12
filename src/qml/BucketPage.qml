@@ -65,9 +65,20 @@ FormCard.FormCardPage {
                 required property var modelData
                 background: null
                 contentItem: RowLayout {
-                    QQC2.Label {
-                        text: repoDelegate.modelData.name
+                    ColumnLayout {
                         Layout.fillWidth: true
+                        spacing: 0
+                        QQC2.Label {
+                            text: repoDelegate.modelData.name
+                            Layout.fillWidth: true
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            text: Syncer.repoStates, Syncer.repoStatusText(repoDelegate.modelData.id)
+                            color: Syncer.repoStates[repoDelegate.modelData.id]?.state === "error" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
+                            font: Kirigami.Theme.smallFont
+                            wrapMode: Text.Wrap
+                        }
                     }
                     QQC2.ToolButton {
                         icon.name: "list-remove"

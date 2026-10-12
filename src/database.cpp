@@ -31,23 +31,35 @@ const char *const schemaV1[] = {
 
 bool Database::migrate(QSqlDatabase db)
 {
+    const QList<QList<const char *>> steps{
+        QList<const char *>(std::begin(schemaV1), std::end(schemaV1)),
+        {
+            "ALTER TABLE repos ADD COLUMN last_sync INTEGER",
+            "ALTER TABLE repos ADD COLUMN last_error TEXT",
+            "ALTER TABLE repos ADD COLUMN issue_total INTEGER",
+            "ALTER TABLE repos ADD COLUMN pr_total INTEGER",
+        },
+    };
+
     QSqlQuery q(db);
     q.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
     q.exec(QStringLiteral("PRAGMA user_version"));
     const int version = q.next() ? q.value(0).toInt() : 0;
-    if (version >= 1) {
-        return true;
-    }
-    db.transaction();
-    for (const char *stmt : schemaV1) {
-        if (!q.exec(QString::fromLatin1(stmt))) {
-            qWarning() << "Schema error:" << q.lastError().text() << stmt;
-            db.rollback();
+    for (int v = version; v < steps.size(); ++v) {
+        db.transaction();
+        for (const char *stmt : steps[v]) {
+            if (!q.exec(QString::fromLatin1(stmt))) {
+                qWarning() << "Schema error:" << q.lastError().text() << stmt;
+                db.rollback();
+                return false;
+            }
+        }
+        q.exec(QStringLiteral("PRAGMA user_version = %1").arg(v + 1));
+        if (!db.commit()) {
             return false;
         }
     }
-    q.exec(QStringLiteral("PRAGMA user_version = 1"));
-    return db.commit();
+    return true;
 }
 
 bool Database::open(const QString &path)

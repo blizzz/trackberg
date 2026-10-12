@@ -58,7 +58,11 @@ private Q_SLOTS:
         QVERIFY(db.open());
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
-        QVERIFY(q.exec(QStringLiteral("INSERT INTO repos VALUES (1,'o','a'),(2,'o','b'),(3,'o','c')")));
+        QVERIFY(q.exec(QStringLiteral("PRAGMA user_version")) && q.next());
+        QCOMPARE(q.value(0).toInt(), 2);
+        QVERIFY(q.exec(QStringLiteral("SELECT last_sync, last_error, issue_total, pr_total FROM repos")));
+        QVERIFY(Database::migrate(db));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1,'o','a'),(2,'o','b'),(3,'o','c')")));
 
         // before the range, still open in it
         item(1, 1, false, "alice", false, "2025-12-01T00:00:00Z");

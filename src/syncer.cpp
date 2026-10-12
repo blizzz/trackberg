@@ -23,7 +23,7 @@ QString connectionQuery(bool isPr)
     const QString extra = isPr ? QStringLiteral(" mergedAt reviews(first: 20) { nodes { submittedAt author { __typename login } } }") : QString();
     return QStringLiteral(
                "query($owner: String!, $name: String!, $cursor: String, $field: IssueOrderField!, $dir: OrderDirection!) {"
-               " repository(owner: $owner, name: $name) { %1, after: $cursor, orderBy: {field: $field, direction: $dir}) {"
+               " repository(owner: $owner, name: $name) { issueTotal: issues { totalCount } prTotal: pullRequests { totalCount } %1, after: $cursor, orderBy: {field: $field, direction: $dir}) {"
                " pageInfo { hasNextPage endCursor } nodes { %2%3 } } } }")
         .arg(connection, itemFields, extra);
 }
@@ -31,6 +31,29 @@ QString connectionQuery(bool isPr)
 qint64 ts(const QJsonValue &v)
 {
     return QDateTime::fromString(v.toString(), Qt::ISODate).toSecsSinceEpoch();
+}
+
+QVariantMap readRepoState(int repoId)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("SELECT r.last_sync, r.last_error,"
+                             " (SELECT COUNT(*) FROM items i WHERE i.repo_id = r.id),"
+                             " COALESCE(r.issue_total, 0) + COALESCE(r.pr_total, 0),"
+                             " (SELECT COUNT(*) FROM sync_state s WHERE s.repo_id = r.id AND s.full_done = 1)"
+                             " FROM repos r WHERE r.id = ?"));
+    q.addBindValue(repoId);
+    if (!q.exec() || !q.next()) {
+        return {};
+    }
+    const QString error = q.value(1).toString();
+    return {
+        {QStringLiteral("state"), !error.isEmpty() ? QStringLiteral("error") : q.value(0).isNull() ? QStringLiteral("new") : QStringLiteral("ok")},
+        {QStringLiteral("lastSync"), q.value(0).isNull() ? QVariant() : QVariant(QDateTime::fromSecsSinceEpoch(q.value(0).toLongLong()))},
+        {QStringLiteral("error"), error},
+        {QStringLiteral("fetched"), q.value(2).toInt()},
+        {QStringLiteral("total"), q.value(3).toInt()},
+        {QStringLiteral("fullDone"), q.value(4).toInt() == 2},
+    };
 }
 
 QVariant tsOrNull(const QJsonValue &v)
@@ -99,6 +122,7 @@ Syncer::Syncer(QObject *parent)
 {
     connect(&m_client, &GithubClient::waiting, this, &Syncer::setStatus);
     connect(&m_timer, &QTimer::timeout, this, &Syncer::syncNow);
+    loadRepoStates();
 
     auto *job = new QKeychain::ReadPasswordJob(keychainService, this);
     job->setKey(keychainKey);
@@ -144,6 +168,54 @@ void Syncer::setIntervalMinutes(int minutes)
     Q_EMIT intervalMinutesChanged();
 }
 
+QVariantMap Syncer::repoStates() const
+{
+    return m_repoStates;
+}
+
+void Syncer::loadRepoStates()
+{
+    m_repoStates.clear();
+    QSqlQuery q(QStringLiteral("SELECT id FROM repos"));
+    while (q.next()) {
+        m_repoStates.insert(q.value(0).toString(), readRepoState(q.value(0).toInt()));
+    }
+    Q_EMIT repoStatesChanged();
+}
+
+void Syncer::setRepoState(int repoId, const QString &state)
+{
+    auto map = readRepoState(repoId);
+    if (!state.isEmpty()) {
+        map.insert(QStringLiteral("state"), state);
+    }
+    m_repoStates.insert(QString::number(repoId), map);
+    Q_EMIT repoStatesChanged();
+}
+
+QString Syncer::repoStatusText(int repoId) const
+{
+    const auto map = m_repoStates.value(QString::number(repoId)).toMap();
+    const QString state = map.value(QStringLiteral("state")).toString();
+    const int fetched = map.value(QStringLiteral("fetched")).toInt();
+    const int total = map.value(QStringLiteral("total")).toInt();
+    QStringList parts;
+    if (state == QLatin1String("queued")) {
+        parts << i18n("Waiting to sync");
+    } else if (state == QLatin1String("syncing")) {
+        parts << (map.value(QStringLiteral("fullDone")).toBool() ? i18n("Updating…")
+                      : total > 0                                 ? i18n("First sync: %1 of %2 items", fetched, total)
+                                                                  : i18n("First sync: %1 items", fetched));
+    }
+    const auto lastSync = map.value(QStringLiteral("lastSync")).toDateTime();
+    parts << (lastSync.isValid() ? i18n("Last synced %1", QLocale().toString(lastSync, QLocale::ShortFormat)) : i18n("Not synced yet"));
+    const QString error = map.value(QStringLiteral("error")).toString();
+    if (!error.isEmpty()) {
+        parts << i18n("Error: %1", error);
+    }
+    return parts.join(QStringLiteral(" · "));
+}
+
 void Syncer::setStatus(const QString &status)
 {
     m_status = status;
@@ -183,6 +255,14 @@ void Syncer::syncNow()
     if (m_queue.isEmpty()) {
         return;
     }
+    loadRepoStates();
+    for (const auto &repo : std::as_const(m_queue)) {
+        auto map = m_repoStates.value(QString::number(repo.id)).toMap();
+        map.insert(QStringLiteral("state"), QStringLiteral("queued"));
+        m_repoStates.insert(QString::number(repo.id), map);
+    }
+    Q_EMIT repoStatesChanged();
+    setStatus(i18n("Syncing… %1 of %2 repositories done", 0, m_total));
     m_workers = std::min<int>(concurrency, m_queue.size());
     Q_EMIT runningChanged();
     for (int i = 0; i < m_workers; ++i) {
@@ -194,20 +274,37 @@ QCoro::Task<> Syncer::worker()
 {
     while (!m_queue.isEmpty()) {
         const Repo repo = m_queue.takeFirst();
+        setRepoState(repo.id, QStringLiteral("syncing"));
+        QString error;
         for (bool isPr : {false, true}) {
-            const QString error = co_await syncConnection(repo, isPr);
+            error = co_await syncConnection(repo, isPr);
             if (!error.isEmpty()) {
                 m_errors << QStringLiteral("%1/%2: %3").arg(repo.owner, repo.name, error);
                 break;
             }
         }
+        QSqlQuery result;
+        if (error.isEmpty()) {
+            result.prepare(QStringLiteral("UPDATE repos SET last_sync = ?, last_error = NULL WHERE id = ?"));
+            result.addBindValue(QDateTime::currentSecsSinceEpoch());
+        } else {
+            result.prepare(QStringLiteral("UPDATE repos SET last_error = ? WHERE id = ?"));
+            result.addBindValue(error);
+        }
+        result.addBindValue(repo.id);
+        result.exec();
+        setRepoState(repo.id);
         ++m_done;
+        if (m_done < m_total) {
+            setStatus(i18n("Syncing… %1 of %2 repositories done", m_done, m_total));
+        }
         Q_EMIT dataChanged();
     }
 
     if (--m_workers == 0) {
         const auto time = QLocale().toString(QTime::currentTime(), QLocale::ShortFormat);
-        setStatus(m_errors.isEmpty() ? i18n("Last sync at %1", time) : i18n("Sync at %1 had errors: %2", time, m_errors.join(QStringLiteral("; "))));
+        setStatus(m_errors.isEmpty() ? i18n("Last sync at %1", time)
+                                     : i18np("Last sync at %2 · %1 repository failed", "Last sync at %2 · %1 repositories failed", m_errors.size(), time));
         Q_EMIT runningChanged();
     }
 }
@@ -239,9 +336,7 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
     }
 
     const QString query = connectionQuery(isPr);
-    const QString kind = isPr ? i18n("pull requests") : i18n("issues");
     qint64 newest = 0;
-    int fetched = 0;
     int pages = 0;
     if (fullDone) {
         cursor.clear();
@@ -282,7 +377,6 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
             }
             newest = std::max(newest, updated);
             storeNode(item, delLabels, label, repo.id, isPr, n);
-            ++fetched;
         }
 
         const bool hasNext = pageInfo.value(QStringLiteral("hasNextPage")).toBool() && !reachedWatermark;
@@ -301,12 +395,20 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
             save.addBindValue(isPr);
             save.exec();
         }
+        QSqlQuery totals(db);
+        totals.prepare(QStringLiteral("UPDATE repos SET issue_total = ?, pr_total = ? WHERE id = ?"));
+        const auto repoObj = repository.toObject();
+        totals.addBindValue(repoObj.value(QStringLiteral("issueTotal")).toObject().value(QStringLiteral("totalCount")).toInt());
+        totals.addBindValue(repoObj.value(QStringLiteral("prTotal")).toObject().value(QStringLiteral("totalCount")).toInt());
+        totals.addBindValue(repo.id);
+        totals.exec();
         db.commit();
 
         if (++pages % 10 == 0) {
             Q_EMIT dataChanged();
         }
-        setStatus(i18n("Syncing %1 of %2 repositories · %3/%4 %5: %6", m_done + 1, m_total, repo.owner, repo.name, kind, fetched));
+        setRepoState(repo.id, QStringLiteral("syncing"));
+        setStatus(i18n("Syncing… %1 of %2 repositories done", m_done, m_total));
         if (!hasNext) {
             co_return QString();
         }

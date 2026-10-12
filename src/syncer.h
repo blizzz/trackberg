@@ -15,6 +15,7 @@ class Syncer : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool hasToken READ hasToken NOTIFY hasTokenChanged)
     Q_PROPERTY(int intervalMinutes READ intervalMinutes WRITE setIntervalMinutes NOTIFY intervalMinutesChanged)
+    Q_PROPERTY(QVariantMap repoStates READ repoStates NOTIFY repoStatesChanged)
 
 public:
     explicit Syncer(QObject *parent = nullptr);
@@ -24,16 +25,19 @@ public:
     bool hasToken() const;
     int intervalMinutes() const;
     void setIntervalMinutes(int minutes);
+    QVariantMap repoStates() const;
 
     Q_INVOKABLE void syncNow();
     Q_INVOKABLE void setToken(const QString &token);
     Q_INVOKABLE void validateRepo(const QString &fullName);
+    Q_INVOKABLE QString repoStatusText(int repoId) const;
 
 Q_SIGNALS:
     void runningChanged();
     void statusChanged();
     void hasTokenChanged();
     void intervalMinutesChanged();
+    void repoStatesChanged();
     void dataChanged();
     void repoValidated(const QString &input, bool ok, const QString &nameWithOwner, const QString &error);
 
@@ -48,6 +52,8 @@ private:
     QCoro::Task<QString> syncConnection(Repo repo, bool isPr);
     QCoro::Task<> doValidate(QString fullName);
     void setStatus(const QString &status);
+    void loadRepoStates();
+    void setRepoState(int repoId, const QString &state = {});
 
     GithubClient m_client;
     QTimer m_timer;
@@ -57,4 +63,5 @@ private:
     int m_done = 0;
     int m_workers = 0;
     QString m_status;
+    QVariantMap m_repoStates;
 };
