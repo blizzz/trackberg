@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-add_library(trackbergcore STATIC database.cpp stats.cpp)
+add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp)
 target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql)
 target_include_directories(trackbergcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp)
+add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp markdowntools.cpp)
 
 qt_add_qml_module(trackberg
     URI org.kde.trackberg

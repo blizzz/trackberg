@@ -15,6 +15,35 @@ Kirigami.ScrollablePage {
     property var details: ({})
     property string error
     property bool loading: true
+    property var localImages: ({})
+
+    function withPlaceholders(markdown) {
+        return Markdown.withoutRemoteImages(markdown, localImages, i18nc("placeholder for a remote image, %1 is its description", "Load image: %1", "%1"));
+    }
+
+    Connections {
+        target: Markdown
+        function onImageReady(url, localUrl) {
+            const images = Object.assign({}, page.localImages);
+            images[url] = localUrl;
+            page.localImages = images;
+        }
+        function onImageFailed(url, error) {
+            page.error = i18n("Could not load image: %1", error);
+        }
+    }
+
+    function openLink(link) {
+        if (!link) {
+            return;
+        }
+        const image = Markdown.imageUrl(link);
+        if (image) {
+            Markdown.fetchImage(image, bodyLabel.width);
+        } else {
+            Qt.openUrlExternally(link);
+        }
+    }
 
     title: details.title || itemTitle || "#" + number
 
@@ -101,10 +130,11 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.details.body !== undefined
             contentItem: Kirigami.SelectableLabel {
+                id: bodyLabel
                 textFormat: TextEdit.MarkdownText
                 wrapMode: Text.Wrap
-                text: page.details.body || i18n("*No description provided.*")
-                onLinkActivated: link => Qt.openUrlExternally(link)
+                text: page.details.body ? page.withPlaceholders(page.details.body) : i18n("*No description provided.*")
+                onLinkActivated: link => page.openLink(link)
             }
         }
 
@@ -147,8 +177,8 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         textFormat: TextEdit.MarkdownText
                         wrapMode: Text.Wrap
-                        text: modelData.body
-                        onLinkActivated: link => Qt.openUrlExternally(link)
+                        text: page.withPlaceholders(modelData.body)
+                        onLinkActivated: link => page.openLink(link)
                     }
                 }
             }
