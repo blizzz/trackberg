@@ -68,6 +68,32 @@ Stats::Where Stats::filterSql(const Filter &f)
     return w;
 }
 
+bool Stats::matches(const Item &item, const ListFilter &f)
+{
+    if (!f.author.isEmpty() && item.author != f.author) {
+        return false;
+    }
+    if (f.withoutResponse && (item.isPr ? item.firstReview : item.firstReply) != 0) {
+        return false;
+    }
+    for (const auto &label : f.requiredLabels) {
+        if (!item.labels.contains(label)) {
+            return false;
+        }
+    }
+    for (const auto &label : f.excludedLabels) {
+        if (item.labels.contains(label)) {
+            return false;
+        }
+    }
+    const QString text = f.text.trimmed();
+    if (text.isEmpty()) {
+        return true;
+    }
+    const QString number = text.startsWith(QLatin1Char('#')) ? text.mid(1) : text;
+    return item.title.contains(text, Qt::CaseInsensitive) || item.author.contains(text, Qt::CaseInsensitive) || QString::number(item.number) == number;
+}
+
 Stats::Filter Stats::filterFromVariant(const QVariantList &repoIds, const QVariantMap &view)
 {
     Filter f;

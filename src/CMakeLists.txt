@@ -18,6 +18,7 @@ qt_add_qml_module(trackberg
         qml/ItemListPage.qml
         qml/ItemDetailPage.qml
         qml/StateBadge.qml
+        qml/LabelChip.qml
 )
 
 target_link_libraries(trackberg PRIVATE

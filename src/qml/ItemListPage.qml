@@ -68,11 +68,114 @@ Kirigami.ScrollablePage {
         }
     }
 
-    header: Kirigami.InlineMessage {
-        visible: page.titlesError !== ""
-        type: Kirigami.MessageType.Warning
-        position: Kirigami.InlineMessage.Position.Header
-        text: i18n("Some titles could not be loaded: %1", page.titlesError)
+    readonly property bool isPrList: kind === ItemListModel.PrsOpened || kind === ItemListModel.PrsMerged
+        || kind === ItemListModel.PrsClosed || kind === ItemListModel.PrsOpenAt
+    readonly property var labelOptions: items.loaded ? items.labelCounts() : []
+    readonly property var authorOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.authorCounts()) : []
+    property bool showAllLabels: false
+    readonly property bool filtered: items.searchText !== "" || items.author !== "" || items.requiredLabels.length > 0
+        || items.excludedLabels.length > 0 || items.withoutResponse
+
+    function labelState(name) {
+        return Array.from(items.requiredLabels).includes(name) ? 1 : Array.from(items.excludedLabels).includes(name) ? -1 : 0;
+    }
+
+    // not filtered → required → excluded → not filtered
+    function cycleLabel(name) {
+        const state = labelState(name);
+        const required = Array.from(items.requiredLabels).filter(l => l !== name);
+        const excluded = Array.from(items.excludedLabels).filter(l => l !== name);
+        if (state === 0) {
+            required.push(name);
+        } else if (state === 1) {
+            excluded.push(name);
+        }
+        items.requiredLabels = required;
+        items.excludedLabels = excluded;
+    }
+
+    function clearFilters() {
+        searchField.text = "";
+        items.author = "";
+        items.requiredLabels = [];
+        items.excludedLabels = [];
+        items.withoutResponse = false;
+    }
+
+    header: QQC2.ToolBar {
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: page.titlesError !== ""
+                type: Kirigami.MessageType.Warning
+                text: i18n("Some titles could not be loaded: %1", page.titlesError)
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Kirigami.SearchField {
+                    id: searchField
+                    Layout.fillWidth: true
+                    placeholderText: i18n("Search title, #number or author…")
+                    onTextChanged: items.searchText = text
+                }
+                QQC2.ComboBox {
+                    model: page.authorOptions
+                    textRole: "name"
+                    valueRole: "name"
+                    displayText: items.author === "" ? i18n("All authors") : items.author
+                    currentIndex: Math.max(0, page.authorOptions.findIndex(a => a.name === items.author))
+                    delegate: QQC2.ItemDelegate {
+                        required property var modelData
+                        width: ListView.view ? ListView.view.width : implicitWidth
+                        text: modelData.name === "" ? i18n("All authors (%1)", modelData.count) : `${modelData.name} (${modelData.count})`
+                    }
+                    onActivated: items.author = currentValue
+                }
+                QQC2.CheckBox {
+                    text: page.isPrList ? i18n("No review yet") : i18n("No reply yet")
+                    checked: items.withoutResponse
+                    onToggled: items.withoutResponse = checked
+                }
+                QQC2.Label {
+                    text: i18n("%1 of %2", list.count, items.totalCount)
+                    color: Kirigami.Theme.disabledTextColor
+                }
+                QQC2.ToolButton {
+                    visible: page.filtered
+                    icon.name: "edit-clear-all"
+                    text: i18n("Clear filters")
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered
+                    onClicked: page.clearFilters()
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                visible: page.labelOptions.length > 0
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: page.showAllLabels ? page.labelOptions : page.labelOptions.slice(0, 12)
+                    delegate: LabelChip {
+                        required property var modelData
+                        text: `${modelData.name} (${modelData.count})`
+                        filterState: page.labelState(modelData.name)
+                        onClicked: page.cycleLabel(modelData.name)
+                    }
+                }
+                QQC2.Button {
+                    visible: page.labelOptions.length > 12
+                    flat: true
+                    height: Kirigami.Units.gridUnit
+                    text: page.showAllLabels ? i18n("Fewer") : i18np("%1 more", "%1 more", page.labelOptions.length - 12)
+                    onClicked: page.showAllLabels = !page.showAllLabels
+                }
+            }
+        }
     }
 
     ListView {
@@ -145,18 +248,11 @@ Kirigami.ScrollablePage {
                     spacing: Kirigami.Units.smallSpacing
                     Repeater {
                         model: row.model.labels
-                        delegate: Rectangle {
+                        delegate: LabelChip {
                             required property string modelData
-                            implicitWidth: labelText.implicitWidth + Kirigami.Units.largeSpacing
-                            implicitHeight: labelText.implicitHeight + Kirigami.Units.smallSpacing
-                            radius: height / 2
-                            color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.1)
-                            QQC2.Label {
-                                id: labelText
-                                anchors.centerIn: parent
-                                text: parent.modelData
-                                font: Kirigami.Theme.smallFont
-                            }
+                            text: modelData
+                            filterState: page.labelState(modelData)
+                            onClicked: page.cycleLabel(modelData)
                         }
                     }
                 }

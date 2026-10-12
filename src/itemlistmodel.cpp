@@ -20,10 +20,9 @@ ItemListModel::ItemListModel(QObject *parent)
     m_loadTimer.setSingleShot(true);
     m_loadTimer.setInterval(0);
     connect(&m_loadTimer, &QTimer::timeout, this, [this] {
-        beginResetModel();
-        m_items = query();
-        endResetModel();
+        m_all = query();
         m_loaded = true;
+        applyListFilter();
         Q_EMIT loadedChanged();
     });
     connect(this, &ItemListModel::inputChanged, &m_loadTimer, qOverload<>(&QTimer::start));
@@ -36,23 +35,152 @@ QList<Stats::Item> ItemListModel::query() const
 
 void ItemListModel::reloadTitles()
 {
-    const auto fresh = query();
-    if (fresh.size() != m_items.size()) {
-        beginResetModel();
-        m_items = fresh;
-        endResetModel();
+    m_all = query();
+    applyListFilter();
+}
+
+void ItemListModel::applyListFilter()
+{
+    QList<Stats::Item> filtered;
+    for (const auto &it : std::as_const(m_all)) {
+        if (Stats::matches(it, m_listFilter)) {
+            filtered << it;
+        }
+    }
+    const bool sameRows = filtered.size() == m_items.size()
+        && std::equal(filtered.cbegin(), filtered.cend(), m_items.cbegin(), [](const Stats::Item &a, const Stats::Item &b) {
+               return a.repoId == b.repoId && a.number == b.number;
+           });
+    if (sameRows) {
+        m_items = filtered;
+        if (!m_items.isEmpty()) {
+            Q_EMIT dataChanged(index(0), index(m_items.size() - 1));
+        }
         return;
     }
-    m_items = fresh;
-    if (!m_items.isEmpty()) {
-        Q_EMIT dataChanged(index(0), index(m_items.size() - 1), {TitleRole});
+    beginResetModel();
+    m_items = filtered;
+    endResetModel();
+}
+
+int ItemListModel::totalCount() const
+{
+    return m_all.size();
+}
+
+QString ItemListModel::searchText() const
+{
+    return m_listFilter.text;
+}
+
+void ItemListModel::setSearchText(const QString &text)
+{
+    if (m_listFilter.text != text) {
+        m_listFilter.text = text;
+        applyListFilter();
+        Q_EMIT listFilterChanged();
     }
+}
+
+QString ItemListModel::author() const
+{
+    return m_listFilter.author;
+}
+
+void ItemListModel::setAuthor(const QString &author)
+{
+    if (m_listFilter.author != author) {
+        m_listFilter.author = author;
+        applyListFilter();
+        Q_EMIT listFilterChanged();
+    }
+}
+
+QStringList ItemListModel::requiredLabels() const
+{
+    return m_listFilter.requiredLabels;
+}
+
+void ItemListModel::setRequiredLabels(const QStringList &labels)
+{
+    if (m_listFilter.requiredLabels != labels) {
+        m_listFilter.requiredLabels = labels;
+        applyListFilter();
+        Q_EMIT listFilterChanged();
+    }
+}
+
+QStringList ItemListModel::excludedLabels() const
+{
+    return m_listFilter.excludedLabels;
+}
+
+void ItemListModel::setExcludedLabels(const QStringList &labels)
+{
+    if (m_listFilter.excludedLabels != labels) {
+        m_listFilter.excludedLabels = labels;
+        applyListFilter();
+        Q_EMIT listFilterChanged();
+    }
+}
+
+bool ItemListModel::withoutResponse() const
+{
+    return m_listFilter.withoutResponse;
+}
+
+void ItemListModel::setWithoutResponse(bool without)
+{
+    if (m_listFilter.withoutResponse != without) {
+        m_listFilter.withoutResponse = without;
+        applyListFilter();
+        Q_EMIT listFilterChanged();
+    }
+}
+
+namespace
+{
+QVariantList sortedCounts(const QHash<QString, int> &counts)
+{
+    QList<std::pair<QString, int>> list;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+        list.append({it.key(), it.value()});
+    }
+    std::sort(list.begin(), list.end(), [](const auto &a, const auto &b) {
+        return a.second != b.second ? a.second > b.second : a.first.compare(b.first, Qt::CaseInsensitive) < 0;
+    });
+    QVariantList result;
+    for (const auto &[name, count] : list) {
+        result << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("count"), count}};
+    }
+    return result;
+}
+}
+
+QVariantList ItemListModel::labelCounts() const
+{
+    QHash<QString, int> counts;
+    for (const auto &it : m_all) {
+        for (const auto &label : it.labels) {
+            ++counts[label];
+        }
+    }
+    return sortedCounts(counts);
+}
+
+QVariantList ItemListModel::authorCounts() const
+{
+    QHash<QString, int> counts;
+    for (const auto &it : m_all) {
+        ++counts[it.author];
+    }
+    return sortedCounts(counts);
 }
 
 QVariantList ItemListModel::missingTitles() const
 {
     QVariantList list;
-    for (const auto &it : m_items) {
+    for (const auto &it : m_all) {
         if (it.title.isEmpty()) {
             list << QVariantMap{{QStringLiteral("repoId"), it.repoId}, {QStringLiteral("number"), it.number}};
         }

@@ -82,6 +82,16 @@ struct Item {
     QStringList labels;
 };
 
+// interactive filter on an already loaded item list
+struct ListFilter {
+    QString text{};
+    QString author{};
+    QStringList requiredLabels{};
+    QStringList excludedLabels{};
+    bool withoutResponse = false;
+};
+
+bool matches(const Item &item, const ListFilter &filter);
 Where filterSql(const Filter &filter);
 Filter filterFromVariant(const QVariantList &repoIds, const QVariantMap &view);
 QList<Item> items(const QSqlDatabase &db, const Filter &filter, qint64 start, qint64 end, Kind kind);

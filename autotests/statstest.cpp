@@ -222,6 +222,41 @@ private Q_SLOTS:
         QVERIFY(items(db, Filter{}, 0, utc(QDate(2030, 1, 1)), Kind::IssuesOpened).isEmpty());
     }
 
+    void testListFilter()
+    {
+        Item issue;
+        issue.number = 42;
+        issue.title = QStringLiteral("Crash when saving");
+        issue.author = QStringLiteral("alice");
+        issue.labels = {QStringLiteral("bug"), QStringLiteral("regression")};
+        Item pr = issue;
+        pr.isPr = true;
+        pr.firstReview = 100;
+
+        QVERIFY(matches(issue, {}));
+        QVERIFY(matches(issue, {.text = QStringLiteral("crash")}));
+        QVERIFY(matches(issue, {.text = QStringLiteral("ALI")}));
+        QVERIFY(matches(issue, {.text = QStringLiteral("#42")}));
+        QVERIFY(matches(issue, {.text = QStringLiteral("42")}));
+        QVERIFY(!matches(issue, {.text = QStringLiteral("4")}));
+        QVERIFY(!matches(issue, {.text = QStringLiteral("nothing")}));
+
+        QVERIFY(matches(issue, {.author = QStringLiteral("alice")}));
+        QVERIFY(!matches(issue, {.author = QStringLiteral("bob")}));
+
+        QVERIFY(matches(issue, {.requiredLabels = {QStringLiteral("bug"), QStringLiteral("regression")}}));
+        QVERIFY(!matches(issue, {.requiredLabels = {QStringLiteral("bug"), QStringLiteral("ui")}}));
+        QVERIFY(!matches(issue, {.excludedLabels = {QStringLiteral("regression")}}));
+        QVERIFY(matches(issue, {.excludedLabels = {QStringLiteral("ui")}}));
+
+        QVERIFY(matches(issue, {.withoutResponse = true}));
+        issue.firstReply = 100;
+        QVERIFY(!matches(issue, {.withoutResponse = true}));
+        QVERIFY(!matches(pr, {.withoutResponse = true}));
+        pr.firstReview = 0;
+        QVERIFY(matches(pr, {.withoutResponse = true}));
+    }
+
     void testFilters()
     {
         auto f = all();

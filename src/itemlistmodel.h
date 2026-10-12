@@ -17,6 +17,12 @@ class ItemListModel : public QAbstractListModel
     Q_PROPERTY(qint64 end MEMBER m_end NOTIFY inputChanged)
     Q_PROPERTY(Kind kind MEMBER m_kind NOTIFY inputChanged)
     Q_PROPERTY(bool loaded READ loaded NOTIFY loadedChanged)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY loadedChanged)
+    Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY listFilterChanged)
+    Q_PROPERTY(QString author READ author WRITE setAuthor NOTIFY listFilterChanged)
+    Q_PROPERTY(QStringList requiredLabels READ requiredLabels WRITE setRequiredLabels NOTIFY listFilterChanged)
+    Q_PROPERTY(QStringList excludedLabels READ excludedLabels WRITE setExcludedLabels NOTIFY listFilterChanged)
+    Q_PROPERTY(bool withoutResponse READ withoutResponse WRITE setWithoutResponse NOTIFY listFilterChanged)
 
 public:
     enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt };
@@ -46,22 +52,41 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     bool loaded() const;
 
+    int totalCount() const;
+    QString searchText() const;
+    void setSearchText(const QString &text);
+    QString author() const;
+    void setAuthor(const QString &author);
+    QStringList requiredLabels() const;
+    void setRequiredLabels(const QStringList &labels);
+    QStringList excludedLabels() const;
+    void setExcludedLabels(const QStringList &labels);
+    bool withoutResponse() const;
+    void setWithoutResponse(bool without);
+
+    // labels and authors of the unfiltered list, most frequent first: [{ name, count }]
+    Q_INVOKABLE QVariantList labelCounts() const;
+    Q_INVOKABLE QVariantList authorCounts() const;
     Q_INVOKABLE QVariantList missingTitles() const;
     Q_INVOKABLE void reloadTitles();
 
 Q_SIGNALS:
     void inputChanged();
     void loadedChanged();
+    void listFilterChanged();
 
 private:
     QList<Stats::Item> query() const;
+    void applyListFilter();
 
     QVariantList m_repoIds;
     QVariantMap m_filter;
     qint64 m_start = 0;
     qint64 m_end = 0;
     Kind m_kind = Kind::IssuesOpened;
+    QList<Stats::Item> m_all;
     QList<Stats::Item> m_items;
+    Stats::ListFilter m_listFilter;
     bool m_loaded = false;
     QTimer m_loadTimer;
 };
