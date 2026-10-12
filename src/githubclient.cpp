@@ -85,7 +85,7 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
         const auto doc = QJsonDocument::fromJson(reply->readAll()).object();
         const auto errors = doc.value(QStringLiteral("errors")).toArray();
         if (!errors.isEmpty()) {
-            co_return Reply{{}, errors.first().toObject().value(QStringLiteral("message")).toString()};
+            co_return Reply{doc.value(QStringLiteral("data")).toObject(), errors.first().toObject().value(QStringLiteral("message")).toString()};
         }
         co_return Reply{doc.value(QStringLiteral("data")).toObject(), {}};
     }

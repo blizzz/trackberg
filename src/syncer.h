@@ -31,6 +31,8 @@ public:
     Q_INVOKABLE void setToken(const QString &token);
     Q_INVOKABLE void validateRepo(const QString &fullName);
     Q_INVOKABLE QString repoStatusText(int repoId) const;
+    Q_INVOKABLE void fetchTitles(const QVariantList &items);
+    Q_INVOKABLE void fetchDetails(int repoId, int number);
 
 Q_SIGNALS:
     void runningChanged();
@@ -40,6 +42,8 @@ Q_SIGNALS:
     void repoStatesChanged();
     void dataChanged();
     void repoValidated(const QString &input, bool ok, const QString &nameWithOwner, const QString &error);
+    void titlesFetched(const QString &error);
+    void detailsLoaded(int repoId, int number, const QVariantMap &details, const QString &error);
 
 private:
     struct Repo {
@@ -51,6 +55,8 @@ private:
     QCoro::Task<> worker();
     QCoro::Task<QString> syncConnection(Repo repo, bool isPr);
     QCoro::Task<> doValidate(QString fullName);
+    QCoro::Task<> doFetchTitles(QVariantList items);
+    QCoro::Task<> doFetchDetails(int repoId, int number);
     void setStatus(const QString &status);
     void loadRepoStates();
     void setRepoState(int repoId, const QString &state = {});

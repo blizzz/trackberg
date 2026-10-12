@@ -206,5 +206,6 @@ Kirigami.ApplicationWindow {
     pageStack.initialPage: DashboardPage {
         scopeName: root.scopeName
         repoIds: root.scopeRepoIds
+        layers: root.pageStack.layers
     }
 }

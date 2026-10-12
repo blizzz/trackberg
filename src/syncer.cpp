@@ -56,6 +56,21 @@ QVariantMap readRepoState(int repoId)
     };
 }
 
+std::pair<QString, QString> repoName(int repoId)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("SELECT owner, name FROM repos WHERE id = ?"));
+    q.addBindValue(repoId);
+    if (q.exec() && q.next()) {
+        return {q.value(0).toString(), q.value(1).toString()};
+    }
+    return {};
+}
+
+const auto detailFields = QStringLiteral(
+    "title state url body createdAt closedAt author { login } assignees(first: 20) { nodes { login } }"
+    " comments(first: 100) { totalCount nodes { author { login } createdAt body } }");
+
 QVariant tsOrNull(const QJsonValue &v)
 {
     return v.isString() ? QVariant(ts(v)) : QVariant(QMetaType::fromType<qint64>());
@@ -436,4 +451,74 @@ QCoro::Task<> Syncer::doValidate(QString fullName)
                                                {{QStringLiteral("owner"), parts[0]}, {QStringLiteral("name"), parts[1]}});
     const auto canonical = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("nameWithOwner")).toString();
     Q_EMIT repoValidated(fullName, !canonical.isEmpty(), canonical, reply.error);
+}
+
+void Syncer::fetchTitles(const QVariantList &items)
+{
+    doFetchTitles(items);
+}
+
+QCoro::Task<> Syncer::doFetchTitles(QVariantList items)
+{
+    if (!hasToken()) {
+        Q_EMIT titlesFetched(i18n("Set a GitHub token first"));
+        co_return;
+    }
+    QMap<int, QList<int>> byRepo;
+    for (const auto &v : std::as_const(items)) {
+        const auto map = v.toMap();
+        byRepo[map.value(QStringLiteral("repoId")).toInt()] << map.value(QStringLiteral("number")).toInt();
+    }
+    QString error;
+    for (auto it = byRepo.cbegin(); it != byRepo.cend(); ++it) {
+        const auto [owner, name] = repoName(it.key());
+        for (qsizetype offset = 0; offset < it.value().size(); offset += 100) {
+            QStringList aliases;
+            for (int number : it.value().mid(offset, 100)) {
+                aliases << QStringLiteral("n%1: issueOrPullRequest(number: %1) { ... on Issue { title } ... on PullRequest { title } }").arg(number);
+            }
+            const auto reply = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { %1 } }")
+                                                           .arg(aliases.join(QLatin1Char(' '))),
+                                                       {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}});
+            if (!reply.error.isEmpty()) {
+                error = reply.error;
+            }
+            const auto repository = reply.data.value(QStringLiteral("repository")).toObject();
+            QSqlQuery update;
+            update.prepare(QStringLiteral("UPDATE items SET title = ? WHERE repo_id = ? AND number = ?"));
+            for (auto node = repository.constBegin(); node != repository.constEnd(); ++node) {
+                const QString title = node.value().toObject().value(QStringLiteral("title")).toString();
+                if (title.isEmpty()) {
+                    continue;
+                }
+                update.addBindValue(title);
+                update.addBindValue(it.key());
+                update.addBindValue(node.key().mid(1).toInt());
+                update.exec();
+            }
+        }
+    }
+    Q_EMIT titlesFetched(error);
+}
+
+void Syncer::fetchDetails(int repoId, int number)
+{
+    doFetchDetails(repoId, number);
+}
+
+QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)
+{
+    if (!hasToken()) {
+        Q_EMIT detailsLoaded(repoId, number, {}, i18n("Set a GitHub token first"));
+        co_return;
+    }
+    const auto [owner, name] = repoName(repoId);
+    const auto reply = co_await m_client.query(
+        QStringLiteral("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {"
+                       " issueOrPullRequest(number: $number) { ... on Issue { %1 }"
+                       " ... on PullRequest { %1 mergedAt reviews(first: 50) { nodes { author { login } state submittedAt } } } } } }")
+            .arg(detailFields),
+        {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("number"), number}});
+    const auto details = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("issueOrPullRequest")).toObject();
+    Q_EMIT detailsLoaded(repoId, number, details.toVariantMap(), details.isEmpty() && reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
 }

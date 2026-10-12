@@ -11,6 +11,20 @@ Kirigami.ScrollablePage {
 
     property string scopeName
     property var repoIds: []
+    property QQC2.StackView layers
+
+    function openItems(card, period, series) {
+        const row = stats.row(period);
+        const label = settings.monthly ? row.label : i18n("Week of %1", row.label);
+        layers.push(Qt.createComponent("org.kde.trackberg", "ItemListPage"), {
+            title: i18nc("chart: series · period", "%1: %2 · %3", card.title, card.series[series].name, label),
+            repoIds: page.repoIds,
+            filter: page.currentView,
+            start: row.start,
+            end: row.end,
+            kind: card.series[series].kind,
+        });
+    }
 
     title: scopeName || i18n("Trackberg")
 
@@ -186,20 +200,26 @@ Kirigami.ScrollablePage {
             rowSpacing: Kirigami.Units.largeSpacing
 
             ChartCard {
+                id: issuesCard
                 title: i18n("Issues")
                 model: stats
+                clickable: true
+                onBarClicked: (period, series) => page.openItems(issuesCard, period, series)
                 series: [
-                    { role: "issuesOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor },
-                    { role: "issuesClosed", name: i18n("Closed"), color: Kirigami.Theme.negativeTextColor },
+                    { role: "issuesOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.IssuesOpened },
+                    { role: "issuesClosed", name: i18n("Closed"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.IssuesClosed },
                 ]
             }
             ChartCard {
+                id: prsCard
                 title: i18n("Pull requests")
                 model: stats
+                clickable: true
+                onBarClicked: (period, series) => page.openItems(prsCard, period, series)
                 series: [
-                    { role: "prsOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor },
-                    { role: "prsMerged", name: i18n("Merged"), color: Kirigami.Theme.highlightColor },
-                    { role: "prsClosed", name: i18n("Closed unmerged"), color: Kirigami.Theme.negativeTextColor },
+                    { role: "prsOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.PrsOpened },
+                    { role: "prsMerged", name: i18n("Merged"), color: Kirigami.Theme.highlightColor, kind: ItemListModel.PrsMerged },
+                    { role: "prsClosed", name: i18n("Closed unmerged"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.PrsClosed },
                 ]
             }
             ChartCard {

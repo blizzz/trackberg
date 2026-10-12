@@ -3,7 +3,7 @@ add_library(trackbergcore STATIC database.cpp stats.cpp)
 target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql)
 target_include_directories(trackbergcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp)
+add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp)
 
 qt_add_qml_module(trackberg
     URI org.kde.trackberg
@@ -15,6 +15,8 @@ qt_add_qml_module(trackberg
         qml/SettingsPage.qml
         qml/BucketPage.qml
         qml/ViewPage.qml
+        qml/ItemListPage.qml
+        qml/ItemDetailPage.qml
 )
 
 target_link_libraries(trackberg PRIVATE

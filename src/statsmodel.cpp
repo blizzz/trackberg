@@ -3,6 +3,7 @@
 
 #include <QLocale>
 #include <QSqlDatabase>
+#include <QTimeZone>
 
 namespace
 {
@@ -60,6 +61,12 @@ QVariantMap StatsModel::row(int row) const
     const auto names = roleNames();
     for (auto it = names.cbegin(); it != names.cend(); ++it) {
         map.insert(QString::fromUtf8(it.value()), data(index(row), it.key()));
+    }
+    if (row >= 0 && row < m_result.periods.size()) {
+        const QDate start = m_result.periods[row].start;
+        const QDate end = m_monthly ? start.addMonths(1) : start.addDays(7);
+        map.insert(QStringLiteral("start"), QDateTime(start, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch());
+        map.insert(QStringLiteral("end"), QDateTime(end, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch());
     }
     return map;
 }

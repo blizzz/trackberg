@@ -15,6 +15,9 @@ Kirigami.AbstractCard {
     property var series: []
     property bool line: false
     property var formatValue: v => Math.round(v).toLocaleString(Qt.locale(), "f", 0)
+    property bool clickable: false
+
+    signal barClicked(int period, int series)
 
     Layout.fillWidth: true
 
@@ -76,20 +79,31 @@ Kirigami.AbstractCard {
                 width: chartLoader.width
                 height: chartLoader.height
                 hoverEnabled: true
-                acceptedButtons: Qt.NoButton
+                acceptedButtons: card.clickable ? Qt.LeftButton : Qt.NoButton
+                cursorShape: card.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
 
+                readonly property bool perBar: card.clickable && !card.line
+                readonly property int barCount: card.count * card.series.length
+                readonly property int barIndex: perBar && containsMouse && barCount > 0 ? Math.max(0, Math.min(barCount - 1, Math.floor(mouseX / width * barCount))) : -1
+                readonly property int seriesIndex: barIndex >= 0 ? barIndex % card.series.length : -1
                 readonly property int index: {
                     if (!containsMouse || card.count === 0) {
                         return -1;
+                    }
+                    if (barIndex >= 0) {
+                        return Math.floor(barIndex / card.series.length);
                     }
                     const i = card.line ? Math.round(mouseX / width * (card.count - 1)) : Math.floor(mouseX / width * card.count);
                     return Math.max(0, Math.min(card.count - 1, i));
                 }
 
+                onClicked: if (seriesIndex >= 0) card.barClicked(index, seriesIndex)
+
                 Rectangle {
                     visible: hoverArea.index >= 0
-                    x: card.line ? hoverArea.index * hoverArea.width / Math.max(card.count - 1, 1) : hoverArea.index * hoverArea.width / card.count
-                    width: card.line ? 1 : hoverArea.width / card.count
+                    x: hoverArea.barIndex >= 0 ? hoverArea.barIndex * hoverArea.width / hoverArea.barCount
+                     : card.line ? hoverArea.index * hoverArea.width / Math.max(card.count - 1, 1) : hoverArea.index * hoverArea.width / card.count
+                    width: hoverArea.barIndex >= 0 ? hoverArea.width / hoverArea.barCount : card.line ? 1 : hoverArea.width / card.count
                     height: hoverArea.height
                     color: Kirigami.Theme.highlightColor
                     opacity: card.line ? 0.8 : 0.2
@@ -105,7 +119,10 @@ Kirigami.AbstractCard {
                             return "";
                         }
                         const row = card.model.row(hoverArea.index);
-                        const lines = card.series.map(s => `<font color="${s.color}">■</font> ${s.name}: <b>${card.formatValue(row[s.role])}</b>`);
+                        const lines = card.series.map((s, i) => {
+                            const line = `<font color="${s.color}">■</font> ${s.name}: <b>${card.formatValue(row[s.role])}</b>`;
+                            return i === hoverArea.seriesIndex ? `<u>${line}</u>` : line;
+                        });
                         const period = card.model.monthly ? row.label : i18n("Week of %1", row.label);
                         return `<b>${period}</b><br>` + lines.join("<br>");
                     }
