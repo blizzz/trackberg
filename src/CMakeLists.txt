@@ -17,6 +17,7 @@ qt_add_qml_module(trackberg
         qml/ViewPage.qml
         qml/ItemListPage.qml
         qml/ItemDetailPage.qml
+        qml/StateBadge.qml
 )
 
 target_link_libraries(trackberg PRIVATE
@@ -28,3 +29,5 @@ target_link_libraries(trackberg PRIVATE
 )
 
 install(TARGETS trackberg ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(PROGRAMS org.kde.trackberg.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES org.kde.trackberg.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)

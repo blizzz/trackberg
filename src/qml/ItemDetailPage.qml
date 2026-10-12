@@ -68,23 +68,32 @@ Kirigami.ScrollablePage {
             text: `${page.details.title ?? page.itemTitle} #${page.number}`
         }
 
-        QQC2.Label {
+        RowLayout {
             Layout.fillWidth: true
             visible: page.details.state !== undefined
-            wrapMode: Text.Wrap
-            color: Kirigami.Theme.disabledTextColor
-            text: {
-                const parts = [page.details.state ?? "", i18n("by %1", page.details.author?.login ?? "ghost"), i18n("opened %1", page.dateTime(page.details.createdAt))];
-                if (page.details.mergedAt) {
-                    parts.push(i18n("merged %1", page.dateTime(page.details.mergedAt)));
-                } else if (page.details.closedAt) {
-                    parts.push(i18n("closed %1", page.dateTime(page.details.closedAt)));
+
+            StateBadge {
+                Layout.alignment: Qt.AlignTop
+                itemState: (page.details.state ?? "").toLowerCase()
+                isPr: page.details.reviews !== undefined
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Kirigami.Theme.disabledTextColor
+                text: {
+                    const parts = [i18n("by %1", page.details.author?.login ?? "ghost"), i18n("opened %1", page.dateTime(page.details.createdAt))];
+                    if (page.details.mergedAt) {
+                        parts.push(i18n("merged %1", page.dateTime(page.details.mergedAt)));
+                    } else if (page.details.closedAt) {
+                        parts.push(i18n("closed %1", page.dateTime(page.details.closedAt)));
+                    }
+                    const assignees = (page.details.assignees?.nodes ?? []).map(a => a.login);
+                    if (assignees.length > 0) {
+                        parts.push(i18n("assigned to %1", assignees.join(", ")));
+                    }
+                    return parts.join(" · ");
                 }
-                const assignees = (page.details.assignees?.nodes ?? []).map(a => a.login);
-                if (assignees.length > 0) {
-                    parts.push(i18n("assigned to %1", assignees.join(", ")));
-                }
-                return parts.join(" · ");
             }
         }
 

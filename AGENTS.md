@@ -39,7 +39,11 @@ Install is done by **root**; always give the user the command with absolute path
 
 ```sh
 install -Dm755 /home/nexx/repos/trackberg/build-release/bin/trackberg /usr/local/bin/trackberg
+install -Dm644 /home/nexx/repos/trackberg/src/org.kde.trackberg.desktop /usr/local/share/applications/org.kde.trackberg.desktop
+install -Dm644 /home/nexx/repos/trackberg/src/org.kde.trackberg.svg /usr/local/share/icons/hicolor/scalable/apps/org.kde.trackberg.svg
 ```
+
+These are the same three files `cmake --install build-release` installs (that also works, but leaves a root-owned `install_manifest.txt` in the build dir). The window icon on Wayland comes from the desktop file (`setDesktopFileName("org.kde.trackberg")`).
 
 Never build as root. Runtime files (per user): `~/.local/share/trackberg/trackberg.sqlite`, `~/.config/trackberg/trackberg.conf`, token in KWallet service `trackberg`.
 
@@ -69,6 +73,7 @@ Never build as root. Runtime files (per user): `~/.local/share/trackberg/trackbe
 - KQuickCharts: `ChartAxisSource` bound to a chart inside a `Loader` did not update, so y-axis labels and grid lines are drawn manually in `ChartCard.qml`. Legend values were misleading and are hidden. Y range is set explicitly via `StatsModel.maxOf()`.
 - Clickable bar charts: KQuickCharts `BarChart` gives every bar an equal slot (`width / (periods × series)`, ordered period by period), so `floor(mouseX / slot)` yields the bar; period = index / series, series = index % series.
 - Kirigami `SelectableLabel`/`TextEdit` with `MarkdownText` **fetches remote images** referenced in issue bodies.
+- `StateBadge.qml` is the single place for open/closed/merged colours (GitHub semantics: open green, merged and closed issues purple, closed-unmerged PRs red). Don't name a QML property `state` on an Item (clashes with QML states); it's `itemState`.
 - Chart tooltips: `ChartCard.qml` overlays a hover `MouseArea` on the plot and maps `mouseX` to a period index (bars: floor over `count` slots; lines: round over `count - 1` gaps). Values come from `StatsModel::row(i)` (all roles as a map). Guard bindings against index -1, or `checkIndex` warnings appear.
 - A property named `id` is invalid in QML; delegates use `required property var model` and `model.id`.
 

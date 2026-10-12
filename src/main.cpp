@@ -5,6 +5,7 @@
 #include <KLocalizedString>
 #include <QApplication>
 #include <QDir>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QStandardPaths>
@@ -17,6 +18,7 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("trackberg"));
     QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
     QApplication::setDesktopFileName(QStringLiteral("org.kde.trackberg"));
+    QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("org.kde.trackberg")));
     KLocalizedString::setApplicationDomain("trackberg");
 
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {

@@ -95,14 +95,34 @@ Kirigami.ScrollablePage {
                 itemTitle: model.title,
             })
 
+            leftPadding: Kirigami.Units.largeSpacing * 2
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.margins: Kirigami.Units.smallSpacing
+                width: Kirigami.Units.smallSpacing
+                radius: width / 2
+                color: badge.stateColor
+            }
+
             contentItem: ColumnLayout {
                 spacing: Kirigami.Units.smallSpacing
 
-                QQC2.Label {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: row.model.title || (page.titlesFetching ? i18n("#%1 (loading title…)", row.model.number) : "#" + row.model.number)
-                    font.bold: true
-                    elide: Text.ElideRight
+                    StateBadge {
+                        id: badge
+                        itemState: row.model.merged ? "merged" : row.model.closed ? "closed" : "open"
+                        isPr: row.model.isPr
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: row.model.title || (page.titlesFetching ? i18n("#%1 (loading title…)", row.model.number) : "#" + row.model.number)
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
                 }
                 QQC2.Label {
                     Layout.fillWidth: true

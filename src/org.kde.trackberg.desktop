@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Trackberg
+GenericName=GitHub Activity Dashboard
+Comment=Statistics on GitHub issues and pull requests across repositories
+Exec=trackberg
+Icon=org.kde.trackberg
+Terminal=false
+Categories=Qt;KDE;Development;
+Keywords=github;issues;pull requests;statistics;dashboard;
