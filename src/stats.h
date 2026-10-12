@@ -62,7 +62,8 @@ struct Where {
     QVariantList binds;
 };
 
-enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed };
+// *OpenAt: open at `end` (the backlog at the end of a period); `start` is ignored
+enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt };
 
 struct Item {
     int repoId = 0;

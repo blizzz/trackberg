@@ -15,7 +15,8 @@ Kirigami.ScrollablePage {
 
     function openItems(card, period, series) {
         const row = stats.row(period);
-        const label = settings.monthly ? row.label : i18n("Week of %1", row.label);
+        const label = card.line ? i18nc("backlog at the end of a period", "as of %1", new Date((row.end - 86400) * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat))
+            : settings.monthly ? row.label : i18n("Week of %1", row.label);
         layers.push(Qt.createComponent("org.kde.trackberg", "ItemListPage"), {
             title: i18nc("chart: series · period", "%1: %2 · %3", card.title, card.series[series].name, label),
             repoIds: page.repoIds,
@@ -225,12 +226,15 @@ Kirigami.ScrollablePage {
                 ]
             }
             ChartCard {
+                id: backlogCard
                 title: i18n("Open backlog")
                 model: stats
                 line: true
+                clickable: true
+                onBarClicked: (period, series) => page.openItems(backlogCard, period, series)
                 series: [
-                    { role: "openIssues", name: i18n("Open issues"), color: Kirigami.Theme.neutralTextColor },
-                    { role: "openPrs", name: i18n("Open PRs"), color: Kirigami.Theme.highlightColor },
+                    { role: "openIssues", name: i18n("Open issues"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.IssuesOpenAt },
+                    { role: "openPrs", name: i18n("Open PRs"), color: Kirigami.Theme.highlightColor, kind: ItemListModel.PrsOpenAt },
                 ]
             }
             ChartCard {

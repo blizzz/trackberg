@@ -107,6 +107,12 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
     case Kind::PrsClosed:
         condition = QStringLiteral("i.is_pr = 1 AND i.merged_at IS NULL AND i.closed_at >= ? AND i.closed_at < ?");
         break;
+    case Kind::IssuesOpenAt:
+    case Kind::PrsOpenAt:
+        condition = QStringLiteral("i.is_pr = %1 AND i.created_at < ? AND (i.closed_at IS NULL OR i.closed_at >= ?)").arg(kind == Kind::PrsOpenAt ? 1 : 0);
+        order = QStringLiteral("i.created_at");
+        start = end;
+        break;
     }
 
     const Where where = filterSql(filter);

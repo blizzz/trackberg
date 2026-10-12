@@ -19,7 +19,7 @@ class ItemListModel : public QAbstractListModel
     Q_PROPERTY(bool loaded READ loaded NOTIFY loadedChanged)
 
 public:
-    enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed };
+    enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt };
     Q_ENUM(Kind)
 
     enum Role {

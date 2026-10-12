@@ -85,7 +85,26 @@ Kirigami.AbstractCard {
                 readonly property bool perBar: card.clickable && !card.line
                 readonly property int barCount: card.count * card.series.length
                 readonly property int barIndex: perBar && containsMouse && barCount > 0 ? Math.max(0, Math.min(barCount - 1, Math.floor(mouseX / width * barCount))) : -1
-                readonly property int seriesIndex: barIndex >= 0 ? barIndex % card.series.length : -1
+                // bars: the bar under the cursor; lines: the line closest to the cursor vertically
+                readonly property int seriesIndex: {
+                    if (barIndex >= 0) {
+                        return barIndex % card.series.length;
+                    }
+                    if (!card.clickable || !card.line || index < 0) {
+                        return -1;
+                    }
+                    const row = card.model.row(index);
+                    let best = -1;
+                    let distance = Infinity;
+                    card.series.forEach((s, i) => {
+                        const d = Math.abs(mouseY - height * (1 - row[s.role] / card.yMax));
+                        if (d < distance) {
+                            distance = d;
+                            best = i;
+                        }
+                    });
+                    return best;
+                }
                 readonly property int index: {
                     if (!containsMouse || card.count === 0) {
                         return -1;
@@ -107,6 +126,19 @@ Kirigami.AbstractCard {
                     height: hoverArea.height
                     color: Kirigami.Theme.highlightColor
                     opacity: card.line ? 0.8 : 0.2
+                }
+
+                Rectangle {
+                    readonly property real value: hoverArea.seriesIndex >= 0 && card.line ? card.model.row(hoverArea.index)[card.series[hoverArea.seriesIndex].role] : 0
+                    visible: card.clickable && card.line && hoverArea.seriesIndex >= 0
+                    width: Kirigami.Units.smallSpacing * 3
+                    height: width
+                    radius: width / 2
+                    color: visible ? card.series[hoverArea.seriesIndex].color : "transparent"
+                    border.color: Kirigami.Theme.backgroundColor
+                    border.width: 2
+                    x: hoverArea.index * hoverArea.width / Math.max(card.count - 1, 1) - width / 2
+                    y: hoverArea.height * (1 - value / card.yMax) - height / 2
                 }
 
                 QQC2.ToolTip {

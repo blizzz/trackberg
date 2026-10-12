@@ -207,6 +207,8 @@ private Q_SLOTS:
                     QCOMPARE(items(db, f, start, end, Kind::PrsOpened).size(), p.prsOpened);
                     QCOMPARE(items(db, f, start, end, Kind::PrsMerged).size(), p.prsMerged);
                     QCOMPARE(items(db, f, start, end, Kind::PrsClosed).size(), p.prsClosed);
+                    QCOMPARE(items(db, f, start, end, Kind::IssuesOpenAt).size(), p.openIssues);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsOpenAt).size(), p.openPrs);
                 }
             }
         }

@@ -4,6 +4,8 @@
 #include <QDateTime>
 #include <QSqlDatabase>
 
+static_assert(int(ItemListModel::Kind::PrsOpenAt) == int(Stats::Kind::PrsOpenAt), "ItemListModel::Kind must mirror Stats::Kind");
+
 namespace
 {
 QVariant dateOrNull(qint64 ts)
