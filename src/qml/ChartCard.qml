@@ -148,7 +148,7 @@ Kirigami.AbstractCard {
     }
     // round up to a 1/2/5 step so the four grid lines get even labels
     readonly property real yMax: {
-        const step = Math.max(maxValue, 1) / 4;
+        const step = Math.max(maxValue / 4, 1);
         const magnitude = Math.pow(10, Math.floor(Math.log10(step)));
         const nice = [1, 2, 5, 10].find(m => m * magnitude >= step);
         return nice * magnitude * 4;
