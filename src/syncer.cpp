@@ -14,16 +14,17 @@ const auto keychainService = QStringLiteral("trackberg");
 const auto keychainKey = QStringLiteral("github-token");
 constexpr int concurrency = 3;
 constexpr qint64 watermarkMargin = 10 * 60;
+constexpr int minPageSize = 10;
 
 const auto itemFields = QStringLiteral("number title state createdAt closedAt updatedAt author { __typename login } labels(first: 30) { nodes { name } }");
 
 QString connectionQuery(bool isPr)
 {
-    const QString connection = isPr ? QStringLiteral("pullRequests(first: 50") : QStringLiteral("issues(first: 100");
+    const QString connection = isPr ? QStringLiteral("pullRequests(first: $first") : QStringLiteral("issues(first: $first");
     const QString extra = isPr ? QStringLiteral(" mergedAt reviews(first: 20) { nodes { submittedAt author { __typename login } } }")
                                : QStringLiteral(" comments(first: 20) { nodes { createdAt author { __typename login } } }");
     return QStringLiteral(
-               "query($owner: String!, $name: String!, $cursor: String, $field: IssueOrderField!, $dir: OrderDirection!) {"
+               "query($owner: String!, $name: String!, $first: Int!, $cursor: String, $field: IssueOrderField!, $dir: OrderDirection!) {"
                " repository(owner: $owner, name: $name) { issueTotal: issues { totalCount } prTotal: pullRequests { totalCount } %1, after: $cursor, orderBy: {field: $field, direction: $dir}) {"
                " pageInfo { hasNextPage endCursor } nodes { %2%3 } } } }")
         .arg(connection, itemFields, extra);
@@ -363,15 +364,22 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
         cursor.clear();
     }
 
+    int pageSize = isPr ? 50 : 100;
     for (;;) {
         const QJsonObject vars{
             {QStringLiteral("owner"), repo.owner},
             {QStringLiteral("name"), repo.name},
+            {QStringLiteral("first"), pageSize},
             {QStringLiteral("cursor"), cursor.isEmpty() ? QJsonValue() : QJsonValue(cursor)},
             {QStringLiteral("field"), fullDone ? QStringLiteral("UPDATED_AT") : QStringLiteral("CREATED_AT")},
             {QStringLiteral("dir"), fullDone ? QStringLiteral("DESC") : QStringLiteral("ASC")},
         };
-        const auto reply = co_await m_client.query(query, vars);
+        const auto reply = co_await m_client.query(query, vars, pageSize <= minPageSize);
+        if (reply.timedOut && pageSize > minPageSize) {
+            pageSize = std::max(minPageSize, pageSize / 2);
+            setStatus(i18n("GitHub timed out on %1/%2, retrying with %3 items per page", repo.owner, repo.name, pageSize));
+            continue;
+        }
         if (!reply.error.isEmpty()) {
             co_return reply.error;
         }

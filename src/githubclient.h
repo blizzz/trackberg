@@ -14,6 +14,7 @@ public:
     struct Reply {
         QJsonObject data;
         QString error;
+        bool timedOut = false;
     };
 
     using QObject::QObject;
@@ -21,7 +22,8 @@ public:
     void setToken(const QString &token);
     bool hasToken() const;
 
-    QCoro::Task<Reply> query(QString query, QJsonObject variables);
+    // retryTimeouts = false hands 502/504 straight back (timedOut) so the caller can ask for less
+    QCoro::Task<Reply> query(QString query, QJsonObject variables, bool retryTimeouts = true);
 
 Q_SIGNALS:
     void waiting(const QString &reason);

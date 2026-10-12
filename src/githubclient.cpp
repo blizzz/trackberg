@@ -30,7 +30,7 @@ bool GithubClient::hasToken() const
     return !m_token.isEmpty();
 }
 
-QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject variables)
+QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject variables, bool retryTimeouts)
 {
     const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("query"), query}, {QStringLiteral("variables"), variables}}).toJson(QJsonDocument::Compact);
 
@@ -65,6 +65,9 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
 
         const bool retryable = status == 403 || status == 429 || status >= 500 || reply->error() != QNetworkReply::NoError;
         if (retryable) {
+            if (!retryTimeouts && (status == 502 || status == 504)) {
+                co_return Reply{{}, i18n("GitHub timed out (HTTP %1)", status), true};
+            }
             if (attempt >= maxAttempts) {
                 co_return Reply{{}, i18n("Request failed after %1 attempts: HTTP %2 %3", attempt, status, reply->errorString())};
             }
@@ -85,7 +88,8 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
         const auto doc = QJsonDocument::fromJson(reply->readAll()).object();
         const auto errors = doc.value(QStringLiteral("errors")).toArray();
         if (!errors.isEmpty()) {
-            co_return Reply{doc.value(QStringLiteral("data")).toObject(), errors.first().toObject().value(QStringLiteral("message")).toString()};
+            const QString message = errors.first().toObject().value(QStringLiteral("message")).toString();
+            co_return Reply{doc.value(QStringLiteral("data")).toObject(), message, message.contains(QLatin1String("timeout"), Qt::CaseInsensitive)};
         }
         co_return Reply{doc.value(QStringLiteral("data")).toObject(), {}};
     }
