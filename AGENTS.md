@@ -74,6 +74,7 @@ Never build as root. Runtime files (per user): `~/.local/share/trackberg/trackbe
 
 - Do **not** call `applicationWindow()` in pages pushed onto `pageStack.layers`; it is undefined there. Pages use `readonly property QQC2.StackView stack: QQC2.StackView.view` and `page.stack.push/pop`.
 - A full model reset (`beginResetModel`) while layer pages are open breaks Kirigami's back button. `MapListModel::setRows` updates in place (`dataChanged`) when the row count is unchanged and always emits `rowsUpdated()`; QML listens to `onRowsUpdated`, not `onModelReset`.
+- The mouse back button calls `pageStack.goBack()` (same as Alt+Left) via `BackButtonFilter` on the window in `main.cpp`. A `TapHandler` for `Qt.BackButton` in QML does not work: scrollable pages and lists take the press first.
 - Sidebar selection must close layers (`Main.qml: selectScope` → `closeLayers`), otherwise the dashboard stays hidden under Settings.
 - `required` properties work with `layers.push(component, { prop: value })`.
 - `Array.prototype.flatMap` failed in the QML JS engine here; use `reduce`.

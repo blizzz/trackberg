@@ -8,7 +8,34 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QMouseEvent>
+#include <QQuickWindow>
 #include <QStandardPaths>
+
+namespace
+{
+// the mouse back button does what Alt+Left does; filtered on the window because pages and lists take the press otherwise
+class BackButtonFilter : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonRelease) {
+            return false;
+        }
+        if (static_cast<QMouseEvent *>(event)->button() != Qt::BackButton) {
+            return false;
+        }
+        if (event->type() == QEvent::MouseButtonPress) {
+            QMetaObject::invokeMethod(watched->property("pageStack").value<QObject *>(), "goBack", Q_ARG(QVariant, QVariant()));
+        }
+        return true;
+    }
+};
+}
 
 int main(int argc, char *argv[])
 {
@@ -37,5 +64,6 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty()) {
         return 1;
     }
+    engine.rootObjects().first()->installEventFilter(new BackButtonFilter(&app));
     return app.exec();
 }
