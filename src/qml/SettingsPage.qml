@@ -46,6 +46,31 @@ FormCard.FormCardPage {
     }
 
     FormCard.FormHeader {
+        title: i18n("Notifications")
+    }
+    FormCard.FormCard {
+        FormCard.FormPasswordFieldDelegate {
+            id: notificationsTokenField
+            label: i18n("Classic personal access token")
+            placeholderText: Notifier.hasToken ? i18n("Stored in the keychain") : "ghp_…"
+        }
+        FormCard.FormTextDelegate {
+            text: i18n("GitHub only accepts classic tokens for notifications. Give it only the \"notifications\" scope. It is used for nothing but the notifications API; marking notifications read or done, muting and unsubscribing are the only changes Trackberg makes on GitHub.")
+            textItem.wrapMode: Text.Wrap
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormButtonDelegate {
+            text: i18n("Save notifications token")
+            icon.name: "document-save"
+            enabled: notificationsTokenField.text.trim().length > 0
+            onClicked: {
+                Notifier.setToken(notificationsTokenField.text);
+                notificationsTokenField.text = "";
+            }
+        }
+    }
+
+    FormCard.FormHeader {
         title: i18n("Buckets")
     }
     FormCard.FormCard {
