@@ -62,6 +62,11 @@ ColumnLayout {
         }
     }
 
+    function copyLink(url) {
+        Clipboard.copy(url);
+        applicationWindow().showPassiveNotification(i18n("Link copied"));
+    }
+
     function currentId() {
         return list.currentItem ? list.currentItem.model.threadId : "";
     }
@@ -202,6 +207,8 @@ ColumnLayout {
                     Notifier.markRead([view.currentId()]);
                 } else if (event.key === Qt.Key_M && currentItem) {
                     Notifier.mute([view.currentId()]);
+                } else if (event.key === Qt.Key_C && currentItem) {
+                    view.copyLink(currentItem.model.url);
                 } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && currentItem) {
                     view.open(currentItem.model);
                 } else {
@@ -301,6 +308,15 @@ ColumnLayout {
                         QQC2.ToolTip.text: text
                         QQC2.ToolTip.visible: hovered
                         onClicked: Qt.openUrlExternally(row.model.url)
+                    }
+                    QQC2.ToolButton {
+                        focusPolicy: Qt.NoFocus
+                        icon.name: "edit-copy"
+                        text: i18n("Copy link (C)")
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: text
+                        QQC2.ToolTip.visible: hovered
+                        onClicked: view.copyLink(row.model.url)
                     }
                     QQC2.ToolButton {
                         focusPolicy: Qt.NoFocus
