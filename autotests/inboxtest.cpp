@@ -74,6 +74,11 @@ private Q_SLOTS:
         // explicit OR between alternatives
         QVERIFY(match(pr, "org:other OR reason:review-requested"));
         QVERIFY(!match(pr, "org:other OR reason:mention"));
+        QVERIFY(match(pr, "org:other or reason:review-requested"));
+        QVERIFY(usesItemData(parse(QStringLiteral("org:x OR author:bob"))));
+        QVERIFY(usesItemData(parse(QStringLiteral("-label:bug"))));
+        QVERIFY(usesItemData(parse(QStringLiteral("is:merged"))));
+        QVERIFY(!usesItemData(parse(QStringLiteral("is:pr reason:mention repo:o/r words"))));
 
         // item data is unknown: author/state never match, negations pass
         QVERIFY(!match(pr, "author:alice"));

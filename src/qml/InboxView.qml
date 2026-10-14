@@ -167,6 +167,15 @@ ColumnLayout {
         type: Kirigami.MessageType.Warning
         text: inbox.queryError
     }
+    Kirigami.InlineMessage {
+        Layout.fillWidth: true
+        Layout.margins: Kirigami.Units.smallSpacing
+        visible: inbox.uncheckedCount > 0 && inbox.queryError === ""
+        type: Kirigami.MessageType.Information
+        text: i18np("%1 notification could not be checked for author, labels or state, so this result may be incomplete. Usually the read-only GitHub token has no access to its repository (e.g. a private one).",
+                    "%1 notifications could not be checked for author, labels or state, so this result may be incomplete. Usually the read-only GitHub token has no access to their repositories (e.g. private ones).",
+                    inbox.uncheckedCount)
+    }
 
     QQC2.ScrollView {
         Layout.fillWidth: true

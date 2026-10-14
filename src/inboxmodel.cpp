@@ -32,6 +32,13 @@ void InboxModel::reload()
 
 void InboxModel::apply()
 {
+    m_unchecked = 0;
+    if (Inbox::usesItemData(m_saved) || Inbox::usesItemData(m_search)) {
+        m_unchecked = std::count_if(m_all.cbegin(), m_all.cend(), [](const Inbox::Thread &t) {
+            return !t.known && (t.type == QLatin1String("PullRequest") || t.type == QLatin1String("Issue"));
+        });
+    }
+    Q_EMIT applied();
     QList<Inbox::Thread> filtered;
     for (const auto &t : std::as_const(m_all)) {
         if (Inbox::matches(t, m_saved) && Inbox::matches(t, m_search)) {
@@ -112,6 +119,11 @@ QString InboxModel::queryError() const
 {
     const QString saved = errorText(m_query);
     return saved.isEmpty() ? errorText(m_searchText) : saved;
+}
+
+int InboxModel::uncheckedCount() const
+{
+    return m_unchecked;
 }
 
 int InboxModel::totalCount() const

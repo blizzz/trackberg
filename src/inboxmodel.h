@@ -18,6 +18,8 @@ class InboxModel : public QAbstractListModel
     Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY queryChanged)
     Q_PROPERTY(QString queryError READ queryError NOTIFY queryChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY loaded)
+    // issues/PRs without item data while the filter needs it (e.g. private repositories the read-only token cannot see)
+    Q_PROPERTY(int uncheckedCount READ uncheckedCount NOTIFY applied)
 
 public:
     enum Role {
@@ -50,6 +52,7 @@ public:
     void setSearchText(const QString &text);
     QString queryError() const;
     int totalCount() const;
+    int uncheckedCount() const;
 
     Q_INVOKABLE void reload();
     Q_INVOKABLE QStringList threadIds() const;
@@ -62,6 +65,7 @@ Q_SIGNALS:
     void inputChanged();
     void queryChanged();
     void loaded();
+    void applied();
 
 private:
     void apply();
@@ -74,5 +78,6 @@ private:
     Inbox::Query m_search;
     QList<Inbox::Thread> m_all;
     QList<Inbox::Thread> m_threads;
+    int m_unchecked = 0;
     QTimer m_loadTimer;
 };

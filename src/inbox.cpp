@@ -114,7 +114,7 @@ Inbox::Query Inbox::parse(const QString &text)
     QList<Term> current;
     const auto tokens = tokenize(text);
     for (const auto &token : tokens) {
-        if (token == QLatin1String("OR")) {
+        if (token.compare(QLatin1String("OR"), Qt::CaseInsensitive) == 0) {
             if (current.isEmpty()) {
                 query.error = Query::DanglingOr;
                 return query;
@@ -170,6 +170,19 @@ bool Inbox::matches(const Thread &thread, const Query &query)
     return std::any_of(query.alternatives.cbegin(), query.alternatives.cend(), [&thread](const QList<Term> &terms) {
         return alternativeMatches(thread, terms);
     });
+}
+
+bool Inbox::usesItemData(const Query &query)
+{
+    for (const auto &terms : query.alternatives) {
+        for (const auto &term : terms) {
+            if (term.key == QLatin1String("author") || term.key == QLatin1String("label")
+                || (term.key == QLatin1String("is") && QStringList{QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged")}.contains(term.value.toLower()))) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool Inbox::inScope(const Thread &t, const Stats::Filter &f)

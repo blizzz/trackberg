@@ -47,6 +47,8 @@ struct Query {
 
 Query parse(const QString &text);
 bool matches(const Thread &thread, const Query &query);
+// author:, label: or is:open/closed/merged need the synced or fetched item
+bool usesItemData(const Query &query);
 bool inScope(const Thread &thread, const Stats::Filter &filter);
 
 // the only URLs the notifications token may ever be sent to
