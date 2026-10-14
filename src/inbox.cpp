@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QRegularExpression>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 
@@ -292,6 +293,34 @@ void Inbox::enrich(QList<Thread> &threads)
             t.labels = it->labels;
         }
     }
+}
+
+Inbox::Diff Inbox::diff(const QStringList &from, const QStringList &to)
+{
+    Diff d;
+    const QSet<QString> toSet(to.cbegin(), to.cend());
+    const QSet<QString> fromSet(from.cbegin(), from.cend());
+    QStringList kept;
+    for (int i = from.size() - 1; i >= 0; --i) {
+        if (!toSet.contains(from[i])) {
+            d.removals << i;
+        }
+    }
+    for (const auto &id : from) {
+        if (toSet.contains(id)) {
+            kept << id;
+        }
+    }
+    QStringList keptInTo;
+    for (int i = 0; i < to.size(); ++i) {
+        if (fromSet.contains(to[i])) {
+            keptInTo << to[i];
+        } else {
+            d.insertions << i;
+        }
+    }
+    d.reordered = kept != keptInTo;
+    return d;
 }
 
 bool Inbox::replaceAll(const QSqlDatabase &db, const QList<Thread> &threads)

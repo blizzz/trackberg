@@ -186,6 +186,51 @@ private Q_SLOTS:
         QVERIFY(!threads[0].known);
     }
 
+    static QStringList applied(QStringList from, const QStringList &to, const Diff &d)
+    {
+        for (int i : d.removals) {
+            from.removeAt(i);
+        }
+        for (int i : d.insertions) {
+            from.insert(i, to[i]);
+        }
+        return from;
+    }
+
+    void testDiff_data()
+    {
+        QTest::addColumn<QStringList>("from");
+        QTest::addColumn<QStringList>("to");
+        QTest::addColumn<bool>("reordered");
+        const auto l = [](const char *s) {
+            return QString::fromLatin1(s).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        };
+        QTest::newRow("same") << l("a,b,c") << l("a,b,c") << false;
+        QTest::newRow("remove middle") << l("a,b,c,d") << l("a,c") << false;
+        QTest::newRow("remove all") << l("a,b") << l("") << false;
+        QTest::newRow("from empty") << l("") << l("a,b") << false;
+        QTest::newRow("insert top") << l("b,c") << l("x,b,c") << false;
+        QTest::newRow("insert middle and end") << l("a,c") << l("a,x,c,y") << false;
+        QTest::newRow("remove and insert") << l("a,b,c") << l("x,a,c") << false;
+        QTest::newRow("moved") << l("a,b,c") << l("c,a,b") << true;
+    }
+
+    void testDiff()
+    {
+        QFETCH(QStringList, from);
+        QFETCH(QStringList, to);
+        QFETCH(bool, reordered);
+        const auto d = diff(from, to);
+        QCOMPARE(d.reordered, reordered);
+        QVERIFY(std::is_sorted(d.removals.crbegin(), d.removals.crend()));
+        const auto result = applied(from, to, d);
+        if (!reordered) {
+            QCOMPARE(result, to);
+        } else {
+            QCOMPARE(result.size(), to.size());
+        }
+    }
+
     void testStorage()
     {
         auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"));

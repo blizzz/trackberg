@@ -45,20 +45,35 @@ void InboxModel::apply()
             filtered << t;
         }
     }
-    const bool sameRows = filtered.size() == m_threads.size()
-        && std::equal(filtered.cbegin(), filtered.cend(), m_threads.cbegin(), [](const Inbox::Thread &a, const Inbox::Thread &b) {
-               return a.id == b.id;
-           });
-    if (sameRows) {
-        m_threads = filtered;
-        if (!m_threads.isEmpty()) {
-            Q_EMIT dataChanged(index(0), index(m_threads.size() - 1));
-        }
-        return;
+    QStringList from, to;
+    for (const auto &t : std::as_const(m_threads)) {
+        from << t.id;
     }
-    beginResetModel();
-    m_threads = filtered;
-    endResetModel();
+    for (const auto &t : std::as_const(filtered)) {
+        to << t.id;
+    }
+    // no model reset: it would scroll the list back to the top
+    const auto d = Inbox::diff(from, to);
+    for (int i : d.removals) {
+        beginRemoveRows({}, i, i);
+        m_threads.removeAt(i);
+        endRemoveRows();
+    }
+    for (int i : d.insertions) {
+        beginInsertRows({}, i, i);
+        m_threads.insert(i, filtered[i]);
+        endInsertRows();
+    }
+    if (d.reordered) {
+        Q_EMIT layoutAboutToBeChanged();
+        m_threads = filtered;
+        Q_EMIT layoutChanged();
+    } else {
+        m_threads = filtered;
+    }
+    if (!m_threads.isEmpty()) {
+        Q_EMIT dataChanged(index(0), index(m_threads.size() - 1));
+    }
 }
 
 QString InboxModel::query() const

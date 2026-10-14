@@ -71,6 +71,16 @@ QString remoteKey(const Thread &thread);
 bool needsRemote(const Thread &thread);
 void enrich(QList<Thread> &threads);
 
+// steps that turn the id list `from` into `to` without a model reset:
+// remove `removals` (indices into `from`, descending), then insert `insertions` (index in `to`, ascending);
+// if `reordered`, the remaining rows also changed their order
+struct Diff {
+    QList<int> removals;
+    QList<int> insertions;
+    bool reordered = false;
+};
+Diff diff(const QStringList &from, const QStringList &to);
+
 bool replaceAll(const QSqlDatabase &db, const QList<Thread> &threads);
 bool remove(const QSqlDatabase &db, const QString &threadId);
 QList<Thread> load(const QSqlDatabase &db);
