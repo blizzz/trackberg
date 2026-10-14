@@ -179,9 +179,12 @@ Kirigami.AbstractCard {
                     text: ChartsControls.AxisLabels.label
                     font: Kirigami.Theme.smallFont
                 }
-                source: Charts.ModelSource {
-                    model: card.model
-                    roleName: "axisLabel"
+                // AxisLabels rebuilds all labels on every data change; ArraySource only signals real changes
+                source: Charts.ArraySource {
+                    array: {
+                        card.model.summary;
+                        return Array.from({ length: card.count }, (_, i) => card.model.row(i).axisLabel);
+                    }
                 }
             }
         }
