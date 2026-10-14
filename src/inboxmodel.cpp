@@ -19,7 +19,8 @@ void InboxModel::reload()
 {
     const auto scope = Stats::filterFromVariant(m_repoIds, m_filter);
     m_all.clear();
-    const auto threads = Inbox::load(QSqlDatabase::database());
+    auto threads = Inbox::load(QSqlDatabase::database());
+    Inbox::enrich(threads);
     for (const auto &t : threads) {
         if (Inbox::inScope(t, scope)) {
             m_all << t;
@@ -125,6 +126,17 @@ QStringList InboxModel::threadIds() const
         ids << t.id;
     }
     return ids;
+}
+
+QVariantList InboxModel::missingItems() const
+{
+    QVariantList list;
+    for (const auto &t : m_all) {
+        if (Inbox::needsRemote(t)) {
+            list << QVariantMap{{QStringLiteral("owner"), t.owner}, {QStringLiteral("repo"), t.repo}, {QStringLiteral("number"), t.number}, {QStringLiteral("key"), Inbox::remoteKey(t)}};
+        }
+    }
+    return list;
 }
 
 int InboxModel::rowCount(const QModelIndex &parent) const

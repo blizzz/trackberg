@@ -248,6 +248,39 @@ Inbox::Thread Inbox::fromJson(const QJsonObject &json)
     return t;
 }
 
+QHash<QString, Inbox::RemoteItem> &Inbox::remoteItems()
+{
+    static QHash<QString, RemoteItem> items;
+    return items;
+}
+
+QString Inbox::remoteKey(const Thread &t)
+{
+    return QStringLiteral("%1/%2#%3@%4").arg(t.owner, t.repo).arg(t.number).arg(t.updated).toLower();
+}
+
+bool Inbox::needsRemote(const Thread &t)
+{
+    return !t.known && t.number > 0 && (t.type == QLatin1String("PullRequest") || t.type == QLatin1String("Issue")) && !remoteItems().contains(remoteKey(t));
+}
+
+void Inbox::enrich(QList<Thread> &threads)
+{
+    for (auto &t : threads) {
+        if (t.known) {
+            continue;
+        }
+        const auto it = remoteItems().constFind(remoteKey(t));
+        if (it != remoteItems().cend() && it->found) {
+            t.known = true;
+            t.state = it->state;
+            t.author = it->author;
+            t.isBot = it->isBot;
+            t.labels = it->labels;
+        }
+    }
+}
+
 bool Inbox::replaceAll(const QSqlDatabase &db, const QList<Thread> &threads)
 {
     QSqlDatabase conn = db;

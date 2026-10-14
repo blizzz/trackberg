@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "syncer.h"
+#include "inbox.h"
 
 #include <KLocalizedString>
 #include <QJsonArray>
@@ -534,4 +535,63 @@ QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)
         {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("number"), number}});
     const auto details = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("issueOrPullRequest")).toObject();
     Q_EMIT detailsLoaded(repoId, number, details.toVariantMap(), details.isEmpty() && reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
+}
+
+void Syncer::fetchInboxItems(const QVariantList &items)
+{
+    if (!m_fetchingInboxItems && hasToken() && !items.isEmpty()) {
+        doFetchInboxItems(items);
+    }
+}
+
+QCoro::Task<> Syncer::doFetchInboxItems(QVariantList items)
+{
+    m_fetchingInboxItems = true;
+    QMap<QString, QVariantList> byRepo;
+    for (const auto &v : std::as_const(items)) {
+        const auto map = v.toMap();
+        byRepo[map.value(QStringLiteral("owner")).toString() + QLatin1Char('/') + map.value(QStringLiteral("repo")).toString()] << map;
+    }
+    const auto fields = QStringLiteral("state author { __typename login } labels(first: 30) { nodes { name } }");
+    bool stored = false;
+    for (auto it = byRepo.cbegin(); it != byRepo.cend(); ++it) {
+        const auto [owner, name] = std::pair{it.key().section(QLatin1Char('/'), 0, 0), it.key().section(QLatin1Char('/'), 1)};
+        for (qsizetype offset = 0; offset < it.value().size(); offset += 100) {
+            const auto chunk = it.value().mid(offset, 100);
+            QStringList aliases;
+            for (const auto &v : chunk) {
+                aliases << QStringLiteral("n%1: issueOrPullRequest(number: %1) { ... on Issue { %2 } ... on PullRequest { %2 } }").arg(v.toMap().value(QStringLiteral("number")).toInt()).arg(fields);
+            }
+            const auto reply = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { %1 } }")
+                                                           .arg(aliases.join(QLatin1Char(' '))),
+                                                       {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}});
+            // no data at all is a transport problem: try again on a later load instead of remembering a miss
+            if (reply.data.isEmpty() && !reply.error.contains(QLatin1String("Could not resolve"))) {
+                continue;
+            }
+            const auto repository = reply.data.value(QStringLiteral("repository")).toObject();
+            stored = true;
+            for (const auto &v : chunk) {
+                const auto map = v.toMap();
+                const auto node = repository.value(QStringLiteral("n%1").arg(map.value(QStringLiteral("number")).toInt())).toObject();
+                Inbox::RemoteItem item;
+                if (!node.isEmpty()) {
+                    const auto author = node.value(QStringLiteral("author")).toObject();
+                    item.found = true;
+                    item.state = node.value(QStringLiteral("state")).toString().toLower();
+                    item.author = author.isEmpty() ? QStringLiteral("ghost") : author.value(QStringLiteral("login")).toString();
+                    item.isBot = !author.isEmpty() && isBot(author);
+                    for (const auto &l : node.value(QStringLiteral("labels")).toObject().value(QStringLiteral("nodes")).toArray()) {
+                        item.labels << l.toObject().value(QStringLiteral("name")).toString();
+                    }
+                }
+                // not found or no access (e.g. private repository): remembered, so it is not asked for again
+                Inbox::remoteItems().insert(map.value(QStringLiteral("key")).toString(), item);
+            }
+        }
+    }
+    m_fetchingInboxItems = false;
+    if (stored) {
+        Q_EMIT inboxItemsFetched();
+    }
 }

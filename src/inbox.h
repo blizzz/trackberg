@@ -3,6 +3,7 @@
 
 #include "stats.h"
 
+#include <QHash>
 #include <QJsonObject>
 #include <QList>
 #include <QSqlDatabase>
@@ -53,6 +54,20 @@ bool allowedUrl(const QUrl &url);
 int subjectNumber(const QString &apiUrl);
 QString htmlUrl(const Thread &thread);
 Thread fromJson(const QJsonObject &json);
+
+// item data for repositories outside the buckets, fetched on demand and kept in memory only
+struct RemoteItem {
+    bool found = false;
+    QString state;
+    QString author;
+    bool isBot = false;
+    QStringList labels;
+};
+QHash<QString, RemoteItem> &remoteItems();
+// changes whenever GitHub reports activity on the thread, so stale entries are refetched
+QString remoteKey(const Thread &thread);
+bool needsRemote(const Thread &thread);
+void enrich(QList<Thread> &threads);
 
 bool replaceAll(const QSqlDatabase &db, const QList<Thread> &threads);
 bool remove(const QSqlDatabase &db, const QString &threadId);

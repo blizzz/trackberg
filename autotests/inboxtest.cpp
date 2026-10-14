@@ -153,6 +153,34 @@ private Q_SLOTS:
         QCOMPARE(htmlUrl(thread("o", "r", "RepositoryDependabotAlertsThread", "security_alert")), QStringLiteral("https://github.com/o/r/security/dependabot"));
     }
 
+    void testRemoteItems()
+    {
+        auto pr = thread("other", "repo", "PullRequest", "mention");
+        pr.number = 7;
+        pr.updated = 100;
+        auto release = thread("other", "repo", "Release", "subscribed");
+        QVERIFY(needsRemote(pr));
+        QVERIFY(!needsRemote(release));
+
+        remoteItems().insert(remoteKey(pr), RemoteItem{true, QStringLiteral("open"), QStringLiteral("carol"), false, {QStringLiteral("feature")}});
+        QVERIFY(!needsRemote(pr));
+        QList<Thread> threads{pr, release};
+        enrich(threads);
+        QVERIFY(threads[0].known);
+        QCOMPARE(threads[0].author, QStringLiteral("carol"));
+        QVERIFY(!threads[1].known);
+
+        // new activity on the thread: fetched again
+        pr.updated = 200;
+        QVERIFY(needsRemote(pr));
+        // a remembered miss is not fetched again and stays unknown
+        remoteItems().insert(remoteKey(pr), RemoteItem{});
+        QVERIFY(!needsRemote(pr));
+        threads = {pr};
+        enrich(threads);
+        QVERIFY(!threads[0].known);
+    }
+
     void testStorage()
     {
         auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"));

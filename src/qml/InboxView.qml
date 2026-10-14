@@ -99,6 +99,14 @@ ColumnLayout {
         target: Notifier
         function onThreadsChanged() { inbox.reload(); }
     }
+    Connections {
+        target: inbox
+        function onLoaded() { Syncer.fetchInboxItems(inbox.missingItems()); }
+    }
+    Connections {
+        target: Syncer
+        function onInboxItemsFetched() { inbox.reload(); }
+    }
 
     QQC2.ToolBar {
         Layout.fillWidth: true

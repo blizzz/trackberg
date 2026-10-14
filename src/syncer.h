@@ -33,6 +33,7 @@ public:
     Q_INVOKABLE QString repoStatusText(int repoId) const;
     Q_INVOKABLE void fetchTitles(const QVariantList &items);
     Q_INVOKABLE void fetchDetails(int repoId, int number);
+    Q_INVOKABLE void fetchInboxItems(const QVariantList &items);
 
 Q_SIGNALS:
     void runningChanged();
@@ -44,6 +45,7 @@ Q_SIGNALS:
     void repoValidated(const QString &input, bool ok, const QString &nameWithOwner, const QString &error);
     void titlesFetched(const QString &error);
     void detailsLoaded(int repoId, int number, const QVariantMap &details, const QString &error);
+    void inboxItemsFetched();
 
 private:
     struct Repo {
@@ -57,6 +59,7 @@ private:
     QCoro::Task<> doValidate(QString fullName);
     QCoro::Task<> doFetchTitles(QVariantList items);
     QCoro::Task<> doFetchDetails(int repoId, int number);
+    QCoro::Task<> doFetchInboxItems(QVariantList items);
     void setStatus(const QString &status);
     void loadRepoStates();
     void setRepoState(int repoId, const QString &state = {});
@@ -70,4 +73,5 @@ private:
     int m_workers = 0;
     QString m_status;
     QVariantMap m_repoStates;
+    bool m_fetchingInboxItems = false;
 };
