@@ -3,7 +3,7 @@ add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp inbox.cpp)
 target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql)
 target_include_directories(trackbergcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp markdowntools.cpp notificationclient.cpp notifier.cpp)
+add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp markdowntools.cpp notificationclient.cpp notifier.cpp inboxmodel.cpp)
 
 qt_add_qml_module(trackberg
     URI org.kde.trackberg
@@ -19,6 +19,9 @@ qt_add_qml_module(trackberg
         qml/ItemDetailPage.qml
         qml/StateBadge.qml
         qml/LabelChip.qml
+        qml/InboxView.qml
+        qml/InboxFilterPage.qml
+        qml/CountLabel.qml
 )
 
 target_link_libraries(trackberg PRIVATE

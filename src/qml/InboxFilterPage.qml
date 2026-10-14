@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.kirigamiaddons.formcard as FormCard
+import org.kde.trackberg
+
+FormCard.FormCardPage {
+    id: page
+
+    readonly property QQC2.StackView stack: QQC2.StackView.view
+
+    required property int filterId
+    readonly property var inboxFilter: InboxFilterModel.get(InboxFilterModel.indexOfId(filterId))
+    readonly property string error: InboxFilterModel.errorText(queryField.text)
+
+    title: inboxFilter.name ?? ""
+
+    FormCard.FormCard {
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        FormCard.FormTextFieldDelegate {
+            id: nameField
+            label: i18n("Name")
+            text: page.inboxFilter.name ?? ""
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormTextAreaDelegate {
+            id: queryField
+            label: i18n("Filter")
+            text: page.inboxFilter.query ?? ""
+        }
+        FormCard.FormTextDelegate {
+            text: page.error !== "" ? page.error
+                : i18n("Like GitHub's notification filters: repo:owner/name, org:, reason: (e.g. review-requested, mention), author:, label:\"…\", is:pr/issue/release/open/closed/merged, and plain words for the title. A leading - negates. The same qualifier twice means either; different qualifiers must all match; OR separates alternatives. author:, label: and is:open/closed/merged only work for repositories in a bucket.")
+            textItem.wrapMode: Text.Wrap
+            textItem.color: page.error !== "" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
+        }
+    }
+
+    FormCard.FormCard {
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        FormCard.FormButtonDelegate {
+            text: i18n("Save")
+            icon.name: "document-save"
+            enabled: page.error === ""
+            onClicked: {
+                InboxFilterModel.saveFilter(page.filterId, nameField.text.trim() || page.inboxFilter.name, queryField.text);
+                page.stack.pop();
+            }
+        }
+        FormCard.FormButtonDelegate {
+            text: i18n("Delete filter")
+            icon.name: "edit-delete"
+            onClicked: {
+                InboxFilterModel.removeFilter(page.filterId);
+                page.stack.pop();
+            }
+        }
+    }
+}

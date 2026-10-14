@@ -30,6 +30,11 @@ Kirigami.ApplicationWindow {
     property var scopeRepoIds: []
 
     function resolveScope() {
+        if (settings.scope === "inbox") {
+            scopeName = i18n("Inbox");
+            scopeRepoIds = [];
+            return;
+        }
         const [kind, bucketId, repoId] = settings.scope.split(":");
         const bucket = BucketModel.get(BucketModel.indexOfId(Number(bucketId)));
         const repo = kind === "r" ? (bucket.repos ?? []).find(r => r.id === Number(repoId)) : undefined;
@@ -94,6 +99,28 @@ Kirigami.ApplicationWindow {
                 }
             }
 
+            QQC2.ItemDelegate {
+                id: inboxRow
+                Layout.fillWidth: true
+                text: i18n("Inbox")
+                icon.name: "mail-unread"
+                font.bold: true
+                highlighted: settings.scope === "inbox"
+                onClicked: root.selectScope("inbox")
+
+                CountLabel {
+                    anchors.right: parent.right
+                    anchors.rightMargin: inboxRow.rightPadding
+                    anchors.verticalCenter: parent.verticalCenter
+                    count: Notifier.total
+                    highlighted: inboxRow.highlighted
+                }
+            }
+
+            Kirigami.Separator {
+                Layout.fillWidth: true
+            }
+
             QQC2.ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -117,15 +144,21 @@ Kirigami.ApplicationWindow {
                             highlighted: settings.scope === "b:" + bucketDelegate.model.id
                             onClicked: root.selectScope("b:" + bucketDelegate.model.id)
 
-                            QQC2.BusyIndicator {
+                            RowLayout {
                                 anchors.right: parent.right
                                 anchors.rightMargin: bucketRow.rightPadding
                                 anchors.verticalCenter: parent.verticalCenter
-                                implicitWidth: Kirigami.Units.iconSizes.small
-                                implicitHeight: Kirigami.Units.iconSizes.small
-                                padding: 0
-                                running: visible
-                                visible: bucketDelegate.repos.some(r => Syncer.repoStates[r.id]?.state === "syncing")
+                                CountLabel {
+                                    count: (Notifier.repoCounts, Notifier.count(bucketDelegate.repos.map(r => r.id)))
+                                    highlighted: bucketRow.highlighted
+                                }
+                                QQC2.BusyIndicator {
+                                    implicitWidth: Kirigami.Units.iconSizes.small
+                                    implicitHeight: Kirigami.Units.iconSizes.small
+                                    padding: 0
+                                    running: visible
+                                    visible: bucketDelegate.repos.some(r => Syncer.repoStates[r.id]?.state === "syncing")
+                                }
                             }
                         }
                         Repeater {
@@ -151,6 +184,10 @@ Kirigami.ApplicationWindow {
                                         text: repoRow.text
                                         elide: Text.ElideMiddle
                                         color: repoRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                    }
+                                    CountLabel {
+                                        count: Notifier.repoCounts[repoRow.modelData.id] ?? 0
+                                        highlighted: repoRow.highlighted
                                     }
                                     QQC2.Label {
                                         visible: repoRow.syncState.state === "syncing" && !repoRow.syncState.fullDone && repoRow.syncState.total > 0
@@ -205,6 +242,7 @@ Kirigami.ApplicationWindow {
 
     pageStack.initialPage: DashboardPage {
         scopeName: root.scopeName
+        inboxOnly: settings.scope === "inbox"
         repoIds: root.scopeRepoIds
         layers: root.pageStack.layers
     }

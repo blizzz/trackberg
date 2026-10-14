@@ -6,12 +6,16 @@ import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
 
-Kirigami.ScrollablePage {
+Kirigami.Page {
     id: page
 
     property string scopeName
     property var repoIds: []
     property QQC2.StackView layers
+    property bool inboxOnly: false
+    readonly property bool showInbox: inboxOnly || (settings.tab === 1 && repoIds.length > 0)
+
+    padding: 0
 
     function openItems(card, period, series) {
         const row = stats.row(period);
@@ -71,6 +75,7 @@ Kirigami.ScrollablePage {
         property int rangeIndex: 3
         property string customFrom: page.isoDate(new Date(Date.now() - 365 * 86400000))
         property string customTo: page.isoDate(new Date())
+        property int tab: 0
     }
 
     StatsModel {
@@ -100,6 +105,21 @@ Kirigami.ScrollablePage {
         contentItem: Flow {
             spacing: Kirigami.Units.smallSpacing
 
+            QQC2.TabBar {
+                visible: !page.inboxOnly && page.repoIds.length > 0
+                currentIndex: settings.tab
+                QQC2.TabButton {
+                    text: i18n("Statistics")
+                    width: implicitWidth
+                    onClicked: settings.tab = 0
+                }
+                QQC2.TabButton {
+                    readonly property int unread: (Notifier.repoCounts, Notifier.count(page.repoIds))
+                    text: unread > 0 ? i18n("Inbox (%1)", unread) : i18n("Inbox")
+                    width: implicitWidth
+                    onClicked: settings.tab = 1
+                }
+            }
             QQC2.ComboBox {
                 model: page.viewOptions
                 textRole: "name"
@@ -108,26 +128,28 @@ Kirigami.ScrollablePage {
                 onActivated: settings.viewId = currentValue
             }
             QQC2.ComboBox {
+                visible: !page.showInbox
                 model: page.ranges
                 textRole: "text"
                 currentIndex: settings.rangeIndex
                 onActivated: index => settings.rangeIndex = index
             }
             QQC2.TextField {
-                visible: page.custom
+                visible: page.custom && !page.showInbox
                 placeholderText: "YYYY-MM-DD"
                 text: settings.customFrom
                 inputMask: "9999-99-99"
                 onEditingFinished: if (page.parseDate(text)) settings.customFrom = text
             }
             QQC2.TextField {
-                visible: page.custom
+                visible: page.custom && !page.showInbox
                 placeholderText: "YYYY-MM-DD"
                 text: settings.customTo
                 inputMask: "9999-99-99"
                 onEditingFinished: if (page.parseDate(text)) settings.customTo = text
             }
             QQC2.ComboBox {
+                visible: !page.showInbox
                 model: [i18n("Weekly"), i18n("Monthly")]
                 currentIndex: settings.monthly ? 1 : 0
                 onActivated: index => settings.monthly = index === 1
@@ -154,175 +176,196 @@ Kirigami.ScrollablePage {
         return i18n("%1 d", Math.round(h / 24 * 10) / 10);
     }
 
-    ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
+    StackLayout {
+        anchors.fill: parent
+        currentIndex: page.showInbox ? 1 : 0
 
-        Kirigami.PlaceholderMessage {
-            Layout.fillWidth: true
-            visible: page.repoIds.length === 0
-            icon.name: "folder-git"
-            text: Syncer.hasToken ? i18n("Select a bucket or repository") : i18n("Set a GitHub token in the settings")
-        }
+        QQC2.ScrollView {
+            id: statsScroll
+            contentWidth: availableWidth
+            contentHeight: statsColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
 
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: Syncer.status !== ""
-            type: Kirigami.MessageType.Information
-            text: Syncer.status
-        }
+            ColumnLayout {
+                id: statsColumn
+                x: Kirigami.Units.largeSpacing
+                y: Kirigami.Units.largeSpacing
+                width: statsScroll.availableWidth - Kirigami.Units.largeSpacing * 2
+                spacing: Kirigami.Units.largeSpacing
 
-        Flow {
-            Layout.fillWidth: true
-            visible: page.repoIds.length > 0
-            spacing: Kirigami.Units.largeSpacing
+                Kirigami.PlaceholderMessage {
+                    Layout.fillWidth: true
+                    visible: page.repoIds.length === 0
+                    icon.name: "folder-git"
+                    text: Syncer.hasToken ? i18n("Select a bucket or repository") : i18n("Set a GitHub token in the settings")
+                }
 
-            Repeater {
-                model: [
-                    i18n("Issues opened"),
-                    i18n("Issues closed"),
-                    i18n("Open issues"),
-                    i18n("First reply (median / p90)"),
-                    i18n("Waiting for reply"),
-                    i18n("PRs opened"),
-                    i18n("PRs merged"),
-                    i18n("Open PRs"),
-                    i18n("First review (median / p90)"),
-                    i18n("Time to merge (median / p90)"),
-                ]
-                delegate: Kirigami.AbstractCard {
-                    required property var modelData
-                    required property int index
-                    width: Kirigami.Units.gridUnit * 11
-                    contentItem: ColumnLayout {
-                        QQC2.Label {
-                            text: modelData
-                            color: Kirigami.Theme.disabledTextColor
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                        Kirigami.Heading {
-                            text: page.summaryValues[index] ?? "–"
-                            level: 2
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: Syncer.status !== ""
+                    type: Kirigami.MessageType.Information
+                    text: Syncer.status
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    visible: page.repoIds.length > 0
+                    spacing: Kirigami.Units.largeSpacing
+
+                    Repeater {
+                        model: [
+                            i18n("Issues opened"),
+                            i18n("Issues closed"),
+                            i18n("Open issues"),
+                            i18n("First reply (median / p90)"),
+                            i18n("Waiting for reply"),
+                            i18n("PRs opened"),
+                            i18n("PRs merged"),
+                            i18n("Open PRs"),
+                            i18n("First review (median / p90)"),
+                            i18n("Time to merge (median / p90)"),
+                        ]
+                        delegate: Kirigami.AbstractCard {
+                            required property var modelData
+                            required property int index
+                            width: Kirigami.Units.gridUnit * 11
+                            contentItem: ColumnLayout {
+                                QQC2.Label {
+                                    text: modelData
+                                    color: Kirigami.Theme.disabledTextColor
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                Kirigami.Heading {
+                                    text: page.summaryValues[index] ?? "–"
+                                    level: 2
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        GridLayout {
-            Layout.fillWidth: true
-            visible: page.repoIds.length > 0
-            columns: page.width > Kirigami.Units.gridUnit * 50 ? 2 : 1
-            columnSpacing: Kirigami.Units.largeSpacing
-            rowSpacing: Kirigami.Units.largeSpacing
+                GridLayout {
+                    Layout.fillWidth: true
+                    visible: page.repoIds.length > 0
+                    columns: page.width > Kirigami.Units.gridUnit * 50 ? 2 : 1
+                    columnSpacing: Kirigami.Units.largeSpacing
+                    rowSpacing: Kirigami.Units.largeSpacing
 
-            ChartCard {
-                id: issuesCard
-                title: i18n("Issues")
-                model: stats
-                clickable: true
-                onBarClicked: (period, series) => page.openItems(issuesCard, period, series)
-                series: [
-                    { role: "issuesOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.IssuesOpened },
-                    { role: "issuesClosed", name: i18n("Closed"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.IssuesClosed },
-                ]
-            }
-            ChartCard {
-                id: prsCard
-                title: i18n("Pull requests")
-                model: stats
-                clickable: true
-                onBarClicked: (period, series) => page.openItems(prsCard, period, series)
-                series: [
-                    { role: "prsOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.PrsOpened },
-                    { role: "prsMerged", name: i18n("Merged"), color: Kirigami.Theme.highlightColor, kind: ItemListModel.PrsMerged },
-                    { role: "prsClosed", name: i18n("Closed unmerged"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.PrsClosed },
-                ]
-            }
-            ChartCard {
-                id: backlogCard
-                title: i18n("Open backlog")
-                model: stats
-                line: true
-                clickable: true
-                onBarClicked: (period, series) => page.openItems(backlogCard, period, series)
-                series: [
-                    { role: "openIssues", name: i18n("Open issues"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.IssuesOpenAt },
-                    { role: "openPrs", name: i18n("Open PRs"), color: Kirigami.Theme.highlightColor, kind: ItemListModel.PrsOpenAt },
-                ]
-            }
-            ChartCard {
-                title: i18n("Time to first reply (median, by when the issue was opened)")
-                model: stats
-                formatValue: v => page.hours(v)
-                series: [
-                    { role: "replyMedian", name: i18n("First reply"), color: Kirigami.Theme.positiveTextColor },
-                ]
-            }
-            ChartCard {
-                title: i18n("Time to first review (median, by when the PR was opened)")
-                model: stats
-                formatValue: v => page.hours(v)
-                series: [
-                    { role: "reviewMedian", name: i18n("First review"), color: Kirigami.Theme.neutralTextColor },
-                ]
-            }
-            ChartCard {
-                title: i18n("Time to merge (median, by when the PR was merged)")
-                model: stats
-                formatValue: v => page.hours(v)
-                series: [
-                    { role: "mergeMedian", name: i18n("Merge"), color: Kirigami.Theme.highlightColor },
-                ]
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            visible: page.repoIds.length > 0
-            spacing: Kirigami.Units.largeSpacing
-
-            Kirigami.AbstractCard {
-                Layout.fillWidth: true
-                contentItem: ColumnLayout {
-                    Kirigami.Heading {
-                        level: 3
-                        text: i18n("Top contributors")
+                    ChartCard {
+                        id: issuesCard
+                        title: i18n("Issues")
+                        model: stats
+                        clickable: true
+                        onBarClicked: (period, series) => page.openItems(issuesCard, period, series)
+                        series: [
+                            { role: "issuesOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.IssuesOpened },
+                            { role: "issuesClosed", name: i18n("Closed"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.IssuesClosed },
+                        ]
                     }
-                    GridLayout {
-                        columns: 4
-                        QQC2.Label { text: i18n("Author"); font.bold: true; Layout.fillWidth: true }
-                        QQC2.Label { text: i18n("PRs merged"); font.bold: true }
-                        QQC2.Label { text: i18n("PRs opened"); font.bold: true }
-                        QQC2.Label { text: i18n("Issues opened"); font.bold: true }
-                        Repeater {
-                            model: stats.contributors.reduce((cells, c) => cells.concat([c.author, c.prsMerged, c.prsOpened, c.issuesOpened]), [])
-                            delegate: QQC2.Label {
-                                required property var modelData
-                                required property int index
-                                text: modelData
-                                Layout.fillWidth: index % 4 === 0
-                                horizontalAlignment: index % 4 === 0 ? Text.AlignLeft : Text.AlignRight
+                    ChartCard {
+                        id: prsCard
+                        title: i18n("Pull requests")
+                        model: stats
+                        clickable: true
+                        onBarClicked: (period, series) => page.openItems(prsCard, period, series)
+                        series: [
+                            { role: "prsOpened", name: i18n("Opened"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.PrsOpened },
+                            { role: "prsMerged", name: i18n("Merged"), color: Kirigami.Theme.highlightColor, kind: ItemListModel.PrsMerged },
+                            { role: "prsClosed", name: i18n("Closed unmerged"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.PrsClosed },
+                        ]
+                    }
+                    ChartCard {
+                        id: backlogCard
+                        title: i18n("Open backlog")
+                        model: stats
+                        line: true
+                        clickable: true
+                        onBarClicked: (period, series) => page.openItems(backlogCard, period, series)
+                        series: [
+                            { role: "openIssues", name: i18n("Open issues"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.IssuesOpenAt },
+                            { role: "openPrs", name: i18n("Open PRs"), color: Kirigami.Theme.highlightColor, kind: ItemListModel.PrsOpenAt },
+                        ]
+                    }
+                    ChartCard {
+                        title: i18n("Time to first reply (median, by when the issue was opened)")
+                        model: stats
+                        formatValue: v => page.hours(v)
+                        series: [
+                            { role: "replyMedian", name: i18n("First reply"), color: Kirigami.Theme.positiveTextColor },
+                        ]
+                    }
+                    ChartCard {
+                        title: i18n("Time to first review (median, by when the PR was opened)")
+                        model: stats
+                        formatValue: v => page.hours(v)
+                        series: [
+                            { role: "reviewMedian", name: i18n("First review"), color: Kirigami.Theme.neutralTextColor },
+                        ]
+                    }
+                    ChartCard {
+                        title: i18n("Time to merge (median, by when the PR was merged)")
+                        model: stats
+                        formatValue: v => page.hours(v)
+                        series: [
+                            { role: "mergeMedian", name: i18n("Merge"), color: Kirigami.Theme.highlightColor },
+                        ]
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: page.repoIds.length > 0
+                    spacing: Kirigami.Units.largeSpacing
+
+                    Kirigami.AbstractCard {
+                        Layout.fillWidth: true
+                        contentItem: ColumnLayout {
+                            Kirigami.Heading {
+                                level: 3
+                                text: i18n("Top contributors")
+                            }
+                            GridLayout {
+                                columns: 4
+                                QQC2.Label { text: i18n("Author"); font.bold: true; Layout.fillWidth: true }
+                                QQC2.Label { text: i18n("PRs merged"); font.bold: true }
+                                QQC2.Label { text: i18n("PRs opened"); font.bold: true }
+                                QQC2.Label { text: i18n("Issues opened"); font.bold: true }
+                                Repeater {
+                                    model: stats.contributors.reduce((cells, c) => cells.concat([c.author, c.prsMerged, c.prsOpened, c.issuesOpened]), [])
+                                    delegate: QQC2.Label {
+                                        required property var modelData
+                                        required property int index
+                                        text: modelData
+                                        Layout.fillWidth: index % 4 === 0
+                                        horizontalAlignment: index % 4 === 0 ? Text.AlignLeft : Text.AlignRight
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Kirigami.AbstractCard {
+                        Layout.fillWidth: true
+                        contentItem: ColumnLayout {
+                            Kirigami.Heading {
+                                level: 3
+                                text: i18np("%1 new contributor", "%1 new contributors", stats.newContributors.length)
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: stats.newContributors.join(", ")
                             }
                         }
                     }
                 }
             }
+        }
 
-            Kirigami.AbstractCard {
-                Layout.fillWidth: true
-                contentItem: ColumnLayout {
-                    Kirigami.Heading {
-                        level: 3
-                        text: i18np("%1 new contributor", "%1 new contributors", stats.newContributors.length)
-                    }
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: stats.newContributors.join(", ")
-                    }
-                }
-            }
+        InboxView {
+            repoIds: page.repoIds
+            filter: page.currentView
+            layers: page.layers
         }
     }
 }

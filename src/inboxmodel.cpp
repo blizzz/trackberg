@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "inboxmodel.h"
+
+#include <KLocalizedString>
+#include <QDateTime>
+#include <QSqlDatabase>
+
+InboxModel::InboxModel(QObject *parent)
+    : QAbstractListModel(parent)
+{
+    m_loadTimer.setSingleShot(true);
+    m_loadTimer.setInterval(0);
+    connect(&m_loadTimer, &QTimer::timeout, this, &InboxModel::reload);
+    connect(this, &InboxModel::inputChanged, &m_loadTimer, qOverload<>(&QTimer::start));
+    m_loadTimer.start();
+}
+
+void InboxModel::reload()
+{
+    const auto scope = Stats::filterFromVariant(m_repoIds, m_filter);
+    m_all.clear();
+    const auto threads = Inbox::load(QSqlDatabase::database());
+    for (const auto &t : threads) {
+        if (Inbox::inScope(t, scope)) {
+            m_all << t;
+        }
+    }
+    apply();
+    Q_EMIT loaded();
+}
+
+void InboxModel::apply()
+{
+    QList<Inbox::Thread> filtered;
+    for (const auto &t : std::as_const(m_all)) {
+        if (Inbox::matches(t, m_saved) && Inbox::matches(t, m_search)) {
+            filtered << t;
+        }
+    }
+    const bool sameRows = filtered.size() == m_threads.size()
+        && std::equal(filtered.cbegin(), filtered.cend(), m_threads.cbegin(), [](const Inbox::Thread &a, const Inbox::Thread &b) {
+               return a.id == b.id;
+           });
+    if (sameRows) {
+        m_threads = filtered;
+        if (!m_threads.isEmpty()) {
+            Q_EMIT dataChanged(index(0), index(m_threads.size() - 1));
+        }
+        return;
+    }
+    beginResetModel();
+    m_threads = filtered;
+    endResetModel();
+}
+
+QString InboxModel::query() const
+{
+    return m_query;
+}
+
+void InboxModel::setQuery(const QString &query)
+{
+    if (m_query == query) {
+        return;
+    }
+    m_query = query;
+    m_saved = Inbox::parse(query);
+    apply();
+    Q_EMIT queryChanged();
+}
+
+QString InboxModel::searchText() const
+{
+    return m_searchText;
+}
+
+void InboxModel::setSearchText(const QString &text)
+{
+    if (m_searchText == text) {
+        return;
+    }
+    m_searchText = text;
+    m_search = Inbox::parse(text);
+    // a half-typed qualifier must not empty the list
+    if (m_search.error != Inbox::Query::NoError) {
+        m_search.alternatives.clear();
+    }
+    apply();
+    Q_EMIT queryChanged();
+}
+
+QString InboxModel::errorText(const QString &query)
+{
+    const auto q = Inbox::parse(query);
+    switch (q.error) {
+    case Inbox::Query::NoError:
+        return {};
+    case Inbox::Query::UnknownQualifier:
+        return i18n("Unknown qualifier \"%1:\". Use repo:, org:, reason:, author:, label: or is:", q.errorArg);
+    case Inbox::Query::MissingValue:
+        return i18n("\"%1:\" needs a value", q.errorArg);
+    case Inbox::Query::UnsupportedIs:
+        return i18n("\"is:%1\" is not supported. Use is:pr, is:issue, is:release, is:open, is:closed or is:merged", q.errorArg);
+    case Inbox::Query::DanglingOr:
+        return i18n("OR needs a condition on both sides");
+    }
+    return {};
+}
+
+QString InboxModel::queryError() const
+{
+    const QString saved = errorText(m_query);
+    return saved.isEmpty() ? errorText(m_searchText) : saved;
+}
+
+int InboxModel::totalCount() const
+{
+    return m_all.size();
+}
+
+QStringList InboxModel::threadIds() const
+{
+    QStringList ids;
+    for (const auto &t : m_threads) {
+        ids << t.id;
+    }
+    return ids;
+}
+
+int InboxModel::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : m_threads.size();
+}
+
+QVariant InboxModel::data(const QModelIndex &index, int role) const
+{
+    if (!checkIndex(index, CheckIndexOption::IndexIsValid)) {
+        return {};
+    }
+    const auto &t = m_threads[index.row()];
+    switch (role) {
+    case ThreadIdRole:
+        return t.id;
+    case TitleRole:
+        return t.title;
+    case RepoRole:
+        return QStringLiteral("%1/%2").arg(t.owner, t.repo);
+    case RepoIdRole:
+        return t.repoId;
+    case NumberRole:
+        return t.number;
+    case TypeRole:
+        return t.type;
+    case IsPrRole:
+        return t.type == QLatin1String("PullRequest");
+    case ReasonRole:
+        return t.reason;
+    case UpdatedRole:
+        return QDateTime::fromSecsSinceEpoch(t.updated);
+    case KnownRole:
+        return t.known;
+    case ItemStateRole:
+        return t.state;
+    case AuthorRole:
+        return t.author;
+    case IsBotRole:
+        return t.isBot;
+    case LabelsRole:
+        return t.labels;
+    case UrlRole:
+        return Inbox::htmlUrl(t);
+    }
+    return {};
+}
+
+QHash<int, QByteArray> InboxModel::roleNames() const
+{
+    return {
+        {ThreadIdRole, "threadId"},
+        {TitleRole, "title"},
+        {RepoRole, "repo"},
+        {RepoIdRole, "repoId"},
+        {NumberRole, "number"},
+        {TypeRole, "type"},
+        {IsPrRole, "isPr"},
+        {ReasonRole, "reason"},
+        {UpdatedRole, "updated"},
+        {KnownRole, "known"},
+        {ItemStateRole, "itemState"},
+        {AuthorRole, "author"},
+        {IsBotRole, "isBot"},
+        {LabelsRole, "labels"},
+        {UrlRole, "url"},
+    };
+}

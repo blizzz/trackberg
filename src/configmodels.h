@@ -62,3 +62,20 @@ public:
 private:
     void reload();
 };
+
+class InboxFilterModel : public MapListModel
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+public:
+    explicit InboxFilterModel(QObject *parent = nullptr);
+
+    Q_INVOKABLE int addFilter(const QString &name);
+    Q_INVOKABLE void saveFilter(int id, const QString &name, const QString &query);
+    Q_INVOKABLE void removeFilter(int id);
+    Q_INVOKABLE QString errorText(const QString &query) const;
+
+private:
+    void reload();
+};

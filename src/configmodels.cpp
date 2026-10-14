@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "configmodels.h"
+#include "inboxmodel.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -228,4 +229,55 @@ void ViewModel::removeView(int id)
     q.addBindValue(id);
     exec(q);
     reload();
+}
+
+InboxFilterModel::InboxFilterModel(QObject *parent)
+    : MapListModel({"id", "name", "query"}, parent)
+{
+    reload();
+}
+
+void InboxFilterModel::reload()
+{
+    QList<QVariantMap> rows;
+    QSqlQuery q(QStringLiteral("SELECT id, name, query FROM inbox_filters ORDER BY name COLLATE NOCASE"));
+    while (q.next()) {
+        rows << QVariantMap{{QStringLiteral("id"), q.value(0)}, {QStringLiteral("name"), q.value(1)}, {QStringLiteral("query"), q.value(2)}};
+    }
+    setRows(rows);
+}
+
+int InboxFilterModel::addFilter(const QString &name)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("INSERT INTO inbox_filters (name) VALUES (?)"));
+    q.addBindValue(name.trimmed());
+    exec(q);
+    reload();
+    return q.lastInsertId().toInt();
+}
+
+void InboxFilterModel::saveFilter(int id, const QString &name, const QString &query)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("UPDATE inbox_filters SET name = ?, query = ? WHERE id = ?"));
+    q.addBindValue(name.trimmed());
+    q.addBindValue(query.trimmed());
+    q.addBindValue(id);
+    exec(q);
+    reload();
+}
+
+void InboxFilterModel::removeFilter(int id)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("DELETE FROM inbox_filters WHERE id = ?"));
+    q.addBindValue(id);
+    exec(q);
+    reload();
+}
+
+QString InboxFilterModel::errorText(const QString &query) const
+{
+    return InboxModel::errorText(query);
 }

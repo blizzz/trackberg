@@ -71,6 +71,31 @@ FormCard.FormCardPage {
     }
 
     FormCard.FormHeader {
+        title: i18n("Inbox filters")
+    }
+    FormCard.FormCard {
+        Repeater {
+            model: InboxFilterModel
+            delegate: FormCard.FormButtonDelegate {
+                required property var model
+                required property string name
+                required property string query
+                text: name
+                description: query
+                onClicked: page.stack.push(Qt.createComponent("org.kde.trackberg", "InboxFilterPage"), { filterId: model.id })
+            }
+        }
+        FormCard.FormButtonDelegate {
+            text: i18n("Add inbox filter")
+            icon.name: "list-add"
+            onClicked: {
+                const newId = InboxFilterModel.addFilter(i18n("New filter"));
+                page.stack.push(Qt.createComponent("org.kde.trackberg", "InboxFilterPage"), { filterId: newId });
+            }
+        }
+    }
+
+    FormCard.FormHeader {
         title: i18n("Buckets")
     }
     FormCard.FormCard {
