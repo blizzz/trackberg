@@ -56,6 +56,7 @@ public:
 
     Q_INVOKABLE void reload();
     Q_INVOKABLE QStringList threadIds() const;
+    Q_INVOKABLE QStringList urlsOf(const QStringList &threadIds) const;
     // [{ owner, repo, number, key }] of threads whose item data has to be fetched
     Q_INVOKABLE QVariantList missingItems() const;
     // translated parse error of a query, empty if valid

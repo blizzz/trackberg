@@ -155,6 +155,17 @@ QStringList InboxModel::threadIds() const
     return ids;
 }
 
+QStringList InboxModel::urlsOf(const QStringList &threadIds) const
+{
+    QStringList urls;
+    for (const auto &t : m_threads) {
+        if (threadIds.contains(t.id)) {
+            urls << Inbox::htmlUrl(t);
+        }
+    }
+    return urls;
+}
+
 QVariantList InboxModel::missingItems() const
 {
     QVariantList list;

@@ -49,8 +49,12 @@ ColumnLayout {
         return i18np("%1 day ago", "%1 days ago", Math.round(hours / 24));
     }
 
+    function opensInApp(row) {
+        return (row.type === "PullRequest" || row.type === "Issue") && row.repoId > 0 && row.number > 0;
+    }
+
     function open(row) {
-        if ((row.type === "PullRequest" || row.type === "Issue") && row.repoId > 0 && row.number > 0) {
+        if (view.opensInApp(row)) {
             view.layers.push(Qt.createComponent("org.kde.trackberg", "ItemDetailPage"), {
                 repoId: row.repoId,
                 number: row.number,
@@ -69,6 +73,66 @@ ColumnLayout {
 
     function currentId() {
         return list.currentItem ? list.currentItem.model.threadId : "";
+    }
+
+    // selected thread ids as object keys; always replaced, never mutated, so bindings update
+    property var selected: ({})
+    readonly property int selectedCount: Object.keys(selected).length
+    property int anchorIndex: -1
+
+    function toggle(id, index) {
+        const next = Object.assign({}, selected);
+        if (next[id]) {
+            delete next[id];
+        } else {
+            next[id] = true;
+        }
+        selected = next;
+        anchorIndex = index;
+    }
+
+    function selectRange(index) {
+        const ids = inbox.threadIds();
+        const from = anchorIndex < 0 ? index : Math.min(anchorIndex, index);
+        const to = anchorIndex < 0 ? index : Math.max(anchorIndex, index);
+        const next = Object.assign({}, selected);
+        ids.slice(from, to + 1).forEach(id => next[id] = true);
+        selected = next;
+    }
+
+    function selectAll() {
+        const next = {};
+        inbox.threadIds().forEach(id => next[id] = true);
+        selected = next;
+    }
+
+    function clearSelection() {
+        selected = {};
+        anchorIndex = -1;
+    }
+
+    function pruneSelection() {
+        const shown = inbox.threadIds();
+        const next = {};
+        Object.keys(selected).filter(id => shown.includes(id)).forEach(id => next[id] = true);
+        if (Object.keys(next).length !== selectedCount) {
+            selected = next;
+        }
+    }
+
+    // in display order (Object.keys would sort numeric ids ascending), so rows go away top down
+    function selectedIds() {
+        return inbox.threadIds().filter(id => selected[id] === true);
+    }
+
+    // the selection if there is one, else the current row
+    function targets() {
+        return selectedCount > 0 ? selectedIds() : (currentId() ? [currentId()] : []);
+    }
+
+    function copyLinks(ids) {
+        Clipboard.copy(inbox.urlsOf(ids).join("\n"));
+        applicationWindow().showPassiveNotification(i18np("Link copied", "%1 links copied", ids.length));
     }
 
     property var filterOptions: []
@@ -106,7 +170,10 @@ ColumnLayout {
     }
     Connections {
         target: inbox
-        function onLoaded() { Syncer.fetchInboxItems(inbox.missingItems()); }
+        function onLoaded() {
+            view.pruneSelection();
+            Syncer.fetchInboxItems(inbox.missingItems());
+        }
     }
     Connections {
         target: Syncer
@@ -157,6 +224,77 @@ ColumnLayout {
         }
     }
 
+    QQC2.ToolBar {
+        Layout.fillWidth: true
+        visible: view.selectedCount > 0
+        position: QQC2.ToolBar.Header
+        contentItem: RowLayout {
+            QQC2.Label {
+                text: i18np("%1 selected", "%1 selected", view.selectedCount)
+                font.bold: true
+            }
+            QQC2.ToolButton {
+                icon.name: "checkmark"
+                text: i18n("Done")
+                onClicked: Notifier.markDone(view.selectedIds())
+            }
+            QQC2.ToolButton {
+                icon.name: "mail-mark-read"
+                text: i18n("Read")
+                onClicked: Notifier.markRead(view.selectedIds())
+            }
+            QQC2.ToolButton {
+                icon.name: "notifications-disabled"
+                text: i18n("Mute")
+                onClicked: Notifier.mute(view.selectedIds())
+            }
+            QQC2.ToolButton {
+                icon.name: "list-remove"
+                text: i18n("Unsubscribe")
+                onClicked: Notifier.unsubscribe(view.selectedIds())
+            }
+            QQC2.ToolButton {
+                icon.name: "edit-copy"
+                text: i18n("Copy links")
+                onClicked: view.copyLinks(view.selectedIds())
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            QQC2.ToolButton {
+                icon.name: "edit-select-all"
+                text: i18n("Select all")
+                onClicked: view.selectAll()
+            }
+            QQC2.ToolButton {
+                icon.name: "edit-select-none"
+                text: i18n("Clear")
+                onClicked: view.clearSelection()
+            }
+        }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.margins: Kirigami.Units.smallSpacing
+        visible: Notifier.actionTotal > 0
+        QQC2.Label {
+            text: i18n("Updating notifications on GitHub… %1 of %2", Notifier.actionDone, Notifier.actionTotal)
+        }
+        QQC2.ProgressBar {
+            Layout.fillWidth: true
+            from: 0
+            to: Math.max(Notifier.actionTotal, 1)
+            value: Notifier.actionDone
+        }
+        QQC2.Button {
+            icon.name: "dialog-cancel"
+            text: i18n("Cancel")
+            enabled: Notifier.pendingIds.length > 0
+            onClicked: Notifier.cancelActions()
+        }
+    }
+
     Kirigami.InlineMessage {
         Layout.fillWidth: true
         Layout.margins: Kirigami.Units.smallSpacing
@@ -201,14 +339,20 @@ ColumnLayout {
                     incrementCurrentIndex();
                 } else if (event.key === Qt.Key_K) {
                     decrementCurrentIndex();
-                } else if (event.key === Qt.Key_E && currentItem) {
-                    Notifier.markDone([view.currentId()]);
-                } else if (event.key === Qt.Key_I && (event.modifiers & Qt.ShiftModifier) && currentItem) {
-                    Notifier.markRead([view.currentId()]);
-                } else if (event.key === Qt.Key_M && currentItem) {
-                    Notifier.mute([view.currentId()]);
-                } else if (event.key === Qt.Key_C && currentItem) {
-                    view.copyLink(currentItem.model.url);
+                } else if ((event.key === Qt.Key_X || event.key === Qt.Key_Space) && currentItem) {
+                    view.toggle(view.currentId(), currentIndex);
+                } else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
+                    view.selectAll();
+                } else if (event.key === Qt.Key_Escape && view.selectedCount > 0) {
+                    view.clearSelection();
+                } else if (event.key === Qt.Key_E && view.targets().length > 0) {
+                    Notifier.markDone(view.targets());
+                } else if (event.key === Qt.Key_I && (event.modifiers & Qt.ShiftModifier) && view.targets().length > 0) {
+                    Notifier.markRead(view.targets());
+                } else if (event.key === Qt.Key_M && view.targets().length > 0) {
+                    Notifier.mute(view.targets());
+                } else if (event.key === Qt.Key_C && view.targets().length > 0) {
+                    view.copyLinks(view.targets());
                 } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && currentItem) {
                     view.open(currentItem.model);
                 } else {
@@ -231,13 +375,38 @@ ColumnLayout {
                 id: row
                 required property var model
                 required property int index
+                readonly property bool isSelected: view.selected[model.threadId] === true
+                readonly property bool pending: Notifier.pendingIds.includes(model.threadId)
                 width: ListView.view.width
-                highlighted: ListView.isCurrentItem
+                focusPolicy: Qt.NoFocus
+                highlighted: isSelected || (ListView.isCurrentItem && view.selectedCount === 0)
+                opacity: pending ? 0.5 : 1
                 leftPadding: Kirigami.Units.largeSpacing * 2
+
+                property int pressModifiers: Qt.NoModifier
                 onClicked: {
                     list.currentIndex = index;
                     list.forceActiveFocus();
-                    view.open(model);
+                    if (pressModifiers & Qt.ControlModifier) {
+                        view.toggle(model.threadId, index);
+                    } else if (pressModifiers & Qt.ShiftModifier) {
+                        view.selectRange(index);
+                    } else {
+                        view.open(model);
+                    }
+                }
+                // clicked() carries no modifiers; a passive handler records them without taking the click away
+                TapHandler {
+                    onPressedChanged: if (pressed) row.pressModifiers = point.modifiers
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    visible: row.ListView.isCurrentItem && view.selectedCount > 0 && list.activeFocus
+                    color: "transparent"
+                    border.color: Kirigami.Theme.highlightColor
+                    border.width: 1
+                    radius: Kirigami.Units.cornerRadius
                 }
 
                 Rectangle {
@@ -252,6 +421,16 @@ ColumnLayout {
 
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.largeSpacing
+
+                    QQC2.CheckBox {
+                        focusPolicy: Qt.NoFocus
+                        opacity: row.hovered || view.selectedCount > 0 ? 1 : 0
+                        checked: row.isSelected
+                        onToggled: view.toggle(row.model.threadId, row.index)
+                        QQC2.ToolTip.text: i18n("Select (X), Ctrl+Click, Shift+Click for a range")
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
 
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -274,6 +453,20 @@ ColumnLayout {
                                 text: row.model.title
                                 font.bold: true
                                 elide: Text.ElideRight
+                            }
+                            Kirigami.Icon {
+                                id: opensIcon
+                                readonly property bool inApp: view.opensInApp(row.model)
+                                source: inApp ? "go-next" : "internet-services"
+                                implicitWidth: Kirigami.Units.iconSizes.small
+                                implicitHeight: Kirigami.Units.iconSizes.small
+                                opacity: 0.6
+                                HoverHandler {
+                                    id: opensHover
+                                }
+                                QQC2.ToolTip.text: opensIcon.inApp ? i18n("A click opens it in Trackberg") : i18n("A click opens it in the browser")
+                                QQC2.ToolTip.visible: opensHover.hovered
+                                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                             }
                         }
                         QQC2.Label {
@@ -320,6 +513,7 @@ ColumnLayout {
                     }
                     QQC2.ToolButton {
                         focusPolicy: Qt.NoFocus
+                        enabled: !row.pending
                         icon.name: "mail-mark-read"
                         text: i18n("Mark as read (Shift+I)")
                         display: QQC2.AbstractButton.IconOnly
@@ -329,6 +523,7 @@ ColumnLayout {
                     }
                     QQC2.ToolButton {
                         focusPolicy: Qt.NoFocus
+                        enabled: !row.pending
                         icon.name: "checkmark"
                         text: i18n("Done (E)")
                         display: QQC2.AbstractButton.IconOnly
@@ -338,6 +533,7 @@ ColumnLayout {
                     }
                     QQC2.ToolButton {
                         focusPolicy: Qt.NoFocus
+                        enabled: !row.pending
                         icon.name: "overflow-menu"
                         text: i18n("More")
                         display: QQC2.AbstractButton.IconOnly
