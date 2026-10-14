@@ -18,6 +18,10 @@ class Notifier : public QObject
     Q_PROPERTY(int total READ total NOTIFY threadsChanged)
     // repo id (as string) -> unread threads
     Q_PROPERTY(QVariantMap repoCounts READ repoCounts NOTIFY threadsChanged)
+    // actions queued in this batch, finished ones, and the threads still waiting or running
+    Q_PROPERTY(int actionTotal READ actionTotal NOTIFY actionProgressChanged)
+    Q_PROPERTY(int actionDone READ actionDone NOTIFY actionProgressChanged)
+    Q_PROPERTY(QStringList pendingIds READ pendingIds NOTIFY actionProgressChanged)
 
 public:
     explicit Notifier(QObject *parent = nullptr);
@@ -28,6 +32,9 @@ public:
     QString error() const;
     int total() const;
     QVariantMap repoCounts() const;
+    int actionTotal() const;
+    int actionDone() const;
+    QStringList pendingIds() const;
 
     Q_INVOKABLE void setToken(const QString &token);
     Q_INVOKABLE void refresh();
@@ -36,25 +43,39 @@ public:
     Q_INVOKABLE void markDone(const QStringList &threadIds);
     Q_INVOKABLE void mute(const QStringList &threadIds);
     Q_INVOKABLE void unsubscribe(const QStringList &threadIds);
+    Q_INVOKABLE void cancelActions();
 
 Q_SIGNALS:
     void hasTokenChanged();
     void runningChanged();
     void statusChanged();
     void threadsChanged();
+    void actionProgressChanged();
 
 private:
     enum class Action { Read, Done, Mute, Unsubscribe };
 
     QCoro::Task<> poll();
-    QCoro::Task<> act(Action action, QStringList threadIds);
+    struct Job {
+        Action action;
+        QString id;
+    };
+
+    void enqueue(Action action, const QStringList &threadIds);
+    QCoro::Task<> worker();
     void reloadCounts();
     void setStatus(const QString &status, const QString &error = {});
 
     NotificationClient m_client;
     QTimer m_timer;
     bool m_running = false;
-    int m_pending = 0;
+    QTimer m_countsTimer;
+    QList<Job> m_queue;
+    QStringList m_runningIds;
+    int m_workers = 0;
+    int m_actionTotal = 0;
+    int m_actionDone = 0;
+    QString m_actionError;
     bool m_actedDuringPoll = false;
     bool m_repollAfterActions = false;
     QString m_status;

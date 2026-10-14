@@ -5,6 +5,7 @@
 #include <KLocalizedString>
 #include <QCoroNetworkReply>
 #include <QCoroTimer>
+#include <QDateTime>
 #include <QNetworkReply>
 #include <QRegularExpression>
 
@@ -55,10 +56,21 @@ QCoro::Task<NotificationClient::Reply> NotificationClient::request(QByteArray ve
         if (status == 401) {
             co_return Reply{status, {}, {}, 0, i18n("GitHub rejected the notifications token (401).")};
         }
-        const bool retryable = status == 429 || status >= 500 || (status == 403 && reply->hasRawHeader("retry-after"))
-            || (status == 0 && reply->error() != QNetworkReply::NoError);
+        const QByteArray data = reply->readAll();
+        const bool exhausted = reply->rawHeader("x-ratelimit-remaining") == "0";
+        const bool limited = status == 429
+            || (status == 403 && (reply->hasRawHeader("retry-after") || exhausted || data.contains("secondary rate limit")));
+        const bool retryable = limited || status >= 500 || (status == 0 && reply->error() != QNetworkReply::NoError);
         if (retryable && attempt < maxAttempts) {
-            const int wait = reply->hasRawHeader("retry-after") ? reply->rawHeader("retry-after").toInt() : 5 * attempt;
+            // GitHub: honour retry-after, else wait for the reset, else at least a minute when rate limited
+            qint64 wait = 5 * attempt;
+            if (reply->hasRawHeader("retry-after")) {
+                wait = reply->rawHeader("retry-after").toInt();
+            } else if (exhausted) {
+                wait = std::max<qint64>(reply->rawHeader("x-ratelimit-reset").toLongLong() - QDateTime::currentSecsSinceEpoch() + 5, 5);
+            } else if (limited) {
+                wait = 60 * attempt;
+            }
             co_await QCoro::sleepFor(std::chrono::seconds(wait));
             continue;
         }
@@ -68,7 +80,7 @@ QCoro::Task<NotificationClient::Reply> NotificationClient::request(QByteArray ve
 
         static const QRegularExpression nextLink(QStringLiteral("<([^>]+)>;\\s*rel=\"next\""));
         const auto link = nextLink.match(QString::fromLatin1(reply->rawHeader("link")));
-        co_return Reply{status, QJsonDocument::fromJson(reply->readAll()), link.hasMatch() ? QUrl(link.captured(1)) : QUrl(),
+        co_return Reply{status, QJsonDocument::fromJson(data), link.hasMatch() ? QUrl(link.captured(1)) : QUrl(),
                         reply->rawHeader("x-poll-interval").toInt(), {}};
     }
 }

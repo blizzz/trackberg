@@ -14,6 +14,8 @@ namespace
 const auto keychainService = QStringLiteral("trackberg");
 const auto keychainKey = QStringLiteral("notifications-token");
 constexpr int pollSeconds = 15 * 60;
+// GitHub allows about 180 changes per minute; more workers would only run into its secondary rate limit
+constexpr int actionWorkers = 2;
 const auto api = QStringLiteral("https://api.github.com/notifications");
 }
 
@@ -22,6 +24,9 @@ Notifier::Notifier(QObject *parent)
 {
     m_timer.setInterval(pollSeconds * 1000);
     connect(&m_timer, &QTimer::timeout, this, &Notifier::refresh);
+    m_countsTimer.setSingleShot(true);
+    m_countsTimer.setInterval(300);
+    connect(&m_countsTimer, &QTimer::timeout, this, &Notifier::reloadCounts);
     reloadCounts();
 
     auto *job = new QKeychain::ReadPasswordJob(keychainService, this);
@@ -66,6 +71,25 @@ int Notifier::total() const
 QVariantMap Notifier::repoCounts() const
 {
     return m_repoCounts;
+}
+
+int Notifier::actionTotal() const
+{
+    return m_actionTotal;
+}
+
+int Notifier::actionDone() const
+{
+    return m_actionDone;
+}
+
+QStringList Notifier::pendingIds() const
+{
+    QStringList ids = m_runningIds;
+    for (const auto &job : m_queue) {
+        ids << job.id;
+    }
+    return ids;
 }
 
 int Notifier::count(const QVariantList &repoIds) const
@@ -128,7 +152,7 @@ QCoro::Task<> Notifier::poll()
     m_running = true;
     m_actedDuringPoll = false;
     Q_EMIT runningChanged();
-    const int pendingAtStart = m_pending;
+    const int workersAtStart = m_workers;
     QList<Inbox::Thread> threads;
     QUrl url(api + QStringLiteral("?per_page=50"));
     QString error;
@@ -155,11 +179,11 @@ QCoro::Task<> Notifier::poll()
         co_return;
     }
     // an action ran meanwhile: this list may still contain threads it removed
-    if (m_pending > 0) {
+    if (m_workers > 0) {
         m_repollAfterActions = true;
         co_return;
     }
-    if (pendingAtStart > 0 || m_actedDuringPoll) {
+    if (workersAtStart > 0 || m_actedDuringPoll) {
         m_actedDuringPoll = false;
         refresh();
         co_return;
@@ -174,54 +198,93 @@ QCoro::Task<> Notifier::poll()
 
 void Notifier::markRead(const QStringList &threadIds)
 {
-    act(Action::Read, threadIds);
+    enqueue(Action::Read, threadIds);
 }
 
 void Notifier::markDone(const QStringList &threadIds)
 {
-    act(Action::Done, threadIds);
+    enqueue(Action::Done, threadIds);
 }
 
 void Notifier::mute(const QStringList &threadIds)
 {
-    act(Action::Mute, threadIds);
+    enqueue(Action::Mute, threadIds);
 }
 
 void Notifier::unsubscribe(const QStringList &threadIds)
 {
-    act(Action::Unsubscribe, threadIds);
+    enqueue(Action::Unsubscribe, threadIds);
 }
 
-QCoro::Task<> Notifier::act(Action action, QStringList threadIds)
+void Notifier::cancelActions()
 {
-    ++m_pending;
-    QString error;
-    for (const auto &id : std::as_const(threadIds)) {
-        const QUrl thread(api + QStringLiteral("/threads/") + id);
+    m_actionTotal -= m_queue.size();
+    m_queue.clear();
+    Q_EMIT actionProgressChanged();
+}
+
+void Notifier::enqueue(Action action, const QStringList &threadIds)
+{
+    const auto pending = pendingIds();
+    for (const auto &id : threadIds) {
+        if (!pending.contains(id)) {
+            m_queue << Job{action, id};
+            ++m_actionTotal;
+        }
+    }
+    Q_EMIT actionProgressChanged();
+    while (m_workers < actionWorkers && m_workers < m_queue.size()) {
+        ++m_workers;
+        worker();
+    }
+}
+
+QCoro::Task<> Notifier::worker()
+{
+    while (!m_queue.isEmpty()) {
+        const Job job = m_queue.takeFirst();
+        m_runningIds << job.id;
+        Q_EMIT actionProgressChanged();
+
+        const QUrl thread(api + QStringLiteral("/threads/") + job.id);
         const QUrl subscription(thread.toString() + QStringLiteral("/subscription"));
         NotificationClient::Reply reply;
-        if (action == Action::Mute) {
+        if (job.action == Action::Mute) {
             reply = co_await m_client.request("PUT", subscription, QJsonDocument(QJsonObject{{QStringLiteral("ignored"), true}}));
-        } else if (action == Action::Unsubscribe) {
+        } else if (job.action == Action::Unsubscribe) {
             reply = co_await m_client.request("DELETE", subscription);
         }
         if (reply.error.isEmpty()) {
-            reply = co_await m_client.request(action == Action::Read ? "PATCH" : "DELETE", thread);
+            reply = co_await m_client.request(job.action == Action::Read ? "PATCH" : "DELETE", thread);
         }
-        if (!reply.error.isEmpty()) {
-            error = reply.error;
-            continue;
+        if (reply.error.isEmpty()) {
+            Inbox::remove(QSqlDatabase::database(), job.id);
+            m_actedDuringPoll = m_running;
+            if (!m_countsTimer.isActive()) {
+                m_countsTimer.start();
+            }
+        } else {
+            m_actionError = reply.error;
         }
-        Inbox::remove(QSqlDatabase::database(), id);
+        m_runningIds.removeOne(job.id);
+        ++m_actionDone;
+        Q_EMIT actionProgressChanged();
     }
-    --m_pending;
-    m_actedDuringPoll = m_running;
+
+    if (--m_workers > 0) {
+        co_return;
+    }
+    m_countsTimer.stop();
     reloadCounts();
-    if (m_pending == 0 && m_repollAfterActions) {
+    m_actionTotal = 0;
+    m_actionDone = 0;
+    Q_EMIT actionProgressChanged();
+    if (!m_actionError.isEmpty()) {
+        setStatus(m_status, m_actionError);
+        m_actionError.clear();
+    }
+    if (m_repollAfterActions) {
         m_repollAfterActions = false;
         refresh();
-    }
-    if (!error.isEmpty()) {
-        setStatus(m_status, error);
     }
 }
