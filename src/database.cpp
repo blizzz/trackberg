@@ -46,6 +46,11 @@ bool Database::migrate(QSqlDatabase db)
             "ALTER TABLE items ADD COLUMN first_reply_at INTEGER",
             "UPDATE sync_state SET full_done = 0, cursor = NULL, watermark = CAST(strftime('%s', 'now') AS INTEGER) - 600 WHERE is_pr = 0",
         },
+        {
+            "CREATE TABLE notifications (thread_id TEXT PRIMARY KEY, repo_owner TEXT NOT NULL, repo_name TEXT NOT NULL,"
+            " subject_type TEXT NOT NULL, number INTEGER, title TEXT NOT NULL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+            "CREATE TABLE inbox_filters (id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL DEFAULT '')",
+        },
     };
 
     QSqlQuery q(db);

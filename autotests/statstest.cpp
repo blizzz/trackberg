@@ -60,7 +60,7 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("PRAGMA user_version")) && q.next());
-        QCOMPARE(q.value(0).toInt(), 4);
+        QCOMPARE(q.value(0).toInt(), 5);
         QVERIFY(q.exec(QStringLiteral("SELECT first_reply_at FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT title FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT last_sync, last_error, issue_total, pr_total FROM repos")));

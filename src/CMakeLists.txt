@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp)
+add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp inbox.cpp)
 target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql)
 target_include_directories(trackbergcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

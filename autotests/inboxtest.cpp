@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "database.h"
+#include "inbox.h"
+
+#include <QJsonDocument>
+#include <QSqlQuery>
+#include <QTest>
+
+using namespace Inbox;
+
+class InboxTest : public QObject
+{
+    Q_OBJECT
+
+    static Thread thread(const char *owner, const char *repo, const char *type, const char *reason, const char *title = "Fix the thing")
+    {
+        Thread t;
+        t.owner = QString::fromLatin1(owner);
+        t.repo = QString::fromLatin1(repo);
+        t.type = QString::fromLatin1(type);
+        t.reason = QString::fromLatin1(reason);
+        t.title = QString::fromLatin1(title);
+        return t;
+    }
+
+    static bool match(const Thread &t, const char *query)
+    {
+        const auto q = parse(QString::fromLatin1(query));
+        if (q.error != Query::NoError) {
+            qWarning() << "parse error" << q.error << q.errorArg << query;
+            return false;
+        }
+        return matches(t, q);
+    }
+
+private Q_SLOTS:
+    void testParseErrors()
+    {
+        QCOMPARE(parse(QStringLiteral("foo:bar")).error, Query::UnknownQualifier);
+        QCOMPARE(parse(QStringLiteral("foo:bar")).errorArg, QStringLiteral("foo"));
+        QCOMPARE(parse(QStringLiteral("repo:")).error, Query::MissingValue);
+        QCOMPARE(parse(QStringLiteral("is:done")).error, Query::UnsupportedIs);
+        QCOMPARE(parse(QStringLiteral("OR reason:mention")).error, Query::DanglingOr);
+        QCOMPARE(parse(QStringLiteral("reason:mention OR")).error, Query::DanglingOr);
+        QCOMPARE(parse(QStringLiteral("reason:mention OR OR org:x")).error, Query::DanglingOr);
+        QCOMPARE(parse(QString()).error, Query::NoError);
+        QCOMPARE(parse(QStringLiteral("label:\"needs info\" -author:bob")).alternatives.first().size(), 2);
+    }
+
+    void testMatching()
+    {
+        auto pr = thread("nextcloud", "server", "PullRequest", "review_requested");
+        QVERIFY(match(pr, ""));
+        QVERIFY(match(pr, "repo:nextcloud/server"));
+        QVERIFY(match(pr, "repo:Nextcloud/Server"));
+        QVERIFY(match(pr, "repo:server"));
+        QVERIFY(!match(pr, "repo:nextcloud/spreed"));
+        QVERIFY(match(pr, "org:nextcloud"));
+        QVERIFY(match(pr, "reason:review-requested"));
+        QVERIFY(match(pr, "reason:review_requested"));
+        QVERIFY(!match(pr, "reason:mention"));
+        QVERIFY(match(pr, "is:pr is:unread"));
+        QVERIFY(!match(pr, "is:issue"));
+        QVERIFY(match(pr, "thing"));
+        QVERIFY(!match(pr, "other"));
+
+        // same qualifier ORed, different ones ANDed
+        QVERIFY(match(pr, "reason:mention reason:review-requested org:nextcloud"));
+        QVERIFY(!match(pr, "reason:mention reason:assign org:nextcloud"));
+        QVERIFY(!match(pr, "reason:review-requested org:other"));
+        // negation
+        QVERIFY(!match(pr, "org:nextcloud -repo:nextcloud/server"));
+        QVERIFY(match(pr, "-reason:subscribed"));
+        // explicit OR between alternatives
+        QVERIFY(match(pr, "org:other OR reason:review-requested"));
+        QVERIFY(!match(pr, "org:other OR reason:mention"));
+
+        // item data is unknown: author/state never match, negations pass
+        QVERIFY(!match(pr, "author:alice"));
+        QVERIFY(match(pr, "-author:alice"));
+        QVERIFY(!match(pr, "is:open"));
+
+        pr.known = true;
+        pr.author = QStringLiteral("alice");
+        pr.state = QStringLiteral("merged");
+        pr.labels = {QStringLiteral("needs info")};
+        QVERIFY(match(pr, "author:Alice"));
+        QVERIFY(match(pr, "is:closed is:merged"));
+        QVERIFY(!match(pr, "is:open"));
+        QVERIFY(match(pr, "label:\"needs info\""));
+        QVERIFY(!match(pr, "-label:\"Needs Info\""));
+        QVERIFY(match(pr, "author:bob OR is:merged label:\"needs info\""));
+    }
+
+    void testScope()
+    {
+        auto t = thread("o", "a", "Issue", "mention");
+        Stats::Filter f;
+        QVERIFY(inScope(t, f));
+        f.repoIds = {1};
+        QVERIFY(!inScope(t, f));
+        t.repoId = 1;
+        QVERIFY(inScope(t, f));
+        f.hideBots = true;
+        t.isBot = true;
+        QVERIFY(!inScope(t, f));
+        t.isBot = false;
+        f.includeLabels = {QStringLiteral("bug")};
+        QVERIFY(!inScope(t, f));
+        t.labels = {QStringLiteral("bug")};
+        QVERIFY(inScope(t, f));
+        f.excludeLabels = {QStringLiteral("bug")};
+        QVERIFY(!inScope(t, f));
+    }
+
+    void testAllowedUrl()
+    {
+        QVERIFY(allowedUrl(QUrl(QStringLiteral("https://api.github.com/notifications"))));
+        QVERIFY(allowedUrl(QUrl(QStringLiteral("https://api.github.com/notifications?all=false&per_page=50&page=2"))));
+        QVERIFY(allowedUrl(QUrl(QStringLiteral("https://api.github.com/notifications/threads/123"))));
+        QVERIFY(allowedUrl(QUrl(QStringLiteral("https://api.github.com/notifications/threads/123/subscription"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://api.github.com/graphql"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://api.github.com/repos/o/r/notifications"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://api.github.com/notifications/../graphql"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://api.github.com/notifications/threads/1/../../user"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://api.github.com/notifications/threads/abc"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("http://api.github.com/notifications"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://api.github.com.evil.example/notifications"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://user@api.github.com/notifications"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://api.github.com:8443/notifications"))));
+        QVERIFY(!allowedUrl(QUrl(QStringLiteral("https://api.github.com/notifications%2F..%2Fgraphql"))));
+    }
+
+    void testSubject()
+    {
+        QCOMPARE(subjectNumber(QStringLiteral("https://api.github.com/repos/o/r/pulls/42")), 42);
+        QCOMPARE(subjectNumber(QStringLiteral("https://api.github.com/repos/o/r/issues/7")), 7);
+        QCOMPARE(subjectNumber(QStringLiteral("https://api.github.com/repos/o/r/releases/99")), 0);
+        QCOMPARE(subjectNumber(QString()), 0);
+
+        const auto json = QJsonDocument::fromJson(
+                              "{\"id\":\"123\",\"reason\":\"review_requested\",\"updated_at\":\"2026-10-14T12:00:00Z\","
+                              "\"repository\":{\"name\":\"server\",\"owner\":{\"login\":\"nextcloud\"}},"
+                              "\"subject\":{\"type\":\"PullRequest\",\"title\":\"Fix it\",\"url\":\"https://api.github.com/repos/nextcloud/server/pulls/5\"}}")
+                              .object();
+        const auto t = fromJson(json);
+        QCOMPARE(t.id, QStringLiteral("123"));
+        QCOMPARE(t.owner, QStringLiteral("nextcloud"));
+        QCOMPARE(t.repo, QStringLiteral("server"));
+        QCOMPARE(t.number, 5);
+        QCOMPARE(t.updated, QDateTime::fromString(QStringLiteral("2026-10-14T12:00:00Z"), Qt::ISODate).toSecsSinceEpoch());
+        QCOMPARE(htmlUrl(t), QStringLiteral("https://github.com/nextcloud/server/pull/5"));
+        QCOMPARE(htmlUrl(thread("o", "r", "RepositoryDependabotAlertsThread", "security_alert")), QStringLiteral("https://github.com/o/r/security/dependabot"));
+    }
+
+    void testStorage()
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"));
+        db.setDatabaseName(QStringLiteral(":memory:"));
+        QVERIFY(db.open());
+        QVERIFY(Database::migrate(db));
+        QSqlQuery q;
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1, 'nextcloud', 'server')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at)"
+                                      " VALUES (1, 5, 1, 'alice', 0, 1, 2, 2, 2), (1, 6, 0, 'bob', 1, 1, NULL, NULL, 1)")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO item_labels VALUES (1, 5, 'a'), (1, 5, 'b')")));
+
+        auto a = thread("Nextcloud", "server", "PullRequest", "mention");
+        a.id = QStringLiteral("1");
+        a.number = 5;
+        a.updated = 10;
+        auto b = thread("nextcloud", "server", "Issue", "subscribed");
+        b.id = QStringLiteral("2");
+        b.number = 6;
+        b.updated = 20;
+        auto c = thread("other", "repo", "Release", "subscribed");
+        c.id = QStringLiteral("3");
+        c.updated = 5;
+        QVERIFY(replaceAll(db, {a, b, c}));
+
+        auto all = load(db);
+        QCOMPARE(all.size(), 3);
+        QCOMPARE(all[0].id, QStringLiteral("2"));
+        QCOMPARE(all[0].state, QStringLiteral("open"));
+        QVERIFY(all[0].isBot);
+        QCOMPARE(all[1].repoId, 1);
+        QVERIFY(all[1].known);
+        QCOMPARE(all[1].state, QStringLiteral("merged"));
+        QCOMPARE(all[1].author, QStringLiteral("alice"));
+        QCOMPARE(all[1].labels, (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+        QVERIFY(!all[2].known);
+        QCOMPARE(all[2].repoId, 0);
+
+        // a thread missing from the next poll is gone
+        QVERIFY(replaceAll(db, {b}));
+        QCOMPARE(load(db).size(), 1);
+        QVERIFY(remove(db, QStringLiteral("2")));
+        QVERIFY(load(db).isEmpty());
+    }
+};
+
+QTEST_GUILESS_MAIN(InboxTest)
+#include "inboxtest.moc"

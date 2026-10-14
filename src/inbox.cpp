@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "inbox.h"
+
+#include <QDateTime>
+#include <QRegularExpression>
+#include <QSqlError>
+#include <QSqlQuery>
+
+namespace
+{
+const QStringList qualifiers{QStringLiteral("repo"), QStringLiteral("org"), QStringLiteral("reason"), QStringLiteral("author"), QStringLiteral("label"), QStringLiteral("is")};
+const QStringList isValues{QStringLiteral("pr"), QStringLiteral("issue"), QStringLiteral("release"), QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged"), QStringLiteral("unread")};
+
+QStringList tokenize(const QString &text)
+{
+    QStringList tokens;
+    QString current;
+    bool quoted = false;
+    for (const QChar c : text) {
+        if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (c.isSpace() && !quoted) {
+            if (!current.isEmpty()) {
+                tokens << current;
+            }
+            current.clear();
+        } else {
+            current += c;
+        }
+    }
+    if (!current.isEmpty()) {
+        tokens << current;
+    }
+    return tokens;
+}
+
+// GitHub's web filters write reasons with dashes, the API with underscores
+QString normalizedReason(const QString &reason)
+{
+    return reason.toLower().replace(QLatin1Char('-'), QLatin1Char('_'));
+}
+
+bool equal(const QString &a, const QString &b)
+{
+    return a.compare(b, Qt::CaseInsensitive) == 0;
+}
+
+bool termMatches(const Inbox::Thread &t, const Inbox::Term &term)
+{
+    const QString &v = term.value;
+    if (term.key == QLatin1String("repo")) {
+        return v.contains(QLatin1Char('/')) ? equal(v, t.owner + QLatin1Char('/') + t.repo) : equal(v, t.repo);
+    }
+    if (term.key == QLatin1String("org")) {
+        return equal(v, t.owner);
+    }
+    if (term.key == QLatin1String("reason")) {
+        return normalizedReason(v) == t.reason;
+    }
+    if (term.key == QLatin1String("author")) {
+        return t.known && equal(v, t.author);
+    }
+    if (term.key == QLatin1String("label")) {
+        return std::any_of(t.labels.cbegin(), t.labels.cend(), [&v](const QString &l) {
+            return equal(l, v);
+        });
+    }
+    if (term.key == QLatin1String("is")) {
+        const QString is = v.toLower();
+        if (is == QLatin1String("pr")) {
+            return t.type == QLatin1String("PullRequest");
+        }
+        if (is == QLatin1String("issue")) {
+            return t.type == QLatin1String("Issue");
+        }
+        if (is == QLatin1String("release")) {
+            return t.type == QLatin1String("Release");
+        }
+        if (is == QLatin1String("unread")) {
+            return true;
+        }
+        if (is == QLatin1String("open")) {
+            return t.known && t.state == QLatin1String("open");
+        }
+        if (is == QLatin1String("closed")) {
+            return t.known && t.state != QLatin1String("open");
+        }
+        return t.known && t.state == QLatin1String("merged");
+    }
+    return t.title.contains(v, Qt::CaseInsensitive);
+}
+
+bool alternativeMatches(const Inbox::Thread &t, const QList<Inbox::Term> &terms)
+{
+    QHash<QString, bool> anyOf;
+    for (const auto &term : terms) {
+        if (term.negated) {
+            if (termMatches(t, term)) {
+                return false;
+            }
+            continue;
+        }
+        anyOf[term.key] = anyOf.value(term.key) || termMatches(t, term);
+    }
+    return std::all_of(anyOf.cbegin(), anyOf.cend(), [](bool b) {
+        return b;
+    });
+}
+}
+
+Inbox::Query Inbox::parse(const QString &text)
+{
+    Query query;
+    QList<Term> current;
+    const auto tokens = tokenize(text);
+    for (const auto &token : tokens) {
+        if (token == QLatin1String("OR")) {
+            if (current.isEmpty()) {
+                query.error = Query::DanglingOr;
+                return query;
+            }
+            query.alternatives << current;
+            current.clear();
+            continue;
+        }
+        Term term;
+        QString rest = token;
+        if (rest.startsWith(QLatin1Char('-')) && rest.size() > 1) {
+            term.negated = true;
+            rest = rest.mid(1);
+        }
+        const int colon = rest.indexOf(QLatin1Char(':'));
+        if (colon > 0) {
+            term.key = rest.left(colon).toLower();
+            term.value = rest.mid(colon + 1);
+            if (!qualifiers.contains(term.key)) {
+                query.error = Query::UnknownQualifier;
+                query.errorArg = term.key;
+                return query;
+            }
+            if (term.value.isEmpty()) {
+                query.error = Query::MissingValue;
+                query.errorArg = term.key;
+                return query;
+            }
+            if (term.key == QLatin1String("is") && !isValues.contains(term.value.toLower())) {
+                query.error = Query::UnsupportedIs;
+                query.errorArg = term.value;
+                return query;
+            }
+        } else {
+            term.key = QStringLiteral("text");
+            term.value = rest;
+        }
+        current << term;
+    }
+    if (!current.isEmpty()) {
+        query.alternatives << current;
+    } else if (!query.alternatives.isEmpty()) {
+        query.error = Query::DanglingOr;
+    }
+    return query;
+}
+
+bool Inbox::matches(const Thread &thread, const Query &query)
+{
+    if (query.alternatives.isEmpty()) {
+        return true;
+    }
+    return std::any_of(query.alternatives.cbegin(), query.alternatives.cend(), [&thread](const QList<Term> &terms) {
+        return alternativeMatches(thread, terms);
+    });
+}
+
+bool Inbox::inScope(const Thread &t, const Stats::Filter &f)
+{
+    if (!f.repoIds.isEmpty() && !f.repoIds.contains(t.repoId)) {
+        return false;
+    }
+    if (f.hideBots && t.isBot) {
+        return false;
+    }
+    if (t.known && f.excludedAuthors.contains(t.author)) {
+        return false;
+    }
+    const auto hasAny = [&t](const QStringList &labels) {
+        return std::any_of(labels.cbegin(), labels.cend(), [&t](const QString &l) {
+            return t.labels.contains(l);
+        });
+    };
+    if (!f.includeLabels.isEmpty() && !hasAny(f.includeLabels)) {
+        return false;
+    }
+    return !hasAny(f.excludeLabels);
+}
+
+bool Inbox::allowedUrl(const QUrl &url)
+{
+    static const QRegularExpression path(QStringLiteral("^/notifications(/threads/\\d+(/subscription)?)?$"));
+    return url.isValid() && url.scheme() == QLatin1String("https") && url.host() == QLatin1String("api.github.com") && url.port(443) == 443
+        && url.userInfo().isEmpty() && !url.hasFragment() && path.match(url.path(QUrl::FullyEncoded)).hasMatch();
+}
+
+int Inbox::subjectNumber(const QString &apiUrl)
+{
+    static const QRegularExpression re(QStringLiteral("^https://api\\.github\\.com/repos/[^/]+/[^/]+/(?:issues|pulls)/(\\d+)$"));
+    const auto m = re.match(apiUrl);
+    return m.hasMatch() ? m.captured(1).toInt() : 0;
+}
+
+QString Inbox::htmlUrl(const Thread &t)
+{
+    const QString repo = QStringLiteral("https://github.com/%1/%2").arg(t.owner, t.repo);
+    if (t.number > 0 && t.type == QLatin1String("Issue")) {
+        return repo + QStringLiteral("/issues/%1").arg(t.number);
+    }
+    if (t.number > 0 && t.type == QLatin1String("PullRequest")) {
+        return repo + QStringLiteral("/pull/%1").arg(t.number);
+    }
+    if (t.type == QLatin1String("Release")) {
+        return repo + QStringLiteral("/releases");
+    }
+    if (t.type == QLatin1String("RepositoryDependabotAlertsThread")) {
+        return repo + QStringLiteral("/security/dependabot");
+    }
+    if (t.type == QLatin1String("RepositoryAdvisory")) {
+        return repo + QStringLiteral("/security/advisories");
+    }
+    if (t.type == QLatin1String("Discussion")) {
+        return repo + QStringLiteral("/discussions");
+    }
+    return repo;
+}
+
+Inbox::Thread Inbox::fromJson(const QJsonObject &json)
+{
+    const auto repository = json.value(QStringLiteral("repository")).toObject();
+    const auto subject = json.value(QStringLiteral("subject")).toObject();
+    Thread t;
+    t.id = json.value(QStringLiteral("id")).toString();
+    t.owner = repository.value(QStringLiteral("owner")).toObject().value(QStringLiteral("login")).toString();
+    t.repo = repository.value(QStringLiteral("name")).toString();
+    t.type = subject.value(QStringLiteral("type")).toString();
+    t.title = subject.value(QStringLiteral("title")).toString();
+    t.number = subjectNumber(subject.value(QStringLiteral("url")).toString());
+    t.reason = json.value(QStringLiteral("reason")).toString();
+    t.updated = QDateTime::fromString(json.value(QStringLiteral("updated_at")).toString(), Qt::ISODate).toSecsSinceEpoch();
+    return t;
+}
+
+bool Inbox::replaceAll(const QSqlDatabase &db, const QList<Thread> &threads)
+{
+    QSqlDatabase conn = db;
+    conn.transaction();
+    QSqlQuery q(conn);
+    bool ok = q.exec(QStringLiteral("DELETE FROM notifications"));
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO notifications (thread_id, repo_owner, repo_name, subject_type, number, title, reason, updated_at) VALUES (?,?,?,?,?,?,?,?)"));
+    for (const auto &t : threads) {
+        if (!ok) {
+            break;
+        }
+        q.addBindValue(t.id);
+        q.addBindValue(t.owner);
+        q.addBindValue(t.repo);
+        q.addBindValue(t.type);
+        q.addBindValue(t.number > 0 ? QVariant(t.number) : QVariant(QMetaType::fromType<int>()));
+        q.addBindValue(t.title);
+        q.addBindValue(t.reason);
+        q.addBindValue(t.updated);
+        ok = q.exec();
+    }
+    if (!ok) {
+        qWarning() << "Storing notifications failed:" << q.lastError().text();
+        conn.rollback();
+        return false;
+    }
+    return conn.commit();
+}
+
+bool Inbox::remove(const QSqlDatabase &db, const QString &threadId)
+{
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("DELETE FROM notifications WHERE thread_id = ?"));
+    q.addBindValue(threadId);
+    return q.exec();
+}
+
+QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
+{
+    QList<Thread> result;
+    QSqlQuery q(db);
+    if (!q.exec(QStringLiteral("SELECT n.thread_id, n.repo_owner, n.repo_name, n.subject_type, n.number, n.title, n.reason, n.updated_at,"
+                               " r.id, i.number IS NOT NULL, i.closed_at IS NULL, i.merged_at IS NOT NULL, i.author, i.author_is_bot,"
+                               " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number)"
+                               " FROM notifications n"
+                               " LEFT JOIN repos r ON r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
+                               " LEFT JOIN items i ON i.repo_id = r.id AND i.number = n.number"
+                               " ORDER BY n.updated_at DESC"))) {
+        qWarning() << "Loading notifications failed:" << q.lastError().text();
+        return result;
+    }
+    while (q.next()) {
+        Thread t;
+        t.id = q.value(0).toString();
+        t.owner = q.value(1).toString();
+        t.repo = q.value(2).toString();
+        t.type = q.value(3).toString();
+        t.number = q.value(4).toInt();
+        t.title = q.value(5).toString();
+        t.reason = q.value(6).toString();
+        t.updated = q.value(7).toLongLong();
+        t.repoId = q.value(8).toInt();
+        t.known = q.value(9).toBool();
+        if (t.known) {
+            t.state = q.value(10).toBool() ? QStringLiteral("open") : q.value(11).toBool() ? QStringLiteral("merged") : QStringLiteral("closed");
+            t.author = q.value(12).toString();
+            t.isBot = q.value(13).toBool();
+            const QString labels = q.value(14).toString();
+            if (!labels.isEmpty()) {
+                t.labels = labels.split(QChar(31));
+            }
+        }
+        result << t;
+    }
+    return result;
+}

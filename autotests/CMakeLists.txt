@@ -6,3 +6,7 @@ add_test(NAME statstest COMMAND statstest)
 add_executable(markdowntest markdowntest.cpp)
 target_link_libraries(markdowntest PRIVATE trackbergcore Qt6::Test)
 add_test(NAME markdowntest COMMAND markdowntest)
+
+add_executable(inboxtest inboxtest.cpp)
+target_link_libraries(inboxtest PRIVATE trackbergcore Qt6::Test)
+add_test(NAME inboxtest COMMAND inboxtest)
