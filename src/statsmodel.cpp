@@ -29,9 +29,17 @@ StatsModel::StatsModel(QObject *parent)
         const auto f = Stats::filterFromVariant(m_repoIds, m_filter);
 
         // ponytail: runs on the GUI thread; move to a worker thread if big buckets make the UI stutter
-        beginResetModel();
-        m_result = Stats::compute(QSqlDatabase::database(), f, m_from, m_to, m_monthly ? Stats::Granularity::Month : Stats::Granularity::Week);
-        endResetModel();
+        auto result = Stats::compute(QSqlDatabase::database(), f, m_from, m_to, m_monthly ? Stats::Granularity::Month : Stats::Granularity::Week);
+        if (result.periods.size() == m_result.periods.size()) {
+            m_result = std::move(result);
+            if (!m_result.periods.isEmpty()) {
+                Q_EMIT dataChanged(index(0), index(rowCount() - 1));
+            }
+        } else {
+            beginResetModel();
+            m_result = std::move(result);
+            endResetModel();
+        }
         Q_EMIT resultChanged();
     });
     connect(this, &StatsModel::inputChanged, this, &StatsModel::refresh);

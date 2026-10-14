@@ -71,6 +71,12 @@ Kirigami.AbstractCard {
                 width: plot.width - plot.axisWidth
                 height: plot.height - xLabels.height
                 sourceComponent: card.line ? lineChart : barChart
+
+                // KQuickCharts does not recompute the bars/lines when only the y range changes
+                Connections {
+                    target: chartLoader.item?.yRange ?? null
+                    function onRangeChanged() { chartLoader.item.dataChanged(); }
+                }
             }
 
             MouseArea {

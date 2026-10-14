@@ -135,6 +135,19 @@ Kirigami.ScrollablePage {
         }
     }
 
+    readonly property var summaryValues: [
+        stats.summary.issuesOpened,
+        stats.summary.issuesClosed,
+        stats.summary.openIssues,
+        page.hours(stats.summary.reply.median) + " / " + page.hours(stats.summary.reply.p90),
+        stats.summary.waitingForReply,
+        stats.summary.prsOpened,
+        stats.summary.prsMerged,
+        stats.summary.openPrs,
+        page.hours(stats.summary.review.median) + " / " + page.hours(stats.summary.review.p90),
+        page.hours(stats.summary.merge.median) + " / " + page.hours(stats.summary.merge.p90),
+    ]
+
     function hours(h) {
         if (h < 0) return "–";
         if (h < 48) return i18n("%1 h", Math.round(h));
@@ -165,29 +178,30 @@ Kirigami.ScrollablePage {
 
             Repeater {
                 model: [
-                    { label: i18n("Issues opened"), value: stats.summary.issuesOpened },
-                    { label: i18n("Issues closed"), value: stats.summary.issuesClosed },
-                    { label: i18n("Open issues"), value: stats.summary.openIssues },
-                    { label: i18n("First reply (median / p90)"), value: page.hours(stats.summary.reply.median) + " / " + page.hours(stats.summary.reply.p90) },
-                    { label: i18n("Waiting for reply"), value: stats.summary.waitingForReply },
-                    { label: i18n("PRs opened"), value: stats.summary.prsOpened },
-                    { label: i18n("PRs merged"), value: stats.summary.prsMerged },
-                    { label: i18n("Open PRs"), value: stats.summary.openPrs },
-                    { label: i18n("First review (median / p90)"), value: page.hours(stats.summary.review.median) + " / " + page.hours(stats.summary.review.p90) },
-                    { label: i18n("Time to merge (median / p90)"), value: page.hours(stats.summary.merge.median) + " / " + page.hours(stats.summary.merge.p90) },
+                    i18n("Issues opened"),
+                    i18n("Issues closed"),
+                    i18n("Open issues"),
+                    i18n("First reply (median / p90)"),
+                    i18n("Waiting for reply"),
+                    i18n("PRs opened"),
+                    i18n("PRs merged"),
+                    i18n("Open PRs"),
+                    i18n("First review (median / p90)"),
+                    i18n("Time to merge (median / p90)"),
                 ]
                 delegate: Kirigami.AbstractCard {
                     required property var modelData
+                    required property int index
                     width: Kirigami.Units.gridUnit * 11
                     contentItem: ColumnLayout {
                         QQC2.Label {
-                            text: modelData.label
+                            text: modelData
                             color: Kirigami.Theme.disabledTextColor
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                         Kirigami.Heading {
-                            text: modelData.value ?? "–"
+                            text: page.summaryValues[index] ?? "–"
                             level: 2
                         }
                     }
