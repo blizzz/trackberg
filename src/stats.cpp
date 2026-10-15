@@ -139,6 +139,10 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
         order = QStringLiteral("i.created_at");
         start = end;
         break;
+    case Kind::AuthorActivity:
+        condition = QStringLiteral("((i.created_at >= ? AND i.created_at < ?) OR (i.is_pr = 1 AND i.merged_at IS NOT NULL AND i.closed_at >= ? AND i.closed_at < ?))");
+        order = QStringLiteral("i.created_at");
+        break;
     }
 
     const Where where = filterSql(filter);
@@ -151,8 +155,10 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
     for (const auto &b : where.binds) {
         q.addBindValue(b);
     }
-    q.addBindValue(start);
-    q.addBindValue(end);
+    for (int i = kind == Kind::AuthorActivity ? 2 : 1; i > 0; --i) {
+        q.addBindValue(start);
+        q.addBindValue(end);
+    }
     if (!q.exec()) {
         qWarning() << "Item query failed:" << q.lastError().text();
         return result;

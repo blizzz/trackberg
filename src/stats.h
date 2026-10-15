@@ -63,7 +63,8 @@ struct Where {
 };
 
 // *OpenAt: open at `end` (the backlog at the end of a period); `start` is ignored
-enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt };
+// AuthorActivity: issues and PRs opened in the range plus PRs merged in it (what the contributor table counts)
+enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity };
 
 struct Item {
     int repoId = 0;

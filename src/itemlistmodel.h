@@ -25,7 +25,7 @@ class ItemListModel : public QAbstractListModel
     Q_PROPERTY(bool withoutResponse READ withoutResponse WRITE setWithoutResponse NOTIFY listFilterChanged)
 
 public:
-    enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt };
+    enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity };
     Q_ENUM(Kind)
 
     enum Role {

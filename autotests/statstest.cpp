@@ -213,6 +213,28 @@ private Q_SLOTS:
             }
         }
 
+        const qint64 from = utc(QDate(2026, 2, 2));
+        const qint64 to = utc(QDate(2026, 3, 30));
+        const auto r = compute(db, all(), QDate(2026, 2, 2), QDate(2026, 3, 29), Granularity::Week);
+        const auto activity = items(db, all(), from, to, Kind::AuthorActivity);
+        const auto merged = items(db, all(), from, to, Kind::PrsMerged);
+        QVERIFY(!r.contributors.isEmpty());
+        for (const auto &c : r.contributors) {
+            const auto mine = [&](const QList<Item> &list) {
+                return std::count_if(list.cbegin(), list.cend(), [&](const Item &it) {
+                    return it.author == c.author;
+                });
+            };
+            const auto mergedOlder = std::count_if(merged.cbegin(), merged.cend(), [&](const Item &it) {
+                return it.author == c.author && it.created < from;
+            });
+            QCOMPARE(mine(activity), c.issuesOpened + c.prsOpened + mergedOlder);
+            QCOMPARE(mine(merged), c.prsMerged);
+        }
+        QVERIFY(std::any_of(activity.cbegin(), activity.cend(), [&](const Item &it) {
+            return it.number == 11 && it.created < from;
+        }));
+
         const auto jan = items(db, all(), utc(QDate(2026, 1, 1)), utc(QDate(2026, 2, 1)), Kind::IssuesOpened);
         QCOMPARE(jan.size(), 2);
         QCOMPARE(jan[0].number, 5);
