@@ -15,6 +15,9 @@ Kirigami.ScrollablePage {
     required property double start
     required property double end
     required property int kind
+    property string author
+    property Component listHeader
+    readonly property alias itemModel: items
     property string titlesError
     property bool titlesFetching
 
@@ -50,6 +53,7 @@ Kirigami.ScrollablePage {
         start: page.start
         end: page.end
         kind: page.kind
+        author: page.author
         onLoadedChanged: {
             const missing = missingTitles();
             if (missing.length > 0) {
@@ -73,7 +77,7 @@ Kirigami.ScrollablePage {
     readonly property var labelOptions: items.loaded ? items.labelCounts() : []
     readonly property var authorOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.authorCounts()) : []
     property bool showAllLabels: false
-    readonly property bool filtered: items.searchText !== "" || items.author !== "" || items.requiredLabels.length > 0
+    readonly property bool filtered: items.searchText !== "" || items.author !== page.author || items.requiredLabels.length > 0
         || items.excludedLabels.length > 0 || items.withoutResponse
 
     function labelState(name) {
@@ -96,7 +100,7 @@ Kirigami.ScrollablePage {
 
     function clearFilters() {
         searchField.text = "";
-        items.author = "";
+        items.author = page.author;
         items.requiredLabels = [];
         items.excludedLabels = [];
         items.withoutResponse = false;
@@ -122,6 +126,7 @@ Kirigami.ScrollablePage {
                     onTextChanged: items.searchText = text
                 }
                 QQC2.ComboBox {
+                    visible: page.author === ""
                     model: page.authorOptions
                     textRole: "name"
                     valueRole: "name"
@@ -135,12 +140,12 @@ Kirigami.ScrollablePage {
                     onActivated: items.author = currentValue
                 }
                 QQC2.CheckBox {
-                    text: page.isPrList ? i18n("No review yet") : i18n("No reply yet")
+                    text: page.kind === ItemListModel.AuthorActivity ? i18n("No reply or review yet") : page.isPrList ? i18n("No review yet") : i18n("No reply yet")
                     checked: items.withoutResponse
                     onToggled: items.withoutResponse = checked
                 }
                 QQC2.Label {
-                    text: i18n("%1 of %2", list.count, items.totalCount)
+                    text: i18n("%1 of %2", list.count, page.author === "" ? items.totalCount : (page.authorOptions.find(a => a.name === page.author)?.count ?? 0))
                     color: Kirigami.Theme.disabledTextColor
                 }
                 QQC2.ToolButton {
@@ -181,6 +186,7 @@ Kirigami.ScrollablePage {
     ListView {
         id: list
         model: items
+        header: page.listHeader
 
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent

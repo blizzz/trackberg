@@ -17,6 +17,7 @@ qt_add_qml_module(trackberg
         qml/ViewPage.qml
         qml/ItemListPage.qml
         qml/ItemDetailPage.qml
+        qml/AuthorPage.qml
         qml/StateBadge.qml
         qml/LabelChip.qml
         qml/InboxView.qml

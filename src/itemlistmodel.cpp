@@ -177,6 +177,13 @@ QVariantList ItemListModel::authorCounts() const
     return sortedCounts(counts);
 }
 
+bool ItemListModel::isBot(const QString &author) const
+{
+    return std::any_of(m_all.cbegin(), m_all.cend(), [&](const Stats::Item &it) {
+        return it.author == author && it.isBot;
+    });
+}
+
 QVariantList ItemListModel::missingTitles() const
 {
     QVariantList list;

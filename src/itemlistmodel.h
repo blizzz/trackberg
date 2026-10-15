@@ -67,6 +67,7 @@ public:
     // labels and authors of the unfiltered list, most frequent first: [{ name, count }]
     Q_INVOKABLE QVariantList labelCounts() const;
     Q_INVOKABLE QVariantList authorCounts() const;
+    Q_INVOKABLE bool isBot(const QString &author) const;
     Q_INVOKABLE QVariantList missingTitles() const;
     Q_INVOKABLE void reloadTitles();
 

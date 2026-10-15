@@ -31,6 +31,38 @@ Kirigami.Page {
         });
     }
 
+    component ContributorRow: RowLayout {
+        property alias author: authorLabel.text
+        property var values: []
+        property bool bold
+        QQC2.Label {
+            id: authorLabel
+            Layout.fillWidth: true
+            font.bold: parent.bold
+            elide: Text.ElideRight
+        }
+        Repeater {
+            model: parent.values
+            delegate: QQC2.Label {
+                required property var modelData
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                horizontalAlignment: Text.AlignRight
+                font.bold: parent.bold
+                text: modelData
+            }
+        }
+    }
+
+    function openAuthor(login) {
+        layers.push(Qt.createComponent("org.kde.trackberg", "AuthorPage"), {
+            login: login,
+            repoIds: page.repoIds,
+            filter: page.currentView,
+            start: stats.row(0).start,
+            end: stats.row(stats.rowCount() - 1).end,
+        });
+    }
+
     title: scopeName || i18n("Trackberg")
 
     readonly property var ranges: [
@@ -324,20 +356,23 @@ Kirigami.Page {
                                 level: 3
                                 text: i18n("Top contributors")
                             }
-                            GridLayout {
-                                columns: 4
-                                QQC2.Label { text: i18n("Author"); font.bold: true; Layout.fillWidth: true }
-                                QQC2.Label { text: i18n("PRs merged"); font.bold: true }
-                                QQC2.Label { text: i18n("PRs opened"); font.bold: true }
-                                QQC2.Label { text: i18n("Issues opened"); font.bold: true }
-                                Repeater {
-                                    model: stats.contributors.reduce((cells, c) => cells.concat([c.author, c.prsMerged, c.prsOpened, c.issuesOpened]), [])
-                                    delegate: QQC2.Label {
-                                        required property var modelData
-                                        required property int index
-                                        text: modelData
-                                        Layout.fillWidth: index % 4 === 0
-                                        horizontalAlignment: index % 4 === 0 ? Text.AlignLeft : Text.AlignRight
+                            ContributorRow {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: Kirigami.Units.largeSpacing
+                                Layout.rightMargin: Kirigami.Units.largeSpacing
+                                bold: true
+                                author: i18n("Author")
+                                values: [i18n("PRs merged"), i18n("PRs opened"), i18n("Issues opened")]
+                            }
+                            Repeater {
+                                model: stats.contributors
+                                delegate: QQC2.ItemDelegate {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    onClicked: page.openAuthor(modelData.author)
+                                    contentItem: ContributorRow {
+                                        author: modelData.author
+                                        values: [modelData.prsMerged, modelData.prsOpened, modelData.issuesOpened]
                                     }
                                 }
                             }
@@ -351,10 +386,18 @@ Kirigami.Page {
                                 level: 3
                                 text: i18np("%1 new contributor", "%1 new contributors", stats.newContributors.length)
                             }
-                            QQC2.Label {
+                            Flow {
                                 Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                text: stats.newContributors.join(", ")
+                                spacing: Kirigami.Units.smallSpacing
+                                Repeater {
+                                    model: stats.newContributors
+                                    delegate: QQC2.Button {
+                                        required property string modelData
+                                        flat: true
+                                        text: modelData
+                                        onClicked: page.openAuthor(modelData)
+                                    }
+                                }
                             }
                         }
                     }

@@ -537,6 +537,23 @@ QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)
     Q_EMIT detailsLoaded(repoId, number, details.toVariantMap(), details.isEmpty() && reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
 }
 
+void Syncer::fetchUser(const QString &login)
+{
+    doFetchUser(login);
+}
+
+QCoro::Task<> Syncer::doFetchUser(QString login)
+{
+    if (!hasToken()) {
+        Q_EMIT userLoaded(login, {}, i18n("Set a GitHub token first"));
+        co_return;
+    }
+    const auto reply = co_await m_client.query(QStringLiteral("query($login: String!) { user(login: $login) { name company location bio createdAt avatarUrl(size: 160) } }"),
+                                               {{QStringLiteral("login"), login}});
+    const auto user = reply.data.value(QStringLiteral("user")).toObject();
+    Q_EMIT userLoaded(login, user.toVariantMap(), user.isEmpty() && reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
+}
+
 void Syncer::fetchInboxItems(const QVariantList &items)
 {
     if (!m_fetchingInboxItems && hasToken() && !items.isEmpty()) {
