@@ -46,6 +46,7 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
         req.setRawHeader("Authorization", "bearer " + m_token);
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Trackberg"));
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
         req.setTransferTimeout(60000);
 
         std::unique_ptr<QNetworkReply, void (*)(QNetworkReply *)> reply(m_nam.post(req, body), [](QNetworkReply *r) {
