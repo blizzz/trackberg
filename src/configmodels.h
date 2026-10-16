@@ -79,3 +79,24 @@ public:
 private:
     void reload();
 };
+
+class PeopleModel : public MapListModel
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    // lowercased login -> team/company/partner
+    Q_PROPERTY(QVariantMap categories READ categories NOTIFY rowsUpdated)
+public:
+    explicit PeopleModel(QObject *parent = nullptr);
+
+    QVariantMap categories() const;
+    // "contributor" or an empty category removes the login
+    Q_INVOKABLE void setCategory(const QString &login, const QString &category);
+    // logins separated by whitespace or commas, a leading @ is ignored; returns how many were valid
+    Q_INVOKABLE int addMany(const QString &text, const QString &category);
+
+private:
+    void reload();
+    QVariantMap m_categories;
+};

@@ -181,6 +181,22 @@ QVariantList StatsModel::contributors() const
     return list;
 }
 
+QVariantList StatsModel::byCategory() const
+{
+    QVariantList list;
+    for (const auto &c : m_result.byCategory) {
+        list << QVariantMap{
+            {QStringLiteral("category"), c.category},
+            {QStringLiteral("issuesOpened"), c.issuesOpened},
+            {QStringLiteral("prsOpened"), c.prsOpened},
+            {QStringLiteral("prsMerged"), c.prsMerged},
+            {QStringLiteral("review"), durationMap(c.reviewHours)},
+            {QStringLiteral("reply"), durationMap(c.replyHours)},
+        };
+    }
+    return list;
+}
+
 QStringList StatsModel::newContributors() const
 {
     return m_result.newContributors;

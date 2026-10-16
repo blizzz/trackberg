@@ -4,6 +4,7 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSqlError>
 #include <QSqlQuery>
 
@@ -176,7 +177,7 @@ void BucketModel::removeRepo(int bucketId, int repoId)
 }
 
 ViewModel::ViewModel(QObject *parent)
-    : MapListModel({"id", "name", "hideBots", "excludedAuthors", "includeLabels", "excludeLabels"}, parent)
+    : MapListModel({"id", "name", "hideBots", "excludedAuthors", "includeLabels", "excludeLabels", "hiddenCategories"}, parent)
 {
     reload();
 }
@@ -184,7 +185,7 @@ ViewModel::ViewModel(QObject *parent)
 void ViewModel::reload()
 {
     QList<QVariantMap> rows;
-    QSqlQuery q(QStringLiteral("SELECT id, name, hide_bots, excluded_authors, include_labels, exclude_labels FROM views ORDER BY name COLLATE NOCASE"));
+    QSqlQuery q(QStringLiteral("SELECT id, name, hide_bots, excluded_authors, include_labels, exclude_labels, hidden_categories FROM views ORDER BY name COLLATE NOCASE"));
     while (q.next()) {
         rows << QVariantMap{
             {QStringLiteral("id"), q.value(0)},
@@ -193,6 +194,7 @@ void ViewModel::reload()
             {QStringLiteral("excludedAuthors"), fromJson(q.value(3))},
             {QStringLiteral("includeLabels"), fromJson(q.value(4))},
             {QStringLiteral("excludeLabels"), fromJson(q.value(5))},
+            {QStringLiteral("hiddenCategories"), fromJson(q.value(6))},
         };
     }
     setRows(rows);
@@ -211,12 +213,13 @@ int ViewModel::addView(const QString &name)
 void ViewModel::saveView(int id, const QVariantMap &view)
 {
     QSqlQuery q;
-    q.prepare(QStringLiteral("UPDATE views SET name = ?, hide_bots = ?, excluded_authors = ?, include_labels = ?, exclude_labels = ? WHERE id = ?"));
+    q.prepare(QStringLiteral("UPDATE views SET name = ?, hide_bots = ?, excluded_authors = ?, include_labels = ?, exclude_labels = ?, hidden_categories = ? WHERE id = ?"));
     q.addBindValue(view.value(QStringLiteral("name")).toString().trimmed());
     q.addBindValue(view.value(QStringLiteral("hideBots")).toBool());
     q.addBindValue(toJson(view.value(QStringLiteral("excludedAuthors"))));
     q.addBindValue(toJson(view.value(QStringLiteral("includeLabels"))));
     q.addBindValue(toJson(view.value(QStringLiteral("excludeLabels"))));
+    q.addBindValue(toJson(view.value(QStringLiteral("hiddenCategories"))));
     q.addBindValue(id);
     exec(q);
     reload();
@@ -280,4 +283,62 @@ void InboxFilterModel::removeFilter(int id)
 QString InboxFilterModel::errorText(const QString &query) const
 {
     return InboxModel::errorText(query);
+}
+
+PeopleModel::PeopleModel(QObject *parent)
+    : MapListModel({"login", "category"}, parent)
+{
+    reload();
+}
+
+void PeopleModel::reload()
+{
+    QList<QVariantMap> rows;
+    m_categories.clear();
+    QSqlQuery q(QStringLiteral("SELECT login, category FROM people"
+                               " ORDER BY CASE category WHEN 'team' THEN 0 WHEN 'company' THEN 1 ELSE 2 END, login COLLATE NOCASE"));
+    while (q.next()) {
+        rows << QVariantMap{{QStringLiteral("login"), q.value(0)}, {QStringLiteral("category"), q.value(1)}};
+        m_categories.insert(q.value(0).toString().toLower(), q.value(1));
+    }
+    setRows(rows);
+}
+
+QVariantMap PeopleModel::categories() const
+{
+    return m_categories;
+}
+
+void PeopleModel::setCategory(const QString &login, const QString &category)
+{
+    addMany(login, category);
+}
+
+int PeopleModel::addMany(const QString &text, const QString &category)
+{
+    static const QRegularExpression separators(QStringLiteral("[\\s,;]+"));
+    static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"));
+    const bool remove = category.isEmpty() || category == QLatin1String("contributor");
+    QSqlQuery q;
+    q.prepare(remove ? QStringLiteral("DELETE FROM people WHERE login = ?") : QStringLiteral("INSERT OR REPLACE INTO people (login, category) VALUES (?, ?)"));
+    int count = 0;
+    QSqlDatabase::database().transaction();
+    for (QString login : text.split(separators, Qt::SkipEmptyParts)) {
+        if (login.startsWith(QLatin1Char('@'))) {
+            login.remove(0, 1);
+        }
+        if (!valid.match(login).hasMatch()) {
+            continue;
+        }
+        q.addBindValue(login);
+        if (!remove) {
+            q.addBindValue(category);
+        }
+        if (exec(q)) {
+            ++count;
+        }
+    }
+    QSqlDatabase::database().commit();
+    reload();
+    return count;
 }

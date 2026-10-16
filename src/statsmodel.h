@@ -19,6 +19,7 @@ class StatsModel : public QAbstractListModel
     Q_PROPERTY(QVariantMap summary READ summary NOTIFY resultChanged)
     Q_PROPERTY(QVariantList contributors READ contributors NOTIFY resultChanged)
     Q_PROPERTY(QStringList newContributors READ newContributors NOTIFY resultChanged)
+    Q_PROPERTY(QVariantList byCategory READ byCategory NOTIFY resultChanged)
 
 public:
     enum Role {
@@ -45,6 +46,7 @@ public:
     QVariantMap summary() const;
     QVariantList contributors() const;
     QStringList newContributors() const;
+    QVariantList byCategory() const;
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE double maxOf(const QStringList &roles) const;
