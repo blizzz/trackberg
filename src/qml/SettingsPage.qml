@@ -142,4 +142,15 @@ FormCard.FormCardPage {
             }
         }
     }
+
+    FormCard.FormHeader {
+        title: i18n("People")
+    }
+    FormCard.FormCard {
+        FormCard.FormButtonDelegate {
+            text: i18n("Team, company and partners")
+            description: i18np("%1 person assigned", "%1 people assigned", PeopleModel.count)
+            onClicked: page.stack.push(Qt.createComponent("org.kde.trackberg", "PeoplePage"))
+        }
+    }
 }

@@ -87,6 +87,7 @@ class PeopleModel : public MapListModel
     QML_SINGLETON
     // lowercased login -> team/company/partner
     Q_PROPERTY(QVariantMap categories READ categories NOTIFY rowsUpdated)
+    Q_PROPERTY(int count READ rowCount NOTIFY rowsUpdated)
 public:
     explicit PeopleModel(QObject *parent = nullptr);
 
@@ -95,6 +96,8 @@ public:
     Q_INVOKABLE void setCategory(const QString &login, const QString &category);
     // logins separated by whitespace or commas, a leading @ is ignored; returns how many were valid
     Q_INVOKABLE int addMany(const QString &text, const QString &category);
+    // "Partners" as a group, "Partner" for one person
+    Q_INVOKABLE QString categoryName(const QString &category, bool group = true) const;
 
 private:
     void reload();

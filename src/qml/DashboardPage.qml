@@ -32,13 +32,18 @@ Kirigami.Page {
     }
 
     component ContributorRow: RowLayout {
+        id: contributorRow
         property alias author: authorLabel.text
+        property string login
         property var values: []
         property bool bold
+        CategoryBadge {
+            login: contributorRow.login
+        }
         QQC2.Label {
             id: authorLabel
             Layout.fillWidth: true
-            font.bold: parent.bold
+            font.bold: contributorRow.bold
             elide: Text.ElideRight
         }
         Repeater {
@@ -122,6 +127,10 @@ Kirigami.Page {
     Connections {
         target: Syncer
         function onDataChanged() { stats.refresh(); }
+    }
+    Connections {
+        target: PeopleModel
+        function onRowsUpdated() { stats.refresh(); }
     }
 
     actions: [
@@ -354,6 +363,47 @@ Kirigami.Page {
                         contentItem: ColumnLayout {
                             Kirigami.Heading {
                                 level: 3
+                                text: i18n("By category")
+                            }
+                            ContributorRow {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: Kirigami.Units.largeSpacing
+                                Layout.rightMargin: Kirigami.Units.largeSpacing
+                                bold: true
+                                author: i18n("Category")
+                                values: [i18n("Issues opened"), i18n("First reply"), i18n("PRs opened"), i18n("First review"), i18n("PRs merged")]
+                            }
+                            Repeater {
+                                model: ["team", "company", "partner", "contributor", "bot"]
+                                delegate: ContributorRow {
+                                    id: categoryRow
+                                    required property string modelData
+                                    required property int index
+                                    readonly property var row: stats.byCategory[index] ?? { issuesOpened: 0, prsOpened: 0, prsMerged: 0, reply: { median: -1 }, review: { median: -1 } }
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                                    visible: modelData === "bot" ? !page.currentView.hideBots : !(page.currentView.hiddenCategories ?? []).includes(modelData)
+                                    author: PeopleModel.categoryName(modelData)
+                                    values: [row.issuesOpened, page.hours(row.reply.median), row.prsOpened, page.hours(row.review.median), row.prsMerged]
+                                }
+                            }
+                            QQC2.Label {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: Kirigami.Units.largeSpacing
+                                text: i18n("First reply and first review are medians. Assign people under Settings → People or on an author's page.")
+                                font: Kirigami.Theme.smallFont
+                                color: Kirigami.Theme.disabledTextColor
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+
+                    Kirigami.AbstractCard {
+                        Layout.fillWidth: true
+                        contentItem: ColumnLayout {
+                            Kirigami.Heading {
+                                level: 3
                                 text: i18n("Top contributors")
                             }
                             ContributorRow {
@@ -372,6 +422,7 @@ Kirigami.Page {
                                     onClicked: page.openAuthor(modelData.author)
                                     contentItem: ContributorRow {
                                         author: modelData.author
+                                        login: modelData.author
                                         values: [modelData.prsMerged, modelData.prsOpened, modelData.issuesOpened]
                                     }
                                 }
@@ -391,11 +442,18 @@ Kirigami.Page {
                                 spacing: Kirigami.Units.smallSpacing
                                 Repeater {
                                     model: stats.newContributors
-                                    delegate: QQC2.Button {
+                                    delegate: RowLayout {
+                                        id: newContributor
                                         required property string modelData
-                                        flat: true
-                                        text: modelData
-                                        onClicked: page.openAuthor(modelData)
+                                        spacing: 0
+                                        CategoryBadge {
+                                            login: newContributor.modelData
+                                        }
+                                        QQC2.Button {
+                                            flat: true
+                                            text: newContributor.modelData
+                                            onClicked: page.openAuthor(newContributor.modelData)
+                                        }
                                     }
                                 }
                             }

@@ -517,14 +517,21 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                 }
                             }
-                            QQC2.Label {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                text: [row.model.repo + (row.model.number > 0 ? "#" + row.model.number : ""),
-                                       view.reasons[row.model.reason] ?? row.model.reason,
-                                       row.model.author + (row.model.isBot ? " " + i18n("(bot)") : ""),
-                                       view.ago(row.model.updated)].filter(s => s.trim() !== "").join(" · ")
-                                color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
-                                elide: Text.ElideRight
+                                CategoryBadge {
+                                    login: row.model.author
+                                    isBot: row.model.isBot
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    text: [row.model.repo + (row.model.number > 0 ? "#" + row.model.number : ""),
+                                           view.reasons[row.model.reason] ?? row.model.reason,
+                                           row.model.author + (row.model.isBot ? " " + i18n("(bot)") : ""),
+                                           view.ago(row.model.updated)].filter(s => s.trim() !== "").join(" · ")
+                                    color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
+                                    elide: Text.ElideRight
+                                }
                             }
                             Flow {
                                 Layout.fillWidth: true

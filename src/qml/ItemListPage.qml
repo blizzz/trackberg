@@ -236,11 +236,18 @@ Kirigami.ScrollablePage {
                         elide: Text.ElideRight
                     }
                 }
-                QQC2.Label {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: `#${row.model.number} · ${row.model.repo} · ${row.model.author}` + (row.model.isBot ? " " + i18n("(bot)") : "")
-                    color: Kirigami.Theme.disabledTextColor
-                    elide: Text.ElideRight
+                    CategoryBadge {
+                        login: page.author === "" ? row.model.author : ""
+                        isBot: row.model.isBot
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        text: `#${row.model.number} · ${row.model.repo} · ${row.model.author}` + (row.model.isBot ? " " + i18n("(bot)") : "")
+                        color: Kirigami.Theme.disabledTextColor
+                        elide: Text.ElideRight
+                    }
                 }
                 QQC2.Label {
                     Layout.fillWidth: true

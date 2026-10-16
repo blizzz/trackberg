@@ -16,6 +16,8 @@ FormCard.FormCardPage {
 
     title: view.name ?? ""
 
+    readonly property var categories: ["team", "company", "partner", "contributor"]
+
     function split(text) {
         return text.split(/[\s,]+/).filter(s => s.length > 0);
     }
@@ -27,6 +29,7 @@ FormCard.FormCardPage {
             excludedAuthors: split(authorsField.text),
             includeLabels: includeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
             excludeLabels: excludeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
+            hiddenCategories: page.categories.filter((c, i) => categorySwitches.itemAt(i).checked),
         });
         page.stack.pop();
     }
@@ -44,6 +47,16 @@ FormCard.FormCardPage {
             text: i18n("Hide bots")
             description: i18n("Authors that GitHub marks as bots, or whose login ends in [bot]")
             checked: page.view.hideBots ?? false
+        }
+        Repeater {
+            id: categorySwitches
+            model: page.categories
+            delegate: FormCard.FormSwitchDelegate {
+                required property string modelData
+                text: i18n("Hide %1", PeopleModel.categoryName(modelData))
+                description: modelData === "contributor" ? i18n("Everyone not assigned under Settings → People or on an author's page") : ""
+                checked: (page.view.hiddenCategories ?? []).includes(modelData)
+            }
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormTextAreaDelegate {

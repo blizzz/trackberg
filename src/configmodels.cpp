@@ -2,6 +2,7 @@
 #include "configmodels.h"
 #include "inboxmodel.h"
 
+#include <KLocalizedString>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -341,4 +342,21 @@ int PeopleModel::addMany(const QString &text, const QString &category)
     QSqlDatabase::database().commit();
     reload();
     return count;
+}
+
+QString PeopleModel::categoryName(const QString &category, bool group) const
+{
+    if (category == QLatin1String("team")) {
+        return i18nc("author category", "Team");
+    }
+    if (category == QLatin1String("company")) {
+        return i18nc("author category", "Company");
+    }
+    if (category == QLatin1String("partner")) {
+        return group ? i18nc("author category", "Partners") : i18nc("author category", "Partner");
+    }
+    if (category == QLatin1String("bot")) {
+        return group ? i18nc("author category", "Bots") : i18nc("author category", "Bot");
+    }
+    return group ? i18nc("author category", "Contributors") : i18nc("author category", "Contributor");
 }

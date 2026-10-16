@@ -117,6 +117,21 @@ ItemListPage {
                     text: page.ghost ? i18n("Deleted account") : i18n("Bot account")
                     color: Kirigami.Theme.disabledTextColor
                 }
+                RowLayout {
+                    visible: !page.bot && !page.ghost
+                    QQC2.Label {
+                        text: i18n("Category:")
+                    }
+                    QQC2.ComboBox {
+                        id: categoryCombo
+                        readonly property var categories: ["contributor", "team", "company", "partner"]
+                        model: categories.map(c => ({ value: c, text: PeopleModel.categoryName(c, false) }))
+                        textRole: "text"
+                        valueRole: "value"
+                        currentIndex: Math.max(0, categories.indexOf(PeopleModel.categories[page.login.toLowerCase()] ?? "contributor"))
+                        onActivated: PeopleModel.setCategory(page.login, currentValue)
+                    }
+                }
                 QQC2.Label {
                     Layout.fillWidth: true
                     visible: !!page.user.bio

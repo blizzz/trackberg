@@ -60,6 +60,10 @@ Kirigami.ApplicationWindow {
         resolveScope();
     }
     Connections {
+        target: PeopleModel
+        function onRowsUpdated() { Notifier.reloadCounts(); }
+    }
+    Connections {
         target: BucketModel
         function onRowsUpdated() {
             root.resolveScope();
