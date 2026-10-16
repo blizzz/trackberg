@@ -63,19 +63,25 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
             co_return Reply{{}, i18n("GitHub rejected the token (401).")};
         }
 
-        const bool retryable = status == 403 || status == 429 || status >= 500 || reply->error() != QNetworkReply::NoError;
+        if (!retryTimeouts && (status == 502 || status == 504)) {
+            co_return Reply{{}, i18n("GitHub timed out (HTTP %1)", status), true};
+        }
+        const QByteArray data = reply->readAll();
+        const bool exhausted = reply->rawHeader("x-ratelimit-remaining") == "0";
+        const bool limited = status == 429
+            || (status == 403 && (reply->hasRawHeader("retry-after") || exhausted || data.contains("secondary rate limit")));
+        const bool retryable = limited || status >= 500 || (status == 0 && reply->error() != QNetworkReply::NoError);
         if (retryable) {
-            if (!retryTimeouts && (status == 502 || status == 504)) {
-                co_return Reply{{}, i18n("GitHub timed out (HTTP %1)", status), true};
-            }
             if (attempt >= maxAttempts) {
                 co_return Reply{{}, i18n("Request failed after %1 attempts: HTTP %2 %3", attempt, status, reply->errorString())};
             }
             auto wait = std::chrono::seconds(5 * attempt);
             if (reply->hasRawHeader("retry-after")) {
                 wait = std::chrono::seconds(reply->rawHeader("retry-after").toInt());
-            } else if (m_remaining == 0 && m_reset.isValid()) {
+            } else if (exhausted && m_reset.isValid()) {
                 wait = std::chrono::seconds(std::max<qint64>(QDateTime::currentDateTimeUtc().secsTo(m_reset) + 5, 5));
+            } else if (limited) {
+                wait = std::chrono::seconds(60 * attempt);
             }
             Q_EMIT waiting(i18n("GitHub returned HTTP %1, retrying in %2 s", status, qint64(wait.count())));
             co_await QCoro::sleepFor(wait);
@@ -83,9 +89,9 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
         }
 
         if (status != 200) {
-            co_return Reply{{}, i18n("Unexpected HTTP status %1", status)};
+            co_return Reply{{}, status == 0 ? reply->errorString() : i18n("Unexpected HTTP status %1", status)};
         }
-        const auto doc = QJsonDocument::fromJson(reply->readAll()).object();
+        const auto doc = QJsonDocument::fromJson(data).object();
         const auto errors = doc.value(QStringLiteral("errors")).toArray();
         if (!errors.isEmpty()) {
             const QString message = errors.first().toObject().value(QStringLiteral("message")).toString();
