@@ -369,6 +369,7 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
                                " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number)"
                                " FROM notifications n"
                                " LEFT JOIN repos r ON r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
+                               " AND r.id IN (SELECT repo_id FROM bucket_repos)"
                                " LEFT JOIN items i ON i.repo_id = r.id AND i.number = n.number"
                                " ORDER BY n.updated_at DESC"))) {
         qWarning() << "Loading notifications failed:" << q.lastError().text();

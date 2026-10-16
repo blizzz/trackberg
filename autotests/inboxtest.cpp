@@ -239,6 +239,8 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1, 'nextcloud', 'server')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO buckets (id, name) VALUES (1, 'b')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO bucket_repos VALUES (1, 1)")));
         QVERIFY(q.exec(QStringLiteral("INSERT INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at)"
                                       " VALUES (1, 5, 1, 'alice', 0, 1, 2, 2, 2), (1, 6, 0, 'bob', 1, 1, NULL, NULL, 1)")));
         QVERIFY(q.exec(QStringLiteral("INSERT INTO item_labels VALUES (1, 5, 'a'), (1, 5, 'b')")));
@@ -268,6 +270,12 @@ private Q_SLOTS:
         QCOMPARE(all[1].labels, (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
         QVERIFY(!all[2].known);
         QCOMPARE(all[2].repoId, 0);
+
+        // a repo in no bucket is not synced any more, its stored items must not be used
+        QVERIFY(q.exec(QStringLiteral("DELETE FROM bucket_repos")));
+        all = load(db);
+        QVERIFY(!all[1].known);
+        QCOMPARE(all[1].repoId, 0);
 
         // a thread missing from the next poll is gone
         QVERIFY(replaceAll(db, {b}));
