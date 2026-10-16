@@ -123,7 +123,7 @@ QString InboxModel::errorText(const QString &query)
     case Inbox::Query::MissingValue:
         return i18n("\"%1:\" needs a value", q.errorArg);
     case Inbox::Query::UnsupportedIs:
-        return i18n("\"is:%1\" is not supported. Use is:pr, is:issue, is:release, is:open, is:closed or is:merged", q.errorArg);
+        return i18n("\"is:%1\" is not supported. Use is:pr, is:issue, is:release, is:open, is:closed, is:merged or is:unread", q.errorArg);
     case Inbox::Query::DanglingOr:
         return i18n("OR needs a condition on both sides");
     }
