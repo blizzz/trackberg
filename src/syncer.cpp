@@ -321,7 +321,9 @@ QCoro::Task<> Syncer::worker()
         if (m_done < m_total) {
             setStatus(i18n("Syncing… %1 of %2 repositories done", m_done, m_total));
         }
-        Q_EMIT dataChanged();
+        if (std::exchange(m_dirty, false)) {
+            Q_EMIT dataChanged();
+        }
     }
 
     if (--m_workers == 0) {
@@ -407,6 +409,7 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
             }
             newest = std::max(newest, updated);
             storeNode(item, delLabels, label, repo.id, isPr, n);
+            m_dirty = true;
         }
 
         const bool hasNext = pageInfo.value(QStringLiteral("hasNextPage")).toBool() && !reachedWatermark;
@@ -434,7 +437,7 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
         totals.exec();
         db.commit();
 
-        if (++pages % 10 == 0) {
+        if (++pages % 10 == 0 && std::exchange(m_dirty, false)) {
             Q_EMIT dataChanged();
         }
         setRepoState(repo.id, QStringLiteral("syncing"));

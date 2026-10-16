@@ -74,6 +74,7 @@ private:
     int m_total = 0;
     int m_done = 0;
     int m_workers = 0;
+    bool m_dirty = false;
     QString m_status;
     QVariantMap m_repoStates;
     bool m_fetchingInboxItems = false;
