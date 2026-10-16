@@ -29,6 +29,8 @@ struct Thread {
     QString author;
     bool isBot = false;
     QStringList labels;
+    // Stats::categories() entry, empty while the author is unknown
+    QString category;
 };
 
 struct Term {
@@ -39,7 +41,7 @@ struct Term {
 
 // alternatives joined by OR; inside one: same key ORed, different keys ANDed, negated terms ANDed
 struct Query {
-    enum Error { NoError, UnknownQualifier, MissingValue, UnsupportedIs, DanglingOr };
+    enum Error { NoError, UnknownQualifier, MissingValue, UnsupportedIs, DanglingOr, UnsupportedFrom };
     QList<QList<Term>> alternatives;
     Error error = NoError;
     QString errorArg;
@@ -47,7 +49,7 @@ struct Query {
 
 Query parse(const QString &text);
 bool matches(const Thread &thread, const Query &query);
-// author:, label: or is:open/closed/merged need the synced or fetched item
+// author:, from:, label: or is:open/closed/merged need the synced or fetched item
 bool usesItemData(const Query &query);
 bool inScope(const Thread &thread, const Stats::Filter &filter);
 
@@ -70,6 +72,8 @@ QHash<QString, RemoteItem> &remoteItems();
 QString remoteKey(const Thread &thread);
 bool needsRemote(const Thread &thread);
 void enrich(QList<Thread> &threads);
+// sets `category` for every thread with a known author
+void categorize(QList<Thread> &threads, const QHash<QString, QString> &people);
 
 // steps that turn the id list `from` into `to` without a model reset:
 // remove `removals` (indices into `from`, descending), then insert `insertions` (index in `to`, ascending);

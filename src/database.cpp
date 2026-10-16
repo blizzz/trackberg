@@ -51,6 +51,10 @@ bool Database::migrate(QSqlDatabase db)
             " subject_type TEXT NOT NULL, number INTEGER, title TEXT NOT NULL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL)",
             "CREATE TABLE inbox_filters (id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL DEFAULT '')",
         },
+        {
+            "CREATE TABLE people (login TEXT PRIMARY KEY COLLATE NOCASE, category TEXT NOT NULL CHECK (category IN ('team', 'company', 'partner')))",
+            "ALTER TABLE views ADD COLUMN hidden_categories TEXT NOT NULL DEFAULT '[]'",
+        },
     };
 
     QSqlQuery q(db);

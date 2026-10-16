@@ -21,6 +21,7 @@ void InboxModel::reload()
     m_all.clear();
     auto threads = Inbox::load(QSqlDatabase::database());
     Inbox::enrich(threads);
+    Inbox::categorize(threads, Stats::people(QSqlDatabase::database()));
     for (const auto &t : threads) {
         if (Inbox::inScope(t, scope)) {
             m_all << t;
@@ -119,11 +120,13 @@ QString InboxModel::errorText(const QString &query)
     case Inbox::Query::NoError:
         return {};
     case Inbox::Query::UnknownQualifier:
-        return i18n("Unknown qualifier \"%1:\". Use repo:, org:, reason:, author:, label: or is:", q.errorArg);
+        return i18n("Unknown qualifier \"%1:\". Use repo:, org:, reason:, author:, from:, label: or is:", q.errorArg);
     case Inbox::Query::MissingValue:
         return i18n("\"%1:\" needs a value", q.errorArg);
     case Inbox::Query::UnsupportedIs:
         return i18n("\"is:%1\" is not supported. Use is:pr, is:issue, is:release, is:open, is:closed, is:merged or is:unread", q.errorArg);
+    case Inbox::Query::UnsupportedFrom:
+        return i18n("\"from:%1\" is not supported. Use from:team, from:company, from:partner, from:contributor or from:bot", q.errorArg);
     case Inbox::Query::DanglingOr:
         return i18n("OR needs a condition on both sides");
     }

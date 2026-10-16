@@ -23,6 +23,9 @@ QString placeholders(qsizetype n)
     return p.join(QLatin1Char(','));
 }
 
+const QString categorySql = QStringLiteral(
+    "(CASE WHEN i.author_is_bot THEN 'bot' ELSE COALESCE((SELECT p.category FROM people p WHERE p.login = i.author), 'contributor') END)");
+
 QDate alignStart(QDate d, Stats::Granularity g)
 {
     return g == Stats::Granularity::Week ? d.addDays(1 - d.dayOfWeek()) : QDate(d.year(), d.month(), 1);
@@ -44,6 +47,12 @@ Stats::Where Stats::filterSql(const Filter &f)
     QStringList parts{QStringLiteral("i.repo_id IN (%1)").arg(ids.join(QLatin1Char(',')))};
     if (f.hideBots) {
         parts << QStringLiteral("i.author_is_bot = 0");
+    }
+    if (!f.hiddenCategories.isEmpty()) {
+        parts << QStringLiteral("%1 NOT IN (%2)").arg(categorySql, placeholders(f.hiddenCategories.size()));
+        for (const auto &c : f.hiddenCategories) {
+            w.binds << c;
+        }
     }
     if (!f.excludedAuthors.isEmpty()) {
         parts << QStringLiteral("i.author NOT IN (%1)").arg(placeholders(f.excludedAuthors.size()));
@@ -104,7 +113,29 @@ Stats::Filter Stats::filterFromVariant(const QVariantList &repoIds, const QVaria
     f.excludedAuthors = view.value(QStringLiteral("excludedAuthors")).toStringList();
     f.includeLabels = view.value(QStringLiteral("includeLabels")).toStringList();
     f.excludeLabels = view.value(QStringLiteral("excludeLabels")).toStringList();
+    f.hiddenCategories = view.value(QStringLiteral("hiddenCategories")).toStringList();
     return f;
+}
+
+const QStringList &Stats::categories()
+{
+    static const QStringList list{QStringLiteral("team"), QStringLiteral("company"), QStringLiteral("partner"), QStringLiteral("contributor"), QStringLiteral("bot")};
+    return list;
+}
+
+QHash<QString, QString> Stats::people(const QSqlDatabase &db)
+{
+    QHash<QString, QString> result;
+    QSqlQuery q(QStringLiteral("SELECT login, category FROM people"), db);
+    while (q.next()) {
+        result.insert(q.value(0).toString().toLower(), q.value(1).toString());
+    }
+    return result;
+}
+
+QString Stats::category(const QHash<QString, QString> &people, const QString &author, bool isBot)
+{
+    return isBot ? QStringLiteral("bot") : people.value(author.toLower(), QStringLiteral("contributor"));
 }
 
 QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qint64 start, qint64 end, Kind kind)
@@ -229,9 +260,9 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
 
     const Where where = filterSql(filter);
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("SELECT i.is_pr, i.author, i.created_at, i.closed_at, i.merged_at, i.first_review_at, i.first_reply_at FROM items i"
+    q.prepare(QStringLiteral("SELECT i.is_pr, i.author, i.created_at, i.closed_at, i.merged_at, i.first_review_at, i.first_reply_at, %2 FROM items i"
                              " WHERE %1 AND i.created_at < ? AND (i.closed_at IS NULL OR i.closed_at >= ?)")
-                  .arg(where.sql));
+                  .arg(where.sql, categorySql));
     for (const auto &b : where.binds) {
         q.addBindValue(b);
     }
@@ -247,6 +278,11 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
     QList<QList<double>> reviewPer(n), mergePer(n), replyPer(n);
     QList<double> reviewAll, mergeAll, replyAll;
     QHash<QString, Contributor> contributors;
+    for (const auto &c : categories()) {
+        r.byCategory << CategoryStats();
+        r.byCategory.last().category = c;
+    }
+    QList<QList<double>> reviewByCat(r.byCategory.size()), replyByCat(r.byCategory.size());
 
     while (q.next()) {
         const bool isPr = q.value(0).toBool();
@@ -256,6 +292,8 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
         const qint64 closedAt = q.value(3).toLongLong();
         const bool merged = !q.value(4).isNull();
         const qint64 mergedAt = q.value(4).toLongLong();
+        const auto cat = std::max<qsizetype>(categories().indexOf(q.value(7).toString()), 0);
+        auto &cs = r.byCategory[cat];
 
         const auto ci = periodOf(created);
         if (ci >= 0 && ci < n) {
@@ -264,18 +302,22 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
             if (isPr) {
                 ++r.periods[ci].prsOpened;
                 ++c.prsOpened;
+                ++cs.prsOpened;
                 if (!q.value(5).isNull()) {
                     const double h = (q.value(5).toLongLong() - created) / 3600.0;
                     reviewPer[ci] << h;
                     reviewAll << h;
+                    reviewByCat[cat] << h;
                 }
             } else {
                 ++r.periods[ci].issuesOpened;
                 ++c.issuesOpened;
+                ++cs.issuesOpened;
                 if (!q.value(6).isNull()) {
                     const double h = (q.value(6).toLongLong() - created) / 3600.0;
                     replyPer[ci] << h;
                     replyAll << h;
+                    replyByCat[cat] << h;
                 } else if (!closed) {
                     ++r.waitingForReply;
                 }
@@ -291,6 +333,7 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
                 auto &c = contributors[author];
                 c.author = author;
                 ++c.prsMerged;
+                ++cs.prsMerged;
                 const double h = (mergedAt - created) / 3600.0;
                 mergePer[cl] << h;
                 mergeAll << h;
@@ -322,6 +365,10 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
     r.reviewHours = durations(reviewAll);
     r.replyHours = durations(replyAll);
     r.mergeHours = durations(mergeAll);
+    for (qsizetype k = 0; k < r.byCategory.size(); ++k) {
+        r.byCategory[k].reviewHours = durations(reviewByCat[k]);
+        r.byCategory[k].replyHours = durations(replyByCat[k]);
+    }
 
     r.contributors = contributors.values();
     std::sort(r.contributors.begin(), r.contributors.end(), [](const Contributor &a, const Contributor &b) {

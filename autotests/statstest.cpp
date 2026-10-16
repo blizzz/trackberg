@@ -60,12 +60,15 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("PRAGMA user_version")) && q.next());
-        QCOMPARE(q.value(0).toInt(), 5);
+        QCOMPARE(q.value(0).toInt(), 6);
+        QVERIFY(q.exec(QStringLiteral("SELECT hidden_categories FROM views")));
         QVERIFY(q.exec(QStringLiteral("SELECT first_reply_at FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT title FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT last_sync, last_error, issue_total, pr_total FROM repos")));
         QVERIFY(Database::migrate(db));
         QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1,'o','a'),(2,'o','b'),(3,'o','c')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO people VALUES ('Alice', 'team'), ('carol', 'company'), ('erin', 'partner')")));
+        QVERIFY(!q.exec(QStringLiteral("INSERT INTO people VALUES ('zoe', 'contributor')")));
 
         // before the range, still open in it
         item(1, 1, false, "alice", false, "2025-12-01T00:00:00Z");
@@ -191,11 +194,13 @@ private Q_SLOTS:
         excluded.excludeLabels = {QStringLiteral("dependencies")};
         auto included = all();
         included.includeLabels = {QStringLiteral("bug")};
+        auto categories = all();
+        categories.hiddenCategories = {QStringLiteral("team"), QStringLiteral("partner")};
         const auto db = QSqlDatabase::database();
         const auto utc = [](QDate d) {
             return QDateTime(d, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch();
         };
-        for (const auto &f : {all(), bots, authors, excluded, included}) {
+        for (const auto &f : {all(), bots, authors, excluded, included, categories}) {
             for (auto g : {Granularity::Week, Granularity::Month}) {
                 const auto r = compute(db, f, QDate(2025, 12, 1), QDate(2026, 3, 31), g);
                 for (qsizetype k = 0; k < r.periods.size(); ++k) {
@@ -301,6 +306,58 @@ private Q_SLOTS:
         r = compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 1, 31), Granularity::Month);
         QCOMPARE(r.periods[0].issuesOpened, 1);
         QCOMPARE(r.periods[0].prsOpened, 0);
+
+        f = all();
+        f.hiddenCategories = {QStringLiteral("team")};
+        r = compute(QSqlDatabase::database(), f, QDate(2026, 2, 1), QDate(2026, 2, 28), Granularity::Month);
+        QCOMPARE(r.periods[0].prsOpened, 2);
+
+        // carol (company) stays, dave (contributor) goes; bots are only hidden by hideBots
+        f = all();
+        f.hiddenCategories = {QStringLiteral("contributor")};
+        r = compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 2, 28), Granularity::Month);
+        QCOMPARE(r.periods[0].issuesOpened, 1);
+        QCOMPARE(r.periods[1].prsMerged, 2);
+    }
+
+    void testCategories()
+    {
+        const auto db = QSqlDatabase::database();
+        const auto people = Stats::people(db);
+        QCOMPARE(category(people, QStringLiteral("alice"), false), QStringLiteral("team"));
+        QCOMPARE(category(people, QStringLiteral("ERIN"), false), QStringLiteral("partner"));
+        QCOMPARE(category(people, QStringLiteral("frank"), false), QStringLiteral("contributor"));
+        QCOMPARE(category(people, QStringLiteral("alice"), true), QStringLiteral("bot"));
+
+        const auto r = compute(db, all(), QDate(2026, 1, 1), QDate(2026, 3, 31), Granularity::Month);
+        QCOMPARE(r.byCategory.size(), Stats::categories().size());
+        int issues = 0, prs = 0, merged = 0;
+        for (const auto &p : r.periods) {
+            issues += p.issuesOpened;
+            prs += p.prsOpened;
+            merged += p.prsMerged;
+        }
+        int catIssues = 0, catPrs = 0, catMerged = 0;
+        for (const auto &c : r.byCategory) {
+            catIssues += c.issuesOpened;
+            catPrs += c.prsOpened;
+            catMerged += c.prsMerged;
+        }
+        QCOMPARE(catIssues, issues);
+        QCOMPARE(catPrs, prs);
+        QCOMPARE(catMerged, merged);
+
+        const auto &team = r.byCategory[0];
+        QCOMPARE(team.category, QStringLiteral("team"));
+        QCOMPARE(team.prsOpened, 2);
+        QCOMPARE(team.prsMerged, 1);
+        QCOMPARE(team.reviewHours.median, 10.0);
+        QCOMPARE(r.byCategory[1].issuesOpened, 1);
+        QCOMPARE(r.byCategory[2].reviewHours.median, 2.0);
+        QCOMPARE(r.byCategory[3].issuesOpened, 1);
+        QCOMPARE(r.byCategory[3].replyHours.median, 10.0);
+        QCOMPARE(r.byCategory[3].prsOpened, 1);
+        QCOMPARE(r.byCategory[4].prsMerged, 1);
     }
 };
 

@@ -40,6 +40,9 @@ private Q_SLOTS:
         QCOMPARE(parse(QStringLiteral("foo:bar")).errorArg, QStringLiteral("foo"));
         QCOMPARE(parse(QStringLiteral("repo:")).error, Query::MissingValue);
         QCOMPARE(parse(QStringLiteral("is:done")).error, Query::UnsupportedIs);
+        QCOMPARE(parse(QStringLiteral("from:aliens")).error, Query::UnsupportedFrom);
+        QCOMPARE(parse(QStringLiteral("from:Partners")).alternatives.first().first().value, QStringLiteral("partner"));
+        QCOMPARE(parse(QStringLiteral("from:companies")).alternatives.first().first().value, QStringLiteral("company"));
         QCOMPARE(parse(QStringLiteral("OR reason:mention")).error, Query::DanglingOr);
         QCOMPARE(parse(QStringLiteral("reason:mention OR")).error, Query::DanglingOr);
         QCOMPARE(parse(QStringLiteral("reason:mention OR OR org:x")).error, Query::DanglingOr);
@@ -78,12 +81,15 @@ private Q_SLOTS:
         QVERIFY(usesItemData(parse(QStringLiteral("org:x OR author:bob"))));
         QVERIFY(usesItemData(parse(QStringLiteral("-label:bug"))));
         QVERIFY(usesItemData(parse(QStringLiteral("is:merged"))));
+        QVERIFY(usesItemData(parse(QStringLiteral("from:team"))));
         QVERIFY(!usesItemData(parse(QStringLiteral("is:pr reason:mention repo:o/r words"))));
 
         // item data is unknown: author/state never match, negations pass
         QVERIFY(!match(pr, "author:alice"));
         QVERIFY(match(pr, "-author:alice"));
         QVERIFY(!match(pr, "is:open"));
+        QVERIFY(!match(pr, "from:contributor"));
+        QVERIFY(match(pr, "-from:team"));
 
         pr.known = true;
         pr.author = QStringLiteral("alice");
@@ -95,6 +101,15 @@ private Q_SLOTS:
         QVERIFY(match(pr, "label:\"needs info\""));
         QVERIFY(!match(pr, "-label:\"Needs Info\""));
         QVERIFY(match(pr, "author:bob OR is:merged label:\"needs info\""));
+
+        QList<Thread> list{pr};
+        categorize(list, {{QStringLiteral("alice"), QStringLiteral("team")}});
+        pr = list.first();
+        QVERIFY(match(pr, "from:team"));
+        QVERIFY(match(pr, "from:teams -from:contributor"));
+        QVERIFY(!match(pr, "-from:team"));
+        categorize(list, {});
+        QVERIFY(match(list.first(), "from:contributors"));
     }
 
     void testScope()
@@ -115,6 +130,11 @@ private Q_SLOTS:
         t.labels = {QStringLiteral("bug")};
         QVERIFY(inScope(t, f));
         f.excludeLabels = {QStringLiteral("bug")};
+        QVERIFY(!inScope(t, f));
+        f.excludeLabels.clear();
+        f.hiddenCategories = {QStringLiteral("team")};
+        QVERIFY(inScope(t, f));
+        t.category = QStringLiteral("team");
         QVERIFY(!inScope(t, f));
     }
 

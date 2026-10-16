@@ -9,7 +9,7 @@
 
 namespace
 {
-const QStringList qualifiers{QStringLiteral("repo"), QStringLiteral("org"), QStringLiteral("reason"), QStringLiteral("author"), QStringLiteral("label"), QStringLiteral("is")};
+const QStringList qualifiers{QStringLiteral("repo"), QStringLiteral("org"), QStringLiteral("reason"), QStringLiteral("author"), QStringLiteral("from"), QStringLiteral("label"), QStringLiteral("is")};
 const QStringList isValues{QStringLiteral("pr"), QStringLiteral("issue"), QStringLiteral("release"), QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged"), QStringLiteral("unread")};
 
 QStringList tokenize(const QString &text)
@@ -33,6 +33,19 @@ QStringList tokenize(const QString &text)
         tokens << current;
     }
     return tokens;
+}
+
+// from:partners, from:companies, from:bots … mean the same as the singular
+QString normalizedCategory(const QString &value)
+{
+    QString v = value.toLower();
+    if (v == QLatin1String("companies")) {
+        return QStringLiteral("company");
+    }
+    if (v.endsWith(QLatin1Char('s'))) {
+        v.chop(1);
+    }
+    return v;
 }
 
 // GitHub's web filters write reasons with dashes, the API with underscores
@@ -60,6 +73,9 @@ bool termMatches(const Inbox::Thread &t, const Inbox::Term &term)
     }
     if (term.key == QLatin1String("author")) {
         return t.known && equal(v, t.author);
+    }
+    if (term.key == QLatin1String("from")) {
+        return v == t.category;
     }
     if (term.key == QLatin1String("label")) {
         return std::any_of(t.labels.cbegin(), t.labels.cend(), [&v](const QString &l) {
@@ -149,6 +165,15 @@ Inbox::Query Inbox::parse(const QString &text)
                 query.errorArg = term.value;
                 return query;
             }
+            if (term.key == QLatin1String("from")) {
+                const QString category = normalizedCategory(term.value);
+                if (!Stats::categories().contains(category)) {
+                    query.error = Query::UnsupportedFrom;
+                    query.errorArg = term.value;
+                    return query;
+                }
+                term.value = category;
+            }
         } else {
             term.key = QStringLiteral("text");
             term.value = rest;
@@ -177,7 +202,7 @@ bool Inbox::usesItemData(const Query &query)
 {
     for (const auto &terms : query.alternatives) {
         for (const auto &term : terms) {
-            if (term.key == QLatin1String("author") || term.key == QLatin1String("label")
+            if (term.key == QLatin1String("author") || term.key == QLatin1String("from") || term.key == QLatin1String("label")
                 || (term.key == QLatin1String("is") && QStringList{QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged")}.contains(term.value.toLower()))) {
                 return true;
             }
@@ -195,6 +220,9 @@ bool Inbox::inScope(const Thread &t, const Stats::Filter &f)
         return false;
     }
     if (t.known && f.excludedAuthors.contains(t.author)) {
+        return false;
+    }
+    if (!t.category.isEmpty() && f.hiddenCategories.contains(t.category)) {
         return false;
     }
     const auto hasAny = [&t](const QStringList &labels) {
@@ -291,6 +319,15 @@ void Inbox::enrich(QList<Thread> &threads)
             t.author = it->author;
             t.isBot = it->isBot;
             t.labels = it->labels;
+        }
+    }
+}
+
+void Inbox::categorize(QList<Thread> &threads, const QHash<QString, QString> &people)
+{
+    for (auto &t : threads) {
+        if (t.known) {
+            t.category = Stats::category(people, t.author, t.isBot);
         }
     }
 }

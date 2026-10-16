@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QDate>
+#include <QHash>
 #include <QList>
 #include <QSqlDatabase>
 #include <QStringList>
@@ -18,6 +19,7 @@ struct Filter {
     QStringList excludedAuthors;
     QStringList includeLabels;
     QStringList excludeLabels;
+    QStringList hiddenCategories;
 };
 
 struct Durations {
@@ -47,6 +49,15 @@ struct Contributor {
     int issuesOpened = 0;
 };
 
+struct CategoryStats {
+    QString category;
+    int issuesOpened = 0;
+    int prsOpened = 0;
+    int prsMerged = 0;
+    Durations reviewHours;
+    Durations replyHours;
+};
+
 struct Result {
     QList<Period> periods;
     Durations reviewHours;
@@ -55,6 +66,8 @@ struct Result {
     int waitingForReply = 0;
     QList<Contributor> contributors;
     QStringList newContributors;
+    // one entry per categories() entry, in that order
+    QList<CategoryStats> byCategory;
 };
 
 struct Where {
@@ -91,6 +104,12 @@ struct ListFilter {
     QStringList excludedLabels{};
     bool withoutResponse = false;
 };
+
+// team, company, partner, contributor, bot; only the first three are stored in `people`, the rest is derived
+const QStringList &categories();
+// lowercased login -> team/company/partner
+QHash<QString, QString> people(const QSqlDatabase &db);
+QString category(const QHash<QString, QString> &people, const QString &author, bool isBot);
 
 bool matches(const Item &item, const ListFilter &filter);
 Where filterSql(const Filter &filter);
