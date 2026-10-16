@@ -60,14 +60,16 @@ QCoro::Task<> MarkdownTools::doFetchImage(QString url, int maxWidth)
     std::unique_ptr<QNetworkReply, void (*)(QNetworkReply *)> reply(m_nam.get(request), [](QNetworkReply *r) {
         r->deleteLater();
     });
-    connect(reply.get(), &QNetworkReply::downloadProgress, reply.get(), [r = reply.get()](qint64 received) {
+    bool tooLarge = false;
+    connect(reply.get(), &QNetworkReply::downloadProgress, reply.get(), [r = reply.get(), &tooLarge](qint64 received) {
         if (received > maxImageBytes) {
+            tooLarge = true;
             r->abort();
         }
     });
     co_await reply.get();
     if (reply->error() != QNetworkReply::NoError) {
-        Q_EMIT imageFailed(url, reply->error() == QNetworkReply::OperationCanceledError ? i18n("Image is larger than 20 MB") : reply->errorString());
+        Q_EMIT imageFailed(url, tooLarge ? i18n("Image is larger than 20 MB") : reply->errorString());
         co_return;
     }
 
