@@ -44,6 +44,7 @@ public:
     Q_INVOKABLE void mute(const QStringList &threadIds);
     Q_INVOKABLE void unsubscribe(const QStringList &threadIds);
     Q_INVOKABLE void cancelActions();
+    Q_INVOKABLE void reloadCounts();
 
 Q_SIGNALS:
     void hasTokenChanged();
@@ -63,7 +64,6 @@ private:
 
     void enqueue(Action action, const QStringList &threadIds);
     QCoro::Task<> worker();
-    void reloadCounts();
     void setStatus(const QString &status, const QString &error = {});
 
     NotificationClient m_client;

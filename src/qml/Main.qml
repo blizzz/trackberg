@@ -24,6 +24,11 @@ Kirigami.ApplicationWindow {
     Connections {
         target: Syncer
         function onIntervalMinutesChanged() { settings.intervalMinutes = Syncer.intervalMinutes; }
+        function onRunningChanged() {
+            if (!Syncer.running) {
+                Notifier.reloadCounts();
+            }
+        }
     }
 
     property string scopeName
@@ -56,7 +61,10 @@ Kirigami.ApplicationWindow {
     }
     Connections {
         target: BucketModel
-        function onRowsUpdated() { root.resolveScope(); }
+        function onRowsUpdated() {
+            root.resolveScope();
+            Notifier.reloadCounts();
+        }
     }
 
     function closeLayers() {
