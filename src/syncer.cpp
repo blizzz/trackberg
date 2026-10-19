@@ -551,9 +551,17 @@ QCoro::Task<> Syncer::doFetchUser(QString login)
         Q_EMIT userLoaded(login, {}, i18n("Set a GitHub token first"));
         co_return;
     }
+    const auto cached = m_users.constFind(login.toLower());
+    if (cached != m_users.cend()) {
+        Q_EMIT userLoaded(login, *cached, {});
+        co_return;
+    }
     const auto reply = co_await m_client.query(QStringLiteral("query($login: String!) { user(login: $login) { name company location bio createdAt avatarUrl(size: 160) } }"),
                                                {{QStringLiteral("login"), login}});
     const auto user = reply.data.value(QStringLiteral("user")).toObject();
+    if (!user.isEmpty() && reply.error.isEmpty()) {
+        m_users.insert(login.toLower(), user.toVariantMap());
+    }
     Q_EMIT userLoaded(login, user.toVariantMap(), user.isEmpty() && reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
 }
 

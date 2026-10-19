@@ -75,6 +75,8 @@ private:
     int m_done = 0;
     int m_workers = 0;
     bool m_dirty = false;
+    // profiles by lowercased login, for this session
+    QHash<QString, QVariantMap> m_users;
     QString m_status;
     QVariantMap m_repoStates;
     bool m_fetchingInboxItems = false;
