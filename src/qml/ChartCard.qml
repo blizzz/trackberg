@@ -11,7 +11,7 @@ Kirigami.AbstractCard {
 
     property string title
     property var model
-    // [{ role: "issuesOpened", name: "Opened", color: "#..." }]
+    // [{ role: "issuesOpened", name: "Opened", color: "#..." }]; a series with `line: true` is drawn as a line over the bars
     property var series: []
     property bool line: false
     property var formatValue: v => Math.round(v).toLocaleString(Qt.locale(), "f", 0)
@@ -29,10 +29,22 @@ Kirigami.AbstractCard {
             text: card.title
         }
 
-        ChartsControls.Legend {
+        RowLayout {
             Layout.fillWidth: true
-            chart: chartLoader.item
-            formatValue: () => ""
+            ChartsControls.Legend {
+                Layout.fillWidth: !card.mixed
+                chart: chartLoader.item
+                formatValue: () => ""
+            }
+            ChartsControls.Legend {
+                visible: card.mixed
+                chart: overlayLoader.item
+                formatValue: () => ""
+            }
+            Item {
+                visible: card.mixed
+                Layout.fillWidth: true
+            }
         }
 
         Item {
@@ -79,6 +91,21 @@ Kirigami.AbstractCard {
                 }
             }
 
+            // line series over bars: inset by half a period so point i sits over the centre of bar group i
+            Loader {
+                id: overlayLoader
+                active: card.mixed
+                x: chartLoader.x + card.slot / 2
+                width: chartLoader.width - card.slot
+                height: chartLoader.height
+                sourceComponent: lineChart
+
+                Connections {
+                    target: overlayLoader.item?.yRange ?? null
+                    function onRangeChanged() { overlayLoader.item.dataChanged(); }
+                }
+            }
+
             MouseArea {
                 id: hoverArea
                 x: chartLoader.x
@@ -89,61 +116,60 @@ Kirigami.AbstractCard {
                 cursorShape: card.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
 
                 readonly property bool perBar: card.clickable && !card.line
-                readonly property int barCount: card.count * card.series.length
+                readonly property int barCount: card.count * card.barIndices.length
                 readonly property int barIndex: perBar && containsMouse && barCount > 0 ? Math.max(0, Math.min(barCount - 1, Math.floor(mouseX / width * barCount))) : -1
-                // bars: the bar under the cursor; lines: the line closest to the cursor vertically
-                readonly property int seriesIndex: {
-                    if (barIndex >= 0) {
-                        return barIndex % card.series.length;
+                readonly property int index: {
+                    if (!containsMouse || card.count === 0) {
+                        return -1;
                     }
-                    if (!card.clickable || !card.line || index < 0) {
+                    const i = card.line ? Math.round(mouseX / width * (card.count - 1)) : Math.floor(mouseX / width * card.count);
+                    return Math.max(0, Math.min(card.count - 1, i));
+                }
+                // the line closest to the cursor vertically (lines only, or within reach over bars), else the bar under the cursor
+                readonly property int seriesIndex: {
+                    if (!card.clickable || index < 0) {
                         return -1;
                     }
                     const row = card.model.row(index);
                     let best = -1;
-                    let distance = Infinity;
-                    card.series.forEach((s, i) => {
-                        const d = Math.abs(mouseY - height * (1 - row[s.role] / card.yMax));
+                    let distance = card.line ? Infinity : Kirigami.Units.gridUnit;
+                    card.lineIndices.forEach(i => {
+                        const d = Math.abs(mouseY - height * (1 - row[card.series[i].role] / card.yMax));
                         if (d < distance) {
                             distance = d;
                             best = i;
                         }
                     });
-                    return best;
-                }
-                readonly property int index: {
-                    if (!containsMouse || card.count === 0) {
-                        return -1;
+                    if (best >= 0 || barIndex < 0) {
+                        return best;
                     }
-                    if (barIndex >= 0) {
-                        return Math.floor(barIndex / card.series.length);
-                    }
-                    const i = card.line ? Math.round(mouseX / width * (card.count - 1)) : Math.floor(mouseX / width * card.count);
-                    return Math.max(0, Math.min(card.count - 1, i));
+                    return card.barIndices[barIndex % card.barIndices.length];
                 }
+                readonly property bool onLine: seriesIndex >= 0 && card.lineIndices.includes(seriesIndex)
 
                 onClicked: if (seriesIndex >= 0) card.barClicked(index, seriesIndex)
 
                 Rectangle {
+                    readonly property bool thin: card.line || hoverArea.onLine
                     visible: hoverArea.index >= 0
-                    x: hoverArea.barIndex >= 0 ? hoverArea.barIndex * hoverArea.width / hoverArea.barCount
-                     : card.line ? hoverArea.index * hoverArea.width / Math.max(card.count - 1, 1) : hoverArea.index * hoverArea.width / card.count
-                    width: hoverArea.barIndex >= 0 ? hoverArea.width / hoverArea.barCount : card.line ? 1 : hoverArea.width / card.count
+                    x: thin ? card.pointX(hoverArea.index, hoverArea.width)
+                     : hoverArea.barIndex >= 0 ? hoverArea.barIndex * hoverArea.width / hoverArea.barCount : hoverArea.index * hoverArea.width / card.count
+                    width: thin ? 1 : hoverArea.barIndex >= 0 ? hoverArea.width / hoverArea.barCount : hoverArea.width / card.count
                     height: hoverArea.height
                     color: Kirigami.Theme.highlightColor
-                    opacity: card.line ? 0.8 : 0.2
+                    opacity: thin ? 0.8 : 0.2
                 }
 
                 Rectangle {
-                    readonly property real value: hoverArea.seriesIndex >= 0 && card.line ? card.model.row(hoverArea.index)[card.series[hoverArea.seriesIndex].role] : 0
-                    visible: card.clickable && card.line && hoverArea.seriesIndex >= 0
+                    readonly property real value: hoverArea.onLine ? card.model.row(hoverArea.index)[card.series[hoverArea.seriesIndex].role] : 0
+                    visible: hoverArea.onLine
                     width: Kirigami.Units.smallSpacing * 3
                     height: width
                     radius: width / 2
                     color: visible ? card.series[hoverArea.seriesIndex].color : "transparent"
                     border.color: Kirigami.Theme.backgroundColor
                     border.width: 2
-                    x: hoverArea.index * hoverArea.width / Math.max(card.count - 1, 1) - width / 2
+                    x: card.pointX(hoverArea.index, hoverArea.width) - width / 2
                     y: hoverArea.height * (1 - value / card.yMax) - height / 2
                 }
 
@@ -211,8 +237,15 @@ Kirigami.AbstractCard {
         const nice = [1, 2, 5, 10].find(m => m * magnitude >= step);
         return nice * magnitude * 4;
     }
-    readonly property var names: series.map(s => s.name)
-    readonly property var colors: series.map(s => s.color)
+    readonly property var lineIndices: series.map((s, i) => i).filter(i => line || !!series[i].line)
+    readonly property var barIndices: series.map((s, i) => i).filter(i => !(line || !!series[i].line))
+    readonly property bool mixed: lineIndices.length > 0 && barIndices.length > 0
+    readonly property real slot: count > 0 ? chartLoader.width / count : 0
+
+    // x of period `index` on a line: spread over the full width for line charts, over the bar group centres when mixed
+    function pointX(index, width) {
+        return line ? index * width / Math.max(count - 1, 1) : (index + 0.5) * width / count;
+    }
 
     Component {
         id: barChart
@@ -221,9 +254,9 @@ Kirigami.AbstractCard {
             yRange.to: card.yMax
             yRange.automatic: false
             spacing: 1
-            valueSources: card.valueSources
-            nameSource: Charts.ArraySource { array: card.names }
-            colorSource: Charts.ArraySource { array: card.colors }
+            valueSources: card.barIndices.map(i => card.valueSources[i])
+            nameSource: Charts.ArraySource { array: card.barIndices.map(i => card.series[i].name) }
+            colorSource: Charts.ArraySource { array: card.barIndices.map(i => card.series[i].color) }
         }
     }
 
@@ -234,10 +267,10 @@ Kirigami.AbstractCard {
             yRange.to: card.yMax
             yRange.automatic: false
             lineWidth: 2
-            fillOpacity: 0.1
-            valueSources: card.valueSources
-            nameSource: Charts.ArraySource { array: card.names }
-            colorSource: Charts.ArraySource { array: card.colors }
+            fillOpacity: card.mixed ? 0 : 0.1
+            valueSources: card.lineIndices.map(i => card.valueSources[i])
+            nameSource: Charts.ArraySource { array: card.lineIndices.map(i => card.series[i].name) }
+            colorSource: Charts.ArraySource { array: card.lineIndices.map(i => card.series[i].color) }
         }
     }
 }

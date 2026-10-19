@@ -40,6 +40,9 @@ Kirigami.ScrollablePage {
         if (item.isPr && item.firstReview) {
             parts.push(i18n("first review after %1", duration(item.created, item.firstReview)));
         }
+        if (item.isPr && item.firstReply) {
+            parts.push(i18n("first comment after %1", duration(item.created, item.firstReply)));
+        }
         if (!item.isPr) {
             parts.push(item.firstReply ? i18n("first reply after %1", duration(item.created, item.firstReply)) : item.closed ? i18n("closed without reply") : i18n("no reply yet"));
         }
@@ -79,7 +82,7 @@ Kirigami.ScrollablePage {
     }
 
     readonly property bool isPrList: kind === ItemListModel.PrsOpened || kind === ItemListModel.PrsMerged
-        || kind === ItemListModel.PrsClosed || kind === ItemListModel.PrsOpenAt
+        || kind === ItemListModel.PrsClosed || kind === ItemListModel.PrsOpenAt || kind === ItemListModel.PrsUnanswered || kind === ItemListModel.PrsUnansweredAt
     readonly property var labelOptions: items.loaded ? items.labelCounts() : []
     readonly property var authorOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.authorCounts()) : []
     readonly property var typeOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.typeCounts())
@@ -200,7 +203,7 @@ Kirigami.ScrollablePage {
                     onActivated: items.itemState = currentValue
                 }
                 QQC2.CheckBox {
-                    text: page.kind === ItemListModel.AuthorActivity || page.kind === ItemListModel.ItemsOpenAt ? i18n("No reply or review yet") : page.isPrList ? i18n("No review yet") : i18n("No reply yet")
+                    text: page.kind === ItemListModel.AuthorActivity || page.kind === ItemListModel.ItemsOpenAt ? i18n("No reply or review yet") : page.isPrList ? i18n("No review or comment yet") : i18n("No reply yet")
                     checked: items.withoutResponse
                     onToggled: items.withoutResponse = checked
                 }

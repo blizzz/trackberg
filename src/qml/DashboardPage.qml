@@ -20,7 +20,7 @@ Kirigami.Page {
 
     function openItems(card, period, series) {
         const row = stats.row(period);
-        const label = card.line ? i18nc("backlog at the end of a period", "as of %1", new Date((row.end - 86400) * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat))
+        const label = card.line || card.series[series].line ? i18nc("backlog at the end of a period", "as of %1", new Date((row.end - 86400) * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat))
             : settings.monthly ? row.label : i18n("Week of %1", row.label);
         const kind = card.series[series].kind;
         const backlog = kind === ItemListModel.IssuesOpenAt || kind === ItemListModel.PrsOpenAt;
@@ -321,6 +321,28 @@ Kirigami.Page {
                         formatValue: v => page.hours(v)
                         series: [
                             { role: "mergeMedian", name: i18n("Merge"), color: Kirigami.Theme.highlightColor },
+                        ]
+                    }
+                    ChartCard {
+                        id: unansweredIssuesCard
+                        title: i18n("Unanswered issues")
+                        model: stats
+                        clickable: true
+                        onBarClicked: (period, series) => page.openItems(unansweredIssuesCard, period, series)
+                        series: [
+                            { role: "issuesUnanswered", name: i18n("Opened, still without reply"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.IssuesUnanswered },
+                            { role: "unansweredIssuesAt", name: i18n("Open without reply"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.IssuesUnansweredAt, line: true },
+                        ]
+                    }
+                    ChartCard {
+                        id: unansweredPrsCard
+                        title: i18n("Unanswered pull requests")
+                        model: stats
+                        clickable: true
+                        onBarClicked: (period, series) => page.openItems(unansweredPrsCard, period, series)
+                        series: [
+                            { role: "prsUnanswered", name: i18n("Opened, still without review or comment"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.PrsUnanswered },
+                            { role: "unansweredPrsAt", name: i18n("Open without review or comment"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.PrsUnansweredAt, line: true },
                         ]
                     }
                 }
