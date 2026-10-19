@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
+import "Nav.js" as Nav
 
 ColumnLayout {
     id: view
@@ -55,7 +56,7 @@ ColumnLayout {
 
     function open(row) {
         if (view.opensInApp(row)) {
-            view.layers.push(Qt.createComponent("org.kde.trackberg", "ItemDetailPage"), {
+            Nav.open(view.layers, "ItemDetailPage", {
                 repoId: row.repoId,
                 number: row.number,
                 url: row.url,

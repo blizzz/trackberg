@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
+import "Nav.js" as Nav
 
 Kirigami.ApplicationWindow {
     id: root
@@ -56,6 +57,7 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
+        disableColumnForward();
         Syncer.intervalMinutes = settings.intervalMinutes;
         resolveScope();
     }
@@ -72,9 +74,72 @@ Kirigami.ApplicationWindow {
     }
 
     function closeLayers() {
+        closingLayers = true;
         while (pageStack.layers.depth > 1) {
             pageStack.layers.pop();
         }
+        closingLayers = false;
+        clearForward();
+    }
+
+    // browser-like forward: pages left with "back" are kept until something new is opened
+    property var layerTrail: []
+    property var forwardPages: []
+    property bool closingLayers: false
+    property bool goingForward: false
+
+    function clearForward() {
+        forwardPages.forEach(p => Nav.release(p));
+        forwardPages = [];
+    }
+
+    // Kirigami's own Forward shortcut only moves between columns (Trackberg has one) and would make ours ambiguous
+    function disableColumnForward() {
+        for (const child of pageStack.data) {
+            if (String(child).startsWith("QQuickShortcut") && Array.from(child.sequences ?? []).includes(StandardKey.Forward)) {
+                child.enabled = false;
+            }
+        }
+    }
+
+    function navigateForward() {
+        if (forwardPages.length === 0) {
+            return;
+        }
+        goingForward = true;
+        pageStack.layers.push(forwardPages.pop());
+        goingForward = false;
+    }
+
+    Connections {
+        target: root.pageStack.layers
+        function onDepthChanged() {
+            const layers = root.pageStack.layers;
+            const current = [];
+            for (let i = 1; i < layers.depth; ++i) {
+                current.push(layers.get(i, QQC2.StackView.DontLoad));
+            }
+            const removed = root.layerTrail.filter(p => !current.includes(p)).reverse();
+            for (const page of removed) {
+                if (!Nav.forwardable(page)) {
+                    continue;
+                }
+                if (root.closingLayers) {
+                    Nav.release(page);
+                } else {
+                    root.forwardPages.push(page);
+                }
+            }
+            if (!root.goingForward && current.some(p => !root.layerTrail.includes(p))) {
+                root.clearForward();
+            }
+            root.layerTrail = current;
+        }
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Forward]
+        onActivated: root.navigateForward()
     }
 
     function openSettings() {

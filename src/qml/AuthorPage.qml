@@ -4,6 +4,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
+import "Nav.js" as Nav
 
 ItemListPage {
     id: page
@@ -50,7 +51,7 @@ ItemListPage {
 
     function openPeriod(card, period, series) {
         const row = authorStats.row(period);
-        page.stack.push(Qt.createComponent("org.kde.trackberg", "ItemListPage"), {
+        Nav.open(page.stack, "ItemListPage", {
             title: i18nc("author: series · period", "%1: %2 · %3", page.login, card.series[series].name, range.monthly ? row.label : i18n("Week of %1", row.label)),
             repoIds: page.repoIds,
             filter: page.authorFilter,

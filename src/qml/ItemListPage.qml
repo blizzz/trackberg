@@ -4,6 +4,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
+import "Nav.js" as Nav
 
 Kirigami.ScrollablePage {
     id: page
@@ -259,7 +260,7 @@ Kirigami.ScrollablePage {
             id: row
             required property var model
             width: ListView.view.width
-            onClicked: page.stack.push(Qt.createComponent("org.kde.trackberg", "ItemDetailPage"), {
+            onClicked: Nav.open(page.stack, "ItemDetailPage", {
                 repoId: model.repoId,
                 number: model.number,
                 url: model.url,

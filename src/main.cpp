@@ -14,7 +14,7 @@
 
 namespace
 {
-// the mouse back button does what Alt+Left does; filtered on the window because pages and lists take the press otherwise
+// the mouse back/forward buttons do what Alt+Left/Alt+Right do; filtered on the window because pages and lists take the press otherwise
 class BackButtonFilter : public QObject
 {
 public:
@@ -26,11 +26,16 @@ protected:
         if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonRelease) {
             return false;
         }
-        if (static_cast<QMouseEvent *>(event)->button() != Qt::BackButton) {
+        const auto button = static_cast<QMouseEvent *>(event)->button();
+        if (button != Qt::BackButton && button != Qt::ForwardButton) {
             return false;
         }
         if (event->type() == QEvent::MouseButtonPress) {
-            QMetaObject::invokeMethod(watched->property("pageStack").value<QObject *>(), "goBack", Q_ARG(QVariant, QVariant()));
+            if (button == Qt::BackButton) {
+                QMetaObject::invokeMethod(watched->property("pageStack").value<QObject *>(), "goBack", Q_ARG(QVariant, QVariant()));
+            } else {
+                QMetaObject::invokeMethod(watched, "navigateForward");
+            }
         }
         return true;
     }

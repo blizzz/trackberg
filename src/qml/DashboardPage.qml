@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
+import "Nav.js" as Nav
 
 Kirigami.Page {
     id: page
@@ -23,7 +24,7 @@ Kirigami.Page {
             : settings.monthly ? row.label : i18n("Week of %1", row.label);
         const kind = card.series[series].kind;
         const backlog = kind === ItemListModel.IssuesOpenAt || kind === ItemListModel.PrsOpenAt;
-        layers.push(Qt.createComponent("org.kde.trackberg", "ItemListPage"), {
+        Nav.open(layers, "ItemListPage", {
             title: backlog ? i18nc("chart · period", "%1 · %2", card.title, label) : i18nc("chart: series · period", "%1: %2 · %3", card.title, card.series[series].name, label),
             repoIds: page.repoIds,
             filter: page.currentView,
@@ -62,7 +63,7 @@ Kirigami.Page {
     }
 
     function openAuthor(login) {
-        layers.push(Qt.createComponent("org.kde.trackberg", "AuthorPage"), {
+        Nav.open(layers, "AuthorPage", {
             login: login,
             repoIds: page.repoIds,
             filter: page.currentView,
