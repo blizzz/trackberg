@@ -19,6 +19,8 @@ Kirigami.ScrollablePage {
     property Component listHeader
     // an extra row at the top of the toolbar
     property Item toolbarExtra: null
+    // preselected type filter: "issue" or "pr"
+    property string initialType
     readonly property alias itemModel: items
     property string titlesError
     property bool titlesFetching
@@ -56,6 +58,7 @@ Kirigami.ScrollablePage {
         end: page.end
         kind: page.kind
         author: page.author
+        itemType: page.initialType
         onLoadedChanged: {
             const missing = missingTitles();
             if (missing.length > 0) {
@@ -196,7 +199,7 @@ Kirigami.ScrollablePage {
                     onActivated: items.itemState = currentValue
                 }
                 QQC2.CheckBox {
-                    text: page.kind === ItemListModel.AuthorActivity ? i18n("No reply or review yet") : page.isPrList ? i18n("No review yet") : i18n("No reply yet")
+                    text: page.kind === ItemListModel.AuthorActivity || page.kind === ItemListModel.ItemsOpenAt ? i18n("No reply or review yet") : page.isPrList ? i18n("No review yet") : i18n("No reply yet")
                     checked: items.withoutResponse
                     onToggled: items.withoutResponse = checked
                 }

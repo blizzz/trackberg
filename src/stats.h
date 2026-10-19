@@ -76,9 +76,10 @@ struct Where {
     QVariantList binds;
 };
 
-// *OpenAt: open at `end` (the backlog at the end of a period); `start` is ignored
+// *OpenAt: open at `end` (the backlog at the end of a period); `start` is ignored; ItemsOpenAt = issues and PRs
 // AuthorActivity: issues and PRs opened in the range plus PRs merged in it (what the contributor table counts)
-enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity };
+// append only: the values are mirrored in ItemListModel::Kind
+enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity, ItemsOpenAt };
 
 struct Item {
     int repoId = 0;

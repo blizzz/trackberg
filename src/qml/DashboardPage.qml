@@ -21,13 +21,16 @@ Kirigami.Page {
         const row = stats.row(period);
         const label = card.line ? i18nc("backlog at the end of a period", "as of %1", new Date((row.end - 86400) * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat))
             : settings.monthly ? row.label : i18n("Week of %1", row.label);
+        const kind = card.series[series].kind;
+        const backlog = kind === ItemListModel.IssuesOpenAt || kind === ItemListModel.PrsOpenAt;
         layers.push(Qt.createComponent("org.kde.trackberg", "ItemListPage"), {
-            title: i18nc("chart: series · period", "%1: %2 · %3", card.title, card.series[series].name, label),
+            title: backlog ? i18nc("chart · period", "%1 · %2", card.title, label) : i18nc("chart: series · period", "%1: %2 · %3", card.title, card.series[series].name, label),
             repoIds: page.repoIds,
             filter: page.currentView,
             start: row.start,
             end: row.end,
-            kind: card.series[series].kind,
+            kind: backlog ? ItemListModel.ItemsOpenAt : kind,
+            initialType: backlog ? (kind === ItemListModel.PrsOpenAt ? "pr" : "issue") : "",
         });
     }
 

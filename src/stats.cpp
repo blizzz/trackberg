@@ -186,6 +186,11 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
         order = QStringLiteral("i.created_at");
         start = end;
         break;
+    case Kind::ItemsOpenAt:
+        condition = QStringLiteral("i.created_at < ? AND (i.closed_at IS NULL OR i.closed_at >= ?)");
+        order = QStringLiteral("i.created_at");
+        start = end;
+        break;
     case Kind::AuthorActivity:
         condition = QStringLiteral("((i.created_at >= ? AND i.created_at < ?) OR (i.is_pr = 1 AND i.merged_at IS NOT NULL AND i.closed_at >= ? AND i.closed_at < ?))");
         order = QStringLiteral("i.created_at");
