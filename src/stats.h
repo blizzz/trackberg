@@ -20,6 +20,7 @@ struct Filter {
     QStringList includeLabels;
     QStringList excludeLabels;
     QStringList hiddenCategories;
+    QString author;
 };
 
 struct Durations {

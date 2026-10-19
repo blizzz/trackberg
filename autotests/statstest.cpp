@@ -196,11 +196,13 @@ private Q_SLOTS:
         included.includeLabels = {QStringLiteral("bug")};
         auto categories = all();
         categories.hiddenCategories = {QStringLiteral("team"), QStringLiteral("partner")};
+        auto author = all();
+        author.author = QStringLiteral("alice");
         const auto db = QSqlDatabase::database();
         const auto utc = [](QDate d) {
             return QDateTime(d, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch();
         };
-        for (const auto &f : {all(), bots, authors, excluded, included, categories}) {
+        for (const auto &f : {all(), bots, authors, excluded, included, categories, author}) {
             for (auto g : {Granularity::Week, Granularity::Month}) {
                 const auto r = compute(db, f, QDate(2025, 12, 1), QDate(2026, 3, 31), g);
                 for (qsizetype k = 0; k < r.periods.size(); ++k) {
@@ -320,6 +322,14 @@ private Q_SLOTS:
         r = compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 1, 31), Granularity::Month);
         QCOMPARE(r.periods[0].issuesOpened, 1);
         QCOMPARE(r.periods[0].prsOpened, 0);
+
+        f = all();
+        f.author = QStringLiteral("alice");
+        r = compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 2, 28), Granularity::Month);
+        QCOMPARE(r.periods[0].prsOpened, 1);
+        QCOMPARE(r.periods[0].prsMerged, 1);
+        QCOMPARE(r.periods[1].prsOpened, 1);
+        QCOMPARE(r.periods[0].issuesOpened, 0);
 
         f = all();
         f.hiddenCategories = {QStringLiteral("team")};

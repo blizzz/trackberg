@@ -48,6 +48,10 @@ Stats::Where Stats::filterSql(const Filter &f)
     if (f.hideBots) {
         parts << QStringLiteral("i.author_is_bot = 0");
     }
+    if (!f.author.isEmpty()) {
+        parts << QStringLiteral("i.author = ?");
+        w.binds << f.author;
+    }
     if (!f.hiddenCategories.isEmpty()) {
         parts << QStringLiteral("%1 NOT IN (%2)").arg(categorySql, placeholders(f.hiddenCategories.size()));
         for (const auto &c : f.hiddenCategories) {
@@ -125,6 +129,7 @@ Stats::Filter Stats::filterFromVariant(const QVariantList &repoIds, const QVaria
     f.includeLabels = view.value(QStringLiteral("includeLabels")).toStringList();
     f.excludeLabels = view.value(QStringLiteral("excludeLabels")).toStringList();
     f.hiddenCategories = view.value(QStringLiteral("hiddenCategories")).toStringList();
+    f.author = view.value(QStringLiteral("author")).toString();
     return f;
 }
 
