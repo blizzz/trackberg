@@ -23,6 +23,8 @@ class ItemListModel : public QAbstractListModel
     Q_PROPERTY(QStringList requiredLabels READ requiredLabels WRITE setRequiredLabels NOTIFY listFilterChanged)
     Q_PROPERTY(QStringList excludedLabels READ excludedLabels WRITE setExcludedLabels NOTIFY listFilterChanged)
     Q_PROPERTY(bool withoutResponse READ withoutResponse WRITE setWithoutResponse NOTIFY listFilterChanged)
+    Q_PROPERTY(QString itemType READ itemType WRITE setItemType NOTIFY listFilterChanged)
+    Q_PROPERTY(QString itemState READ itemState WRITE setItemState NOTIFY listFilterChanged)
 
 public:
     enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity };
@@ -63,10 +65,17 @@ public:
     void setExcludedLabels(const QStringList &labels);
     bool withoutResponse() const;
     void setWithoutResponse(bool without);
+    QString itemType() const;
+    void setItemType(const QString &type);
+    QString itemState() const;
+    void setItemState(const QString &state);
 
     // labels and authors of the unfiltered list, most frequent first: [{ name, count }]
     Q_INVOKABLE QVariantList labelCounts() const;
     Q_INVOKABLE QVariantList authorCounts() const;
+    // fixed order, only values present in the unfiltered list: [{ name, count }]
+    Q_INVOKABLE QVariantList typeCounts() const;
+    Q_INVOKABLE QVariantList stateCounts() const;
     Q_INVOKABLE bool isBot(const QString &author) const;
     Q_INVOKABLE QVariantList missingTitles() const;
     Q_INVOKABLE void reloadTitles();

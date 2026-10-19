@@ -76,9 +76,23 @@ Kirigami.ScrollablePage {
         || kind === ItemListModel.PrsClosed || kind === ItemListModel.PrsOpenAt
     readonly property var labelOptions: items.loaded ? items.labelCounts() : []
     readonly property var authorOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.authorCounts()) : []
+    readonly property var typeOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.typeCounts()) : []
+    readonly property var stateOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.stateCounts()) : []
+
+    function optionName(name) {
+        switch (name) {
+        case "": return "";
+        case "issue": return i18n("Issues");
+        case "pr": return i18n("Pull requests");
+        case "open": return i18nc("item state", "Open");
+        case "closed": return i18nc("item state", "Closed");
+        case "merged": return i18nc("item state", "Merged");
+        }
+        return name;
+    }
     property bool showAllLabels: false
     readonly property bool filtered: items.searchText !== "" || items.author !== page.author || items.requiredLabels.length > 0
-        || items.excludedLabels.length > 0 || items.withoutResponse
+        || items.excludedLabels.length > 0 || items.withoutResponse || items.itemType !== "" || items.itemState !== ""
 
     function labelState(name) {
         return Array.from(items.requiredLabels).includes(name) ? 1 : Array.from(items.excludedLabels).includes(name) ? -1 : 0;
@@ -104,6 +118,8 @@ Kirigami.ScrollablePage {
         items.requiredLabels = [];
         items.excludedLabels = [];
         items.withoutResponse = false;
+        items.itemType = "";
+        items.itemState = "";
     }
 
     header: QQC2.ToolBar {
@@ -138,6 +154,35 @@ Kirigami.ScrollablePage {
                         text: modelData.name === "" ? i18n("All authors (%1)", modelData.count) : `${modelData.name} (${modelData.count})`
                     }
                     onActivated: items.author = currentValue
+                }
+                QQC2.ComboBox {
+                    // a list of only one type has nothing to choose
+                    visible: page.typeOptions.length > 2
+                    model: page.typeOptions
+                    textRole: "name"
+                    valueRole: "name"
+                    displayText: items.itemType === "" ? i18n("Issues and PRs") : page.optionName(items.itemType)
+                    currentIndex: Math.max(0, page.typeOptions.findIndex(o => o.name === items.itemType))
+                    delegate: QQC2.ItemDelegate {
+                        required property var modelData
+                        width: ListView.view ? ListView.view.width : implicitWidth
+                        text: modelData.name === "" ? i18n("Issues and PRs (%1)", modelData.count) : `${page.optionName(modelData.name)} (${modelData.count})`
+                    }
+                    onActivated: items.itemType = currentValue
+                }
+                QQC2.ComboBox {
+                    visible: page.stateOptions.length > 2
+                    model: page.stateOptions
+                    textRole: "name"
+                    valueRole: "name"
+                    displayText: items.itemState === "" ? i18n("Any state") : page.optionName(items.itemState)
+                    currentIndex: Math.max(0, page.stateOptions.findIndex(o => o.name === items.itemState))
+                    delegate: QQC2.ItemDelegate {
+                        required property var modelData
+                        width: ListView.view ? ListView.view.width : implicitWidth
+                        text: modelData.name === "" ? i18n("Any state (%1)", modelData.count) : `${page.optionName(modelData.name)} (${modelData.count})`
+                    }
+                    onActivated: items.itemState = currentValue
                 }
                 QQC2.CheckBox {
                     text: page.kind === ItemListModel.AuthorActivity ? i18n("No reply or review yet") : page.isPrList ? i18n("No review yet") : i18n("No reply yet")

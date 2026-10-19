@@ -103,6 +103,10 @@ struct ListFilter {
     QStringList requiredLabels{};
     QStringList excludedLabels{};
     bool withoutResponse = false;
+    // "issue" or "pr"
+    QString type{};
+    // current state: "open", "closed" (unmerged) or "merged"
+    QString state{};
 };
 
 // team, company, partner, contributor, bot; only the first three are stored in `people`, the rest is derived
@@ -111,6 +115,7 @@ const QStringList &categories();
 QHash<QString, QString> people(const QSqlDatabase &db);
 QString category(const QHash<QString, QString> &people, const QString &author, bool isBot);
 
+QString state(const Item &item);
 bool matches(const Item &item, const ListFilter &filter);
 Where filterSql(const Filter &filter);
 Filter filterFromVariant(const QVariantList &repoIds, const QVariantMap &view);

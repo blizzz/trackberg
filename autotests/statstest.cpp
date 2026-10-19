@@ -282,6 +282,20 @@ private Q_SLOTS:
         QVERIFY(!matches(pr, {.withoutResponse = true}));
         pr.firstReview = 0;
         QVERIFY(matches(pr, {.withoutResponse = true}));
+
+        QVERIFY(matches(issue, {.type = QStringLiteral("issue")}));
+        QVERIFY(!matches(issue, {.type = QStringLiteral("pr")}));
+        QVERIFY(matches(pr, {.type = QStringLiteral("pr")}));
+        QCOMPARE(state(issue), QStringLiteral("open"));
+        QVERIFY(matches(issue, {.state = QStringLiteral("open")}));
+        issue.closed = 200;
+        QVERIFY(matches(issue, {.state = QStringLiteral("closed")}));
+        QVERIFY(!matches(issue, {.state = QStringLiteral("open")}));
+        pr.closed = 200;
+        pr.merged = 200;
+        QVERIFY(matches(pr, {.state = QStringLiteral("merged")}));
+        QVERIFY(!matches(pr, {.state = QStringLiteral("closed")}));
+        QVERIFY(!matches(pr, {.type = QStringLiteral("pr"), .state = QStringLiteral("open")}));
     }
 
     void testFilters()

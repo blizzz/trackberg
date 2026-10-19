@@ -138,8 +138,47 @@ void ItemListModel::setWithoutResponse(bool without)
     }
 }
 
+QString ItemListModel::itemType() const
+{
+    return m_listFilter.type;
+}
+
+void ItemListModel::setItemType(const QString &type)
+{
+    if (m_listFilter.type != type) {
+        m_listFilter.type = type;
+        applyListFilter();
+        Q_EMIT listFilterChanged();
+    }
+}
+
+QString ItemListModel::itemState() const
+{
+    return m_listFilter.state;
+}
+
+void ItemListModel::setItemState(const QString &state)
+{
+    if (m_listFilter.state != state) {
+        m_listFilter.state = state;
+        applyListFilter();
+        Q_EMIT listFilterChanged();
+    }
+}
+
 namespace
 {
+QVariantList orderedCounts(const QStringList &order, const QHash<QString, int> &counts)
+{
+    QVariantList result;
+    for (const auto &name : order) {
+        if (counts.value(name) > 0) {
+            result << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("count"), counts.value(name)}};
+        }
+    }
+    return result;
+}
+
 QVariantList sortedCounts(const QHash<QString, int> &counts)
 {
     QList<std::pair<QString, int>> list;
@@ -262,4 +301,22 @@ QHash<int, QByteArray> ItemListModel::roleNames() const
         {LabelsRole, "labels"},
         {UrlRole, "url"},
     };
+}
+
+QVariantList ItemListModel::typeCounts() const
+{
+    QHash<QString, int> counts;
+    for (const auto &it : m_all) {
+        ++counts[it.isPr ? QStringLiteral("pr") : QStringLiteral("issue")];
+    }
+    return orderedCounts({QStringLiteral("issue"), QStringLiteral("pr")}, counts);
+}
+
+QVariantList ItemListModel::stateCounts() const
+{
+    QHash<QString, int> counts;
+    for (const auto &it : m_all) {
+        ++counts[Stats::state(it)];
+    }
+    return orderedCounts({QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged")}, counts);
 }

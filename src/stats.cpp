@@ -77,8 +77,19 @@ Stats::Where Stats::filterSql(const Filter &f)
     return w;
 }
 
+QString Stats::state(const Item &item)
+{
+    return item.merged != 0 ? QStringLiteral("merged") : item.closed != 0 ? QStringLiteral("closed") : QStringLiteral("open");
+}
+
 bool Stats::matches(const Item &item, const ListFilter &f)
 {
+    if (!f.type.isEmpty() && f.type != (item.isPr ? QLatin1String("pr") : QLatin1String("issue"))) {
+        return false;
+    }
+    if (!f.state.isEmpty() && f.state != state(item)) {
+        return false;
+    }
     if (!f.author.isEmpty() && item.author != f.author) {
         return false;
     }
