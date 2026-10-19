@@ -84,6 +84,9 @@ ItemListPage {
             page.user = user;
             page.error = error;
             page.loading = false;
+            if (user.avatarUrl) {
+                Markdown.fetchImage(user.avatarUrl, Kirigami.Units.gridUnit * 5);
+            }
         }
     }
 
@@ -130,11 +133,10 @@ ItemListPage {
                         source: page.avatar
                         fillMode: Image.PreserveAspectFit
                     }
-                    QQC2.Button {
+                    QQC2.BusyIndicator {
                         anchors.centerIn: parent
-                        visible: page.avatar === ""
-                        text: i18n("Load avatar")
-                        onClicked: Markdown.fetchImage(page.user.avatarUrl, parent.width)
+                        visible: page.avatar === "" && page.error === ""
+                        running: visible
                     }
                 }
 
