@@ -21,6 +21,7 @@ qt_add_qml_module(trackberg
         qml/StateBadge.qml
         qml/CategoryBadge.qml
         qml/PeoplePage.qml
+        qml/RangeBar.qml
         qml/LabelChip.qml
         qml/InboxView.qml
         qml/InboxFilterPage.qml

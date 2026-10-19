@@ -17,6 +17,8 @@ Kirigami.ScrollablePage {
     required property int kind
     property string author
     property Component listHeader
+    // an extra row at the top of the toolbar
+    property Item toolbarExtra: null
     readonly property alias itemModel: items
     property string titlesError
     property bool titlesFetching
@@ -76,8 +78,10 @@ Kirigami.ScrollablePage {
         || kind === ItemListModel.PrsClosed || kind === ItemListModel.PrsOpenAt
     readonly property var labelOptions: items.loaded ? items.labelCounts() : []
     readonly property var authorOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.authorCounts()) : []
-    readonly property var typeOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.typeCounts()) : []
-    readonly property var stateOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.stateCounts()) : []
+    readonly property var typeOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.typeCounts())
+        .map(o => Object.assign(o, { text: o.name === "" ? i18n("Issues and PRs (%1)", o.count) : `${optionName(o.name)} (${o.count})` })) : []
+    readonly property var stateOptions: items.loaded ? [{ name: "", count: items.totalCount }].concat(items.stateCounts())
+        .map(o => Object.assign(o, { text: o.name === "" ? i18n("Any state (%1)", o.count) : `${optionName(o.name)} (${o.count})` })) : []
 
     function optionName(name) {
         switch (name) {
@@ -126,6 +130,13 @@ Kirigami.ScrollablePage {
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
 
+            Item {
+                visible: page.toolbarExtra !== null
+                Layout.fillWidth: true
+                implicitHeight: page.toolbarExtra?.implicitHeight ?? 0
+                children: page.toolbarExtra ? [page.toolbarExtra] : []
+            }
+
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
                 visible: page.titlesError !== ""
@@ -159,28 +170,28 @@ Kirigami.ScrollablePage {
                     // a list of only one type has nothing to choose
                     visible: page.typeOptions.length > 2
                     model: page.typeOptions
-                    textRole: "name"
+                    textRole: "text"
                     valueRole: "name"
                     displayText: items.itemType === "" ? i18n("Issues and PRs") : page.optionName(items.itemType)
                     currentIndex: Math.max(0, page.typeOptions.findIndex(o => o.name === items.itemType))
                     delegate: QQC2.ItemDelegate {
                         required property var modelData
                         width: ListView.view ? ListView.view.width : implicitWidth
-                        text: modelData.name === "" ? i18n("Issues and PRs (%1)", modelData.count) : `${page.optionName(modelData.name)} (${modelData.count})`
+                        text: modelData.text
                     }
                     onActivated: items.itemType = currentValue
                 }
                 QQC2.ComboBox {
                     visible: page.stateOptions.length > 2
                     model: page.stateOptions
-                    textRole: "name"
+                    textRole: "text"
                     valueRole: "name"
                     displayText: items.itemState === "" ? i18n("Any state") : page.optionName(items.itemState)
                     currentIndex: Math.max(0, page.stateOptions.findIndex(o => o.name === items.itemState))
                     delegate: QQC2.ItemDelegate {
                         required property var modelData
                         width: ListView.view ? ListView.view.width : implicitWidth
-                        text: modelData.name === "" ? i18n("Any state (%1)", modelData.count) : `${page.optionName(modelData.name)} (${modelData.count})`
+                        text: modelData.text
                     }
                     onActivated: items.itemState = currentValue
                 }

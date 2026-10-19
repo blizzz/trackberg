@@ -63,23 +63,14 @@ Kirigami.Page {
             login: login,
             repoIds: page.repoIds,
             filter: page.currentView,
-            start: stats.row(0).start,
-            end: stats.row(stats.rowCount() - 1).end,
+            initialRangeIndex: settings.rangeIndex,
+            initialCustomFrom: settings.customFrom,
+            initialCustomTo: settings.customTo,
+            initialMonthly: settings.monthly,
         });
     }
 
     title: scopeName || i18n("Trackberg")
-
-    readonly property var ranges: [
-        { text: i18n("Last 4 weeks"), days: 28 },
-        { text: i18n("Last 12 weeks"), days: 84 },
-        { text: i18n("Last 6 months"), days: 182 },
-        { text: i18n("Last 12 months"), days: 365 },
-        { text: i18n("Last 2 years"), days: 730 },
-        { text: i18n("Last 5 years"), days: 1826 },
-        { text: i18n("Custom"), days: -1 },
-    ]
-    readonly property bool custom: ranges[settings.rangeIndex].days < 0
 
     property var viewOptions: []
     function rebuildViews() {
@@ -96,22 +87,14 @@ Kirigami.Page {
     }
     readonly property var currentView: viewOptions.find(v => v.id === settings.viewId) ?? viewOptions[0] ?? {}
 
-    function isoDate(d) {
-        return Qt.formatDate(d, "yyyy-MM-dd");
-    }
-    function parseDate(text) {
-        const d = new Date(text + "T00:00:00Z");
-        return isNaN(d.getTime()) ? null : d;
-    }
-
     Settings {
         id: settings
         category: "Dashboard"
         property int viewId: 0
         property bool monthly: false
         property int rangeIndex: 3
-        property string customFrom: page.isoDate(new Date(Date.now() - 365 * 86400000))
-        property string customTo: page.isoDate(new Date())
+        property string customFrom: Qt.formatDate(new Date(Date.now() - 365 * 86400000), "yyyy-MM-dd")
+        property string customTo: Qt.formatDate(new Date(), "yyyy-MM-dd")
         property int tab: 0
     }
 
@@ -119,9 +102,9 @@ Kirigami.Page {
         id: stats
         repoIds: page.repoIds
         filter: page.currentView
-        monthly: settings.monthly
-        from: page.custom ? (page.parseDate(settings.customFrom) ?? new Date()) : new Date(Date.now() - page.ranges[settings.rangeIndex].days * 86400000)
-        to: page.custom ? (page.parseDate(settings.customTo) ?? new Date()) : new Date()
+        monthly: rangeBar.monthly
+        from: rangeBar.from
+        to: rangeBar.to
     }
 
     Connections {
@@ -168,32 +151,17 @@ Kirigami.Page {
                 currentIndex: Math.max(0, page.viewOptions.findIndex(v => v.id === settings.viewId))
                 onActivated: settings.viewId = currentValue
             }
-            QQC2.ComboBox {
+            RangeBar {
+                id: rangeBar
                 visible: !page.showInbox
-                model: page.ranges
-                textRole: "text"
-                currentIndex: settings.rangeIndex
-                onActivated: index => settings.rangeIndex = index
-            }
-            QQC2.TextField {
-                visible: page.custom && !page.showInbox
-                placeholderText: "YYYY-MM-DD"
-                text: settings.customFrom
-                inputMask: "9999-99-99"
-                onEditingFinished: if (page.parseDate(text)) settings.customFrom = text
-            }
-            QQC2.TextField {
-                visible: page.custom && !page.showInbox
-                placeholderText: "YYYY-MM-DD"
-                text: settings.customTo
-                inputMask: "9999-99-99"
-                onEditingFinished: if (page.parseDate(text)) settings.customTo = text
-            }
-            QQC2.ComboBox {
-                visible: !page.showInbox
-                model: [i18n("Weekly"), i18n("Monthly")]
-                currentIndex: settings.monthly ? 1 : 0
-                onActivated: index => settings.monthly = index === 1
+                rangeIndex: settings.rangeIndex
+                customFrom: settings.customFrom
+                customTo: settings.customTo
+                monthly: settings.monthly
+                onRangeIndexChanged: settings.rangeIndex = rangeIndex
+                onCustomFromChanged: settings.customFrom = customFrom
+                onCustomToChanged: settings.customTo = customTo
+                onMonthlyChanged: settings.monthly = monthly
             }
         }
     }

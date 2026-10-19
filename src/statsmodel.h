@@ -20,6 +20,9 @@ class StatsModel : public QAbstractListModel
     Q_PROPERTY(QVariantList contributors READ contributors NOTIFY resultChanged)
     Q_PROPERTY(QStringList newContributors READ newContributors NOTIFY resultChanged)
     Q_PROPERTY(QVariantList byCategory READ byCategory NOTIFY resultChanged)
+    // unix seconds: start of the first period, end of the last one (0 without periods)
+    Q_PROPERTY(double rangeStart READ rangeStart NOTIFY resultChanged)
+    Q_PROPERTY(double rangeEnd READ rangeEnd NOTIFY resultChanged)
 
 public:
     enum Role {
@@ -47,6 +50,8 @@ public:
     QVariantList contributors() const;
     QStringList newContributors() const;
     QVariantList byCategory() const;
+    double rangeStart() const;
+    double rangeEnd() const;
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE double maxOf(const QStringList &roles) const;

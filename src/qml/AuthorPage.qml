@@ -18,9 +18,47 @@ ItemListPage {
     readonly property bool ghost: login === "ghost"
     readonly property string profileUrl: ghost ? "" : bot ? "https://github.com/apps/" + login.replace(/\[bot\]$/, "") : "https://github.com/" + login
 
+    // seeded from the dashboard, never written back
+    property int initialRangeIndex: 3
+    property string initialCustomFrom
+    property string initialCustomTo
+    property bool initialMonthly
+    readonly property var authorFilter: Object.assign({}, filter, { author: login })
+
     title: login
     kind: ItemListModel.AuthorActivity
     author: login
+    start: authorStats.rangeStart
+    end: authorStats.rangeEnd
+
+    toolbarExtra: RangeBar {
+        id: range
+        rangeIndex: page.initialRangeIndex
+        customFrom: page.initialCustomFrom
+        customTo: page.initialCustomTo
+        monthly: page.initialMonthly
+    }
+
+    StatsModel {
+        id: authorStats
+        repoIds: page.repoIds
+        filter: page.authorFilter
+        from: range.from
+        to: range.to
+        monthly: range.monthly
+    }
+
+    function openPeriod(card, period, series) {
+        const row = authorStats.row(period);
+        page.stack.push(Qt.createComponent("org.kde.trackberg", "ItemListPage"), {
+            title: i18nc("author: series · period", "%1: %2 · %3", page.login, card.series[series].name, range.monthly ? row.label : i18n("Week of %1", row.label)),
+            repoIds: page.repoIds,
+            filter: page.authorFilter,
+            start: row.start,
+            end: row.end,
+            kind: card.series[series].kind,
+        });
+    }
 
     Connections {
         target: page.itemModel
@@ -73,91 +111,107 @@ ItemListPage {
     ]
 
     listHeader: Component {
-        RowLayout {
+        ColumnLayout {
             width: ListView.view.width
-            spacing: Kirigami.Units.largeSpacing
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.largeSpacing
 
-            Item {
-                Layout.margins: Kirigami.Units.largeSpacing
-                Layout.alignment: Qt.AlignTop
-                visible: !!page.user.avatarUrl
-                implicitWidth: Kirigami.Units.gridUnit * 5
-                implicitHeight: implicitWidth
+                Item {
+                    Layout.margins: Kirigami.Units.largeSpacing
+                    Layout.alignment: Qt.AlignTop
+                    visible: !!page.user.avatarUrl
+                    implicitWidth: Kirigami.Units.gridUnit * 5
+                    implicitHeight: implicitWidth
 
-                Image {
-                    anchors.fill: parent
-                    visible: page.avatar !== ""
-                    source: page.avatar
-                    fillMode: Image.PreserveAspectFit
+                    Image {
+                        anchors.fill: parent
+                        visible: page.avatar !== ""
+                        source: page.avatar
+                        fillMode: Image.PreserveAspectFit
+                    }
+                    QQC2.Button {
+                        anchors.centerIn: parent
+                        visible: page.avatar === ""
+                        text: i18n("Load avatar")
+                        onClicked: Markdown.fetchImage(page.user.avatarUrl, parent.width)
+                    }
                 }
-                QQC2.Button {
-                    anchors.centerIn: parent
-                    visible: page.avatar === ""
-                    text: i18n("Load avatar")
-                    onClicked: Markdown.fetchImage(page.user.avatarUrl, parent.width)
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.margins: Kirigami.Units.largeSpacing
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Heading {
+                        level: 2
+                        text: page.user.name || page.login
+                    }
+                    QQC2.Label {
+                        visible: !!page.user.name
+                        text: page.login
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    QQC2.Label {
+                        visible: page.bot || page.ghost
+                        text: page.ghost ? i18n("Deleted account") : i18n("Bot account")
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    RowLayout {
+                        visible: !page.bot && !page.ghost
+                        QQC2.Label {
+                            text: i18n("Category:")
+                        }
+                        QQC2.ComboBox {
+                            id: categoryCombo
+                            readonly property var categories: ["contributor", "team", "company", "partner"]
+                            model: categories.map(c => ({ value: c, text: PeopleModel.categoryName(c, false) }))
+                            textRole: "text"
+                            valueRole: "value"
+                            currentIndex: Math.max(0, categories.indexOf(PeopleModel.categories[page.login.toLowerCase()] ?? "contributor"))
+                            onActivated: PeopleModel.setCategory(page.login, currentValue)
+                        }
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        visible: !!page.user.bio
+                        text: page.user.bio ?? ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                    QQC2.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: [page.user.company, page.user.location,
+                            page.user.createdAt ? i18n("on GitHub since %1", new Date(page.user.createdAt).toLocaleDateString(Qt.locale(), Locale.ShortFormat)) : ""]
+                            .filter(t => !!t).join(" · ")
+                        visible: text !== ""
+                    }
+                    QQC2.BusyIndicator {
+                        visible: page.loading
+                        running: visible
+                    }
+                    Kirigami.InlineMessage {
+                        Layout.fillWidth: true
+                        visible: page.error !== ""
+                        type: Kirigami.MessageType.Warning
+                        text: page.error
+                    }
                 }
             }
-
-            ColumnLayout {
-                Layout.fillWidth: true
+            ChartCard {
+                id: activityCard
                 Layout.margins: Kirigami.Units.largeSpacing
-                spacing: Kirigami.Units.smallSpacing
-
-                Kirigami.Heading {
-                    level: 2
-                    text: page.user.name || page.login
-                }
-                QQC2.Label {
-                    visible: !!page.user.name
-                    text: page.login
-                    color: Kirigami.Theme.disabledTextColor
-                }
-                QQC2.Label {
-                    visible: page.bot || page.ghost
-                    text: page.ghost ? i18n("Deleted account") : i18n("Bot account")
-                    color: Kirigami.Theme.disabledTextColor
-                }
-                RowLayout {
-                    visible: !page.bot && !page.ghost
-                    QQC2.Label {
-                        text: i18n("Category:")
-                    }
-                    QQC2.ComboBox {
-                        id: categoryCombo
-                        readonly property var categories: ["contributor", "team", "company", "partner"]
-                        model: categories.map(c => ({ value: c, text: PeopleModel.categoryName(c, false) }))
-                        textRole: "text"
-                        valueRole: "value"
-                        currentIndex: Math.max(0, categories.indexOf(PeopleModel.categories[page.login.toLowerCase()] ?? "contributor"))
-                        onActivated: PeopleModel.setCategory(page.login, currentValue)
-                    }
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    visible: !!page.user.bio
-                    text: page.user.bio ?? ""
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                }
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                    text: [page.user.company, page.user.location,
-                        page.user.createdAt ? i18n("on GitHub since %1", new Date(page.user.createdAt).toLocaleDateString(Qt.locale(), Locale.ShortFormat)) : ""]
-                        .filter(t => !!t).join(" · ")
-                    visible: text !== ""
-                }
-                QQC2.BusyIndicator {
-                    visible: page.loading
-                    running: visible
-                }
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    visible: page.error !== ""
-                    type: Kirigami.MessageType.Warning
-                    text: page.error
-                }
+                title: i18n("Activity")
+                model: authorStats
+                clickable: true
+                onBarClicked: (period, series) => page.openPeriod(activityCard, period, series)
+                series: [
+                    { role: "issuesOpened", name: i18n("Issues opened"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.IssuesOpened },
+                    { role: "prsOpened", name: i18n("PRs opened"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.PrsOpened },
+                    { role: "prsMerged", name: i18n("PRs merged"), color: Kirigami.Theme.highlightColor, kind: ItemListModel.PrsMerged },
+                ]
             }
         }
     }
