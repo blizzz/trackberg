@@ -113,6 +113,14 @@ QVariant StatsModel::data(const QModelIndex &index, int role) const
         return p.openIssues;
     case OpenPrsRole:
         return p.openPrs;
+    case IssuesUnansweredRole:
+        return p.issuesUnanswered;
+    case PrsUnansweredRole:
+        return p.prsUnanswered;
+    case UnansweredIssuesAtRole:
+        return p.unansweredIssuesAt;
+    case UnansweredPrsAtRole:
+        return p.unansweredPrsAt;
     case ReviewMedianRole:
         return hours(p.reviewHours);
     case MergeMedianRole:
@@ -135,6 +143,10 @@ QHash<int, QByteArray> StatsModel::roleNames() const
         {PrsClosedRole, "prsClosed"},
         {OpenIssuesRole, "openIssues"},
         {OpenPrsRole, "openPrs"},
+        {IssuesUnansweredRole, "issuesUnanswered"},
+        {PrsUnansweredRole, "prsUnanswered"},
+        {UnansweredIssuesAtRole, "unansweredIssuesAt"},
+        {UnansweredPrsAtRole, "unansweredPrsAt"},
         {ReviewMedianRole, "reviewMedian"},
         {MergeMedianRole, "mergeMedian"},
         {ReplyMedianRole, "replyMedian"},

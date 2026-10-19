@@ -26,6 +26,9 @@ QString placeholders(qsizetype n)
 const QString categorySql = QStringLiteral(
     "(CASE WHEN i.author_is_bot THEN 'bot' ELSE COALESCE((SELECT p.category FROM people p WHERE p.login = i.author), 'contributor') END)");
 
+const QString respondedSql = QStringLiteral(
+    "(CASE WHEN i.is_pr THEN COALESCE(MIN(i.first_review_at, i.first_reply_at), i.first_review_at, i.first_reply_at) ELSE i.first_reply_at END)");
+
 QDate alignStart(QDate d, Stats::Granularity g)
 {
     return g == Stats::Granularity::Week ? d.addDays(1 - d.dayOfWeek()) : QDate(d.year(), d.month(), 1);
@@ -97,7 +100,7 @@ bool Stats::matches(const Item &item, const ListFilter &f)
     if (!f.author.isEmpty() && item.author != f.author) {
         return false;
     }
-    if (f.withoutResponse && (item.isPr ? item.firstReview : item.firstReply) != 0) {
+    if (f.withoutResponse && (item.firstReply != 0 || (item.isPr && item.firstReview != 0))) {
         return false;
     }
     for (const auto &label : f.requiredLabels) {
@@ -188,6 +191,22 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
         break;
     case Kind::ItemsOpenAt:
         condition = QStringLiteral("i.created_at < ? AND (i.closed_at IS NULL OR i.closed_at >= ?)");
+        order = QStringLiteral("i.created_at");
+        start = end;
+        break;
+    case Kind::IssuesUnanswered:
+    case Kind::PrsUnanswered:
+        condition = QStringLiteral("i.is_pr = %1 AND i.created_at >= ? AND i.created_at < ? AND i.closed_at IS NULL AND %2 IS NULL")
+                        .arg(kind == Kind::PrsUnanswered ? 1 : 0)
+                        .arg(respondedSql);
+        order = QStringLiteral("i.created_at");
+        break;
+    case Kind::IssuesUnansweredAt:
+    case Kind::PrsUnansweredAt:
+        // neither closed nor answered before `end`
+        condition = QStringLiteral("i.is_pr = %1 AND i.created_at < ? AND MIN(COALESCE(i.closed_at, 9223372036854775807), COALESCE(%2, 9223372036854775807)) >= ?")
+                        .arg(kind == Kind::PrsUnansweredAt ? 1 : 0)
+                        .arg(respondedSql);
         order = QStringLiteral("i.created_at");
         start = end;
         break;
@@ -296,6 +315,8 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
 
     QList<int> issueDelta(n + 1, 0);
     QList<int> prDelta(n + 1, 0);
+    QList<int> unansweredIssueDelta(n + 1, 0);
+    QList<int> unansweredPrDelta(n + 1, 0);
     QList<QList<double>> reviewPer(n), mergePer(n), replyPer(n);
     QList<double> reviewAll, mergeAll, replyAll;
     QHash<QString, Contributor> contributors;
@@ -314,9 +335,18 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
         const bool merged = !q.value(4).isNull();
         const qint64 mergedAt = q.value(4).toLongLong();
         const auto cat = std::max<qsizetype>(categories().indexOf(q.value(7).toString()), 0);
+        const bool reviewed = isPr && !q.value(5).isNull();
+        const bool replied = !q.value(6).isNull();
+        const bool responded = reviewed || replied;
+        const qint64 respondedAt = reviewed && replied ? std::min(q.value(5).toLongLong(), q.value(6).toLongLong())
+            : reviewed                                 ? q.value(5).toLongLong()
+                                                       : q.value(6).toLongLong();
         auto &cs = r.byCategory[cat];
 
         const auto ci = periodOf(created);
+        if (ci >= 0 && ci < n && !closed && !responded) {
+            ++(isPr ? r.periods[ci].prsUnanswered : r.periods[ci].issuesUnanswered);
+        }
         if (ci >= 0 && ci < n) {
             auto &c = contributors[author];
             c.author = author;
@@ -371,14 +401,25 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
             ++delta[first];
             --delta[last];
         }
+        // unanswered at the end of period k  <=>  also k < period of the response
+        const auto lastUnanswered = std::min<qsizetype>(last, responded ? periodOf(respondedAt) : n);
+        if (first < lastUnanswered) {
+            auto &unanswered = isPr ? unansweredPrDelta : unansweredIssueDelta;
+            ++unanswered[first];
+            --unanswered[lastUnanswered];
+        }
     }
 
-    int openIssues = 0, openPrs = 0;
+    int openIssues = 0, openPrs = 0, unansweredIssues = 0, unansweredPrs = 0;
     for (qsizetype k = 0; k < n; ++k) {
         openIssues += issueDelta[k];
         openPrs += prDelta[k];
+        unansweredIssues += unansweredIssueDelta[k];
+        unansweredPrs += unansweredPrDelta[k];
         r.periods[k].openIssues = openIssues;
         r.periods[k].openPrs = openPrs;
+        r.periods[k].unansweredIssuesAt = unansweredIssues;
+        r.periods[k].unansweredPrsAt = unansweredPrs;
         r.periods[k].reviewHours = durations(reviewPer[k]);
         r.periods[k].replyHours = durations(replyPer[k]);
         r.periods[k].mergeHours = durations(mergePer[k]);

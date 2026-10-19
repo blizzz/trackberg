@@ -27,7 +27,8 @@ class ItemListModel : public QAbstractListModel
     Q_PROPERTY(QString itemState READ itemState WRITE setItemState NOTIFY listFilterChanged)
 
 public:
-    enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity, ItemsOpenAt };
+    enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity, ItemsOpenAt,
+                      IssuesUnanswered, PrsUnanswered, IssuesUnansweredAt, PrsUnansweredAt };
     Q_ENUM(Kind)
 
     enum Role {

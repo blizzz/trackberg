@@ -38,6 +38,12 @@ struct Period {
     int prsClosed = 0;
     int openIssues = 0;
     int openPrs = 0;
+    // opened in the period, still open and without a response
+    int issuesUnanswered = 0;
+    int prsUnanswered = 0;
+    // open at the end of the period without a response by then
+    int unansweredIssuesAt = 0;
+    int unansweredPrsAt = 0;
     Durations reviewHours;
     Durations mergeHours;
     Durations replyHours;
@@ -77,9 +83,12 @@ struct Where {
 };
 
 // *OpenAt: open at `end` (the backlog at the end of a period); `start` is ignored; ItemsOpenAt = issues and PRs
+// *Unanswered: opened in the range, still open, no response; *UnansweredAt: open at `end` without a response by then
+// response = first reply for issues, first review or comment for PRs (by someone else, not a bot)
 // AuthorActivity: issues and PRs opened in the range plus PRs merged in it (what the contributor table counts)
 // append only: the values are mirrored in ItemListModel::Kind
-enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity, ItemsOpenAt };
+enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity, ItemsOpenAt,
+                  IssuesUnanswered, PrsUnanswered, IssuesUnansweredAt, PrsUnansweredAt };
 
 struct Item {
     int repoId = 0;

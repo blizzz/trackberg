@@ -66,7 +66,7 @@ private Q_SLOTS:
         QVERIFY(q.exec(QStringLiteral("SELECT title FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT last_sync, last_error, issue_total, pr_total FROM repos")));
         QVERIFY(Database::migrate(db));
-        QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1,'o','a'),(2,'o','b'),(3,'o','c')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1,'o','a'),(2,'o','b'),(3,'o','c'),(4,'o','d')")));
         QVERIFY(q.exec(QStringLiteral("INSERT INTO people VALUES ('Alice', 'team'), ('carol', 'company'), ('erin', 'partner')")));
         QVERIFY(!q.exec(QStringLiteral("INSERT INTO people VALUES ('zoe', 'contributor')")));
 
@@ -96,6 +96,15 @@ private Q_SLOTS:
         item(1, 15, false, "gina", false, "2026-05-01T00:00:00Z");
         // other repo, not in filter
         item(3, 16, false, "henry", false, "2026-01-05T00:00:00Z");
+
+        // repo 4, responses: commented on Jan 20, reviewed Feb 10 -> answered since Jan 20
+        item(4, 20, true, "ivan", false, "2026-01-10T00:00:00Z", nullptr, nullptr, "2026-02-10T00:00:00Z", {}, "2026-01-20T00:00:00Z");
+        // open PR, nobody responded
+        item(4, 21, true, "ivan", false, "2026-01-15T00:00:00Z");
+        // open issue answered in March, open issue never answered, closed issue never answered
+        item(4, 22, false, "judy", false, "2026-01-05T00:00:00Z", nullptr, nullptr, nullptr, {}, "2026-03-02T00:00:00Z");
+        item(4, 23, false, "judy", false, "2026-02-03T00:00:00Z");
+        item(4, 24, false, "judy", false, "2026-01-07T00:00:00Z", "2026-02-20T00:00:00Z");
     }
 
     void testMonthlyCounts()
@@ -198,11 +207,13 @@ private Q_SLOTS:
         categories.hiddenCategories = {QStringLiteral("team"), QStringLiteral("partner")};
         auto author = all();
         author.author = QStringLiteral("alice");
+        auto withResponses = all();
+        withResponses.repoIds = {1, 2, 4};
         const auto db = QSqlDatabase::database();
         const auto utc = [](QDate d) {
             return QDateTime(d, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch();
         };
-        for (const auto &f : {all(), bots, authors, excluded, included, categories, author}) {
+        for (const auto &f : {all(), bots, authors, excluded, included, categories, author, withResponses}) {
             for (auto g : {Granularity::Week, Granularity::Month}) {
                 const auto r = compute(db, f, QDate(2025, 12, 1), QDate(2026, 3, 31), g);
                 for (qsizetype k = 0; k < r.periods.size(); ++k) {
@@ -217,6 +228,10 @@ private Q_SLOTS:
                     QCOMPARE(items(db, f, start, end, Kind::IssuesOpenAt).size(), p.openIssues);
                     QCOMPARE(items(db, f, start, end, Kind::PrsOpenAt).size(), p.openPrs);
                     QCOMPARE(items(db, f, start, end, Kind::ItemsOpenAt).size(), p.openIssues + p.openPrs);
+                    QCOMPARE(items(db, f, start, end, Kind::IssuesUnanswered).size(), p.issuesUnanswered);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsUnanswered).size(), p.prsUnanswered);
+                    QCOMPARE(items(db, f, start, end, Kind::IssuesUnansweredAt).size(), p.unansweredIssuesAt);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsUnansweredAt).size(), p.unansweredPrsAt);
                 }
             }
         }
@@ -343,6 +358,31 @@ private Q_SLOTS:
         r = compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 2, 28), Granularity::Month);
         QCOMPARE(r.periods[0].issuesOpened, 1);
         QCOMPARE(r.periods[1].prsMerged, 2);
+    }
+
+    void testUnanswered()
+    {
+        Filter f;
+        f.repoIds = {4};
+        const auto r = compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 3, 31), Granularity::Month);
+        QCOMPARE(r.periods.size(), 3);
+        // opened in January, still open, no response today: only PR #21 (#22 got its reply in March)
+        QCOMPARE(r.periods[0].prsUnanswered, 1);
+        QCOMPARE(r.periods[0].issuesUnanswered, 0);
+        QCOMPARE(r.periods[1].issuesUnanswered, 1);
+        // end of January: PR #21 (#20 was commented on Jan 20); issues #22, #24
+        QCOMPARE(r.periods[0].unansweredPrsAt, 1);
+        QCOMPARE(r.periods[0].unansweredIssuesAt, 2);
+        // end of February: #24 closed, #23 added
+        QCOMPARE(r.periods[1].unansweredIssuesAt, 2);
+        // end of March: #22 answered
+        QCOMPARE(r.periods[2].unansweredIssuesAt, 1);
+        QCOMPARE(r.periods[2].unansweredPrsAt, 1);
+
+        Item pr;
+        pr.isPr = true;
+        pr.firstReply = 100;
+        QVERIFY(!matches(pr, {.withoutResponse = true}));
     }
 
     void testCategories()

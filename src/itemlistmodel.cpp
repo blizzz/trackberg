@@ -4,7 +4,7 @@
 #include <QDateTime>
 #include <QSqlDatabase>
 
-static_assert(int(ItemListModel::Kind::ItemsOpenAt) == int(Stats::Kind::ItemsOpenAt), "ItemListModel::Kind must mirror Stats::Kind");
+static_assert(int(ItemListModel::Kind::PrsUnansweredAt) == int(Stats::Kind::PrsUnansweredAt), "ItemListModel::Kind must mirror Stats::Kind");
 
 namespace
 {
