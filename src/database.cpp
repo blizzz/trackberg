@@ -55,6 +55,9 @@ bool Database::migrate(QSqlDatabase db)
             "CREATE TABLE people (login TEXT PRIMARY KEY COLLATE NOCASE, category TEXT NOT NULL CHECK (category IN ('team', 'company', 'partner')))",
             "ALTER TABLE views ADD COLUMN hidden_categories TEXT NOT NULL DEFAULT '[]'",
         },
+        {
+            "UPDATE sync_state SET full_done = 0, cursor = NULL, watermark = CAST(strftime('%s', 'now') AS INTEGER) - 600 WHERE is_pr = 1",
+        },
     };
 
     QSqlQuery q(db);

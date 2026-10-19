@@ -22,8 +22,8 @@ const auto itemFields = QStringLiteral("number title state createdAt closedAt up
 QString connectionQuery(bool isPr)
 {
     const QString connection = isPr ? QStringLiteral("pullRequests(first: $first") : QStringLiteral("issues(first: $first");
-    const QString extra = isPr ? QStringLiteral(" mergedAt reviews(first: 20) { nodes { submittedAt author { __typename login } } }")
-                               : QStringLiteral(" comments(first: 20) { nodes { createdAt author { __typename login } } }");
+    const QString comments = QStringLiteral(" comments(first: 20) { nodes { createdAt author { __typename login } } }");
+    const QString extra = isPr ? QStringLiteral(" mergedAt reviews(first: 20) { nodes { submittedAt author { __typename login } } }") + comments : comments;
     return QStringLiteral(
                "query($owner: String!, $name: String!, $first: Int!, $cursor: String, $field: IssueOrderField!, $dir: OrderDirection!) {"
                " repository(owner: $owner, name: $name) { issueTotal: issues { totalCount } prTotal: pullRequests { totalCount } %1, after: $cursor, orderBy: {field: $field, direction: $dir}) {"

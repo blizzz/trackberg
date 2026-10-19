@@ -60,7 +60,7 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("PRAGMA user_version")) && q.next());
-        QCOMPARE(q.value(0).toInt(), 6);
+        QCOMPARE(q.value(0).toInt(), 7);
         QVERIFY(q.exec(QStringLiteral("SELECT hidden_categories FROM views")));
         QVERIFY(q.exec(QStringLiteral("SELECT first_reply_at FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT title FROM items")));
