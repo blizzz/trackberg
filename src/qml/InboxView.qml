@@ -73,6 +73,7 @@ ColumnLayout {
         if (view.opensInApp(row)) {
             view.refocusDepth = list.activeFocus ? view.layers.depth : -1;
             Nav.open(view.layers, "ItemDetailPage", {
+                threadId: row.threadId,
                 repoId: row.repoId,
                 number: row.number,
                 url: row.url,

@@ -8,8 +8,12 @@ import org.kde.trackberg
 Kirigami.ScrollablePage {
     id: page
 
+    readonly property QQC2.StackView stack: QQC2.StackView.view
+
     required property int repoId
     required property int number
+    // set when opened from a notification: offers "Done" (button and E), then goes back
+    property string threadId
     required property string url
     property string itemTitle
     property var details: ({})
@@ -65,7 +69,27 @@ Kirigami.ScrollablePage {
         }
     }
 
+    function markDone() {
+        Notifier.markDone([page.threadId]);
+        page.stack.pop();
+    }
+
+    // a key handler, not an Action shortcut: pages kept for "forward" stay alive and their shortcuts would fire in the inbox
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_E && event.modifiers === Qt.NoModifier && page.threadId !== "") {
+            page.markDone();
+            event.accepted = true;
+        }
+    }
+
     actions: [
+        Kirigami.Action {
+            visible: page.threadId !== ""
+            icon.name: "checkmark"
+            text: i18n("Done")
+            tooltip: i18n("Mark the notification as done and go back (E)")
+            onTriggered: page.markDone()
+        },
         Kirigami.Action {
             icon.name: "internet-services"
             text: i18n("Open on GitHub")
