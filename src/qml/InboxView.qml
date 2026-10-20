@@ -54,8 +54,24 @@ ColumnLayout {
         return (row.type === "PullRequest" || row.type === "Issue") && row.repoId > 0 && row.number > 0;
     }
 
+    // layers depth to return to with the keyboard still in the list
+    property int refocusDepth: -1
+
+    function restoreFocus() {
+        if (view.layers && view.layers.depth === view.refocusDepth && !view.layers.busy) {
+            list.forceActiveFocus();
+        }
+    }
+
+    Connections {
+        target: view.layers
+        function onDepthChanged() { view.restoreFocus(); }
+        function onBusyChanged() { view.restoreFocus(); }
+    }
+
     function open(row) {
         if (view.opensInApp(row)) {
+            view.refocusDepth = list.activeFocus ? view.layers.depth : -1;
             Nav.open(view.layers, "ItemDetailPage", {
                 repoId: row.repoId,
                 number: row.number,
