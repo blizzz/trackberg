@@ -1,0 +1,10 @@
+[Unit]
+Description=Trackberg: Claude Code analyses for another local account
+
+[Socket]
+ListenStream=@trackberg-claude
+Accept=yes
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target

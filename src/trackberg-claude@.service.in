@@ -1,0 +1,12 @@
+[Unit]
+Description=Trackberg: Claude Code analysis
+
+[Service]
+ExecStart=@KDE_INSTALL_FULL_BINDIR@/trackberg-claude
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+PrivateTmp=yes
+NoNewPrivileges=yes
+RuntimeMaxSec=30min

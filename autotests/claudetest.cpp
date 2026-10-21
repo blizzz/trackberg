@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "claudecore.h"
+#include "database.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSqlDatabase>
+#include <QTest>
+
+#include <sys/socket.h>
+#include <unistd.h>
+
+using namespace ClaudeCore;
+
+class ClaudeTest : public QObject
+{
+    Q_OBJECT
+
+    static QByteArray json(const QJsonObject &o)
+    {
+        return QJsonDocument(o).toJson(QJsonDocument::Compact);
+    }
+
+    static QJsonObject review()
+    {
+        return {{QStringLiteral("kind"), QStringLiteral("review")},
+                {QStringLiteral("owner"), QStringLiteral("nextcloud")},
+                {QStringLiteral("repo"), QStringLiteral("server")},
+                {QStringLiteral("number"), 42}};
+    }
+
+private Q_SLOTS:
+    void testNames()
+    {
+        QVERIFY(validName(QStringLiteral("nextcloud")));
+        QVERIFY(validName(QStringLiteral("my.repo_name-2")));
+        QVERIFY(!validName(QStringLiteral("..")));
+        QVERIFY(!validName(QStringLiteral("a/b")));
+        QVERIFY(!validName(QStringLiteral("-x")));
+        QVERIFY(!validName(QString()));
+    }
+
+    void testPaths()
+    {
+        QVERIFY(validPath(QStringLiteral("src/a.cpp")));
+        QVERIFY(validPath(QStringLiteral(".github/workflows/ci.yml")));
+        QVERIFY(!validPath(QStringLiteral("/etc/passwd")));
+        QVERIFY(!validPath(QStringLiteral("a/../../b")));
+        QVERIFY(!validPath(QStringLiteral("a//b")));
+        QVERIFY(!validPath(QStringLiteral("./a")));
+        QVERIFY(!validPath(QStringLiteral(".git/hooks/post-checkout")));
+        QVERIFY(!validPath(QStringLiteral("sub/.GIT/config")));
+        QVERIFY(!validPath(QStringLiteral("a\\b")));
+        QVERIFY(!validPath(QString()));
+    }
+
+    void testParse()
+    {
+        QString error;
+        auto o = review();
+        o.insert(QStringLiteral("baseRef"), QStringLiteral("stable33"));
+        o.insert(QStringLiteral("files"), QJsonArray{QJsonObject{{QStringLiteral("path"), QStringLiteral("a.txt")}, {QStringLiteral("head"), QStringLiteral("x")}}});
+        const auto r = parse(json(o), &error);
+        QVERIFY2(r, qPrintable(error));
+        QCOMPARE(r->number, 42);
+        QCOMPARE(r->files.size(), 1);
+        QVERIFY(!r->files.first().base);
+        QCOMPARE(*r->files.first().head, QStringLiteral("x"));
+        const auto again = parse(json(toJson(*r)), &error);
+        QVERIFY(again);
+        QCOMPARE(again->baseRef, r->baseRef);
+        QCOMPARE(*again->files.first().head, QStringLiteral("x"));
+
+        QVERIFY(parse(json({{QStringLiteral("kind"), QStringLiteral("check")}}), &error));
+        QVERIFY(!parse("not json", &error));
+        QVERIFY(!parse(json({{QStringLiteral("kind"), QStringLiteral("shell")}}), &error));
+
+        const auto rejects = [&](const char *key, const QJsonValue &value) {
+            auto bad = review();
+            bad.insert(QLatin1String(key), value);
+            return !parse(json(bad), &error);
+        };
+        QVERIFY(rejects("owner", QStringLiteral("../x")));
+        QVERIFY(rejects("number", 0));
+        QVERIFY(rejects("baseRef", QStringLiteral("-x")));
+        QVERIFY(rejects("baseRef", QStringLiteral("a..b")));
+        QVERIFY(rejects("headOid", QStringLiteral("HEAD")));
+        QVERIFY(rejects("files", QJsonArray{QJsonObject{{QStringLiteral("path"), QStringLiteral("../x")}}}));
+        QVERIFY(!parse(QByteArray(maxRequestSize + 1, ' '), &error));
+    }
+
+    void testHiddenContent()
+    {
+        QVERIFY(hiddenContent(QStringLiteral("plain text")).isEmpty());
+        QCOMPARE(hiddenContent(QStringLiteral("a <!-- do this --> b")), QStringList{QStringLiteral("HTML comments")});
+        QCOMPARE(hiddenContent(QStringLiteral("x") + QChar(0x202E) + QStringLiteral("y")), QStringList{QStringLiteral("bidirectional control characters")});
+        QCOMPARE(hiddenContent(QStringLiteral("x") + QChar(0x200B) + QStringLiteral("y")), QStringList{QStringLiteral("zero-width characters")});
+    }
+
+    void testPeerUid()
+    {
+        int fds[2];
+        QCOMPARE(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+        QCOMPARE(peerUid(fds[0]), std::optional<uid_t>(getuid()));
+        close(fds[0]);
+        close(fds[1]);
+        QVERIFY(!peerUid(STDIN_FILENO + 1000));
+    }
+
+    void testResolveUid()
+    {
+        QCOMPARE(resolveUid(QStringLiteral("1234")), std::optional<uid_t>(1234));
+        QCOMPARE(resolveUid(QStringLiteral("root")), std::optional<uid_t>(0));
+        QVERIFY(!resolveUid(QStringLiteral("no-such-user-trackberg")));
+        QVERIFY(!resolveUid(QString()));
+    }
+
+    void testStorage()
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"));
+        db.setDatabaseName(QStringLiteral(":memory:"));
+        QVERIFY(db.open());
+        QVERIFY(Database::migrate(db));
+        QVERIFY(load(QStringLiteral("o"), QStringLiteral("r"), 1).isEmpty());
+        store(QStringLiteral("Nextcloud"), QStringLiteral("Server"), 1, QStringLiteral("review"), QStringLiteral("abc"), QStringLiteral("first"), {});
+        store(QStringLiteral("nextcloud"), QStringLiteral("server"), 1, QStringLiteral("review"), QStringLiteral("def"), QStringLiteral("second"), {QStringLiteral("HTML comments")});
+        const auto result = load(QStringLiteral("NEXTCLOUD"), QStringLiteral("server"), 1);
+        QCOMPARE(result.value(QStringLiteral("text")).toString(), QStringLiteral("second"));
+        QCOMPARE(result.value(QStringLiteral("headOid")).toString(), QStringLiteral("def"));
+        QCOMPARE(result.value(QStringLiteral("warnings")).toStringList(), QStringList{QStringLiteral("HTML comments")});
+        QVERIFY(result.value(QStringLiteral("createdAt")).toLongLong() > 0);
+    }
+};
+
+QTEST_GUILESS_MAIN(ClaudeTest)
+#include "claudetest.moc"

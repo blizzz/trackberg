@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp inbox.cpp)
+add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp inbox.cpp claudecore.cpp)
 target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql)
 target_include_directories(trackbergcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -37,6 +37,12 @@ target_link_libraries(trackberg PRIVATE
     qt6keychain
 )
 
-install(TARGETS trackberg ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+add_executable(trackberg-claude claudeservice.cpp)
+target_link_libraries(trackberg-claude PRIVATE trackbergcore)
+target_compile_definitions(trackberg-claude PRIVATE TRACKBERG_VERSION="${PROJECT_VERSION}")
+configure_file(trackberg-claude@.service.in ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude@.service @ONLY)
+
+install(TARGETS trackberg trackberg-claude ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(FILES trackberg-claude.socket ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude@.service DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})
 install(PROGRAMS org.kde.trackberg.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES org.kde.trackberg.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)

@@ -58,6 +58,11 @@ bool Database::migrate(QSqlDatabase db)
         {
             "UPDATE sync_state SET full_done = 0, cursor = NULL, watermark = CAST(strftime('%s', 'now') AS INTEGER) - 600 WHERE is_pr = 1",
         },
+        {
+            "CREATE TABLE analyses (repo_owner TEXT NOT NULL COLLATE NOCASE, repo_name TEXT NOT NULL COLLATE NOCASE, number INTEGER NOT NULL,"
+            " kind TEXT NOT NULL, created_at INTEGER NOT NULL, head_oid TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,"
+            " warnings TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(repo_owner, repo_name, number))",
+        },
     };
 
     QSqlQuery q(db);

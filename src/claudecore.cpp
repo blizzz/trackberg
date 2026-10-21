@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "claudecore.h"
+
+#include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSqlQuery>
+
+#include <pwd.h>
+#include <sys/socket.h>
+
+namespace ClaudeCore
+{
+namespace
+{
+QString str(const QJsonObject &o, const char *key)
+{
+    return o.value(QLatin1String(key)).toString();
+}
+
+QList<QVariantMap> maps(const QJsonValue &value)
+{
+    QList<QVariantMap> result;
+    for (const auto &v : value.toArray()) {
+        result << v.toObject().toVariantMap();
+    }
+    return result;
+}
+
+QJsonArray toArray(const QList<QVariantMap> &list)
+{
+    QJsonArray result;
+    for (const auto &m : list) {
+        result << QJsonObject::fromVariantMap(m);
+    }
+    return result;
+}
+
+bool validRef(const QString &ref)
+{
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9._/-]{1,255}$"));
+    return re.match(ref).hasMatch() && !ref.startsWith(QLatin1Char('-')) && !ref.startsWith(QLatin1Char('/')) && !ref.endsWith(QLatin1Char('/'))
+        && !ref.contains(QLatin1String("..")) && !ref.contains(QLatin1String("//")) && !ref.endsWith(QLatin1String(".lock"));
+}
+}
+
+bool validName(const QString &name)
+{
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9_.-]{1,100}$"));
+    return re.match(name).hasMatch() && name != QLatin1String(".") && name != QLatin1String("..") && !name.startsWith(QLatin1Char('-'));
+}
+
+bool validPath(const QString &path)
+{
+    if (path.isEmpty() || path.size() > 4096 || path.startsWith(QLatin1Char('/')) || path.contains(QChar(0)) || path.contains(QLatin1Char('\\'))) {
+        return false;
+    }
+    const auto parts = path.split(QLatin1Char('/'));
+    return std::none_of(parts.cbegin(), parts.cend(), [](const QString &p) {
+        return p.isEmpty() || p == QLatin1String(".") || p == QLatin1String("..") || p.compare(QLatin1String(".git"), Qt::CaseInsensitive) == 0;
+    });
+}
+
+bool validOid(const QString &oid)
+{
+    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{40}$"));
+    return re.match(oid).hasMatch();
+}
+
+std::optional<Request> parse(const QByteArray &line, QString *error)
+{
+    const auto fail = [error](const QString &message) {
+        *error = message;
+        return std::nullopt;
+    };
+    if (line.size() > maxRequestSize) {
+        return fail(QStringLiteral("request too large"));
+    }
+    QJsonParseError parseError;
+    const auto doc = QJsonDocument::fromJson(line, &parseError);
+    if (!doc.isObject()) {
+        return fail(QStringLiteral("invalid JSON: %1").arg(parseError.errorString()));
+    }
+    const auto o = doc.object();
+    Request r;
+    r.kind = str(o, "kind");
+    if (r.kind == QLatin1String("check")) {
+        return r;
+    }
+    if (r.kind != QLatin1String("analyze") && r.kind != QLatin1String("review")) {
+        return fail(QStringLiteral("unknown kind"));
+    }
+    r.owner = str(o, "owner");
+    r.repo = str(o, "repo");
+    r.number = o.value(QLatin1String("number")).toInt();
+    if (!validName(r.owner) || !validName(r.repo) || r.number <= 0) {
+        return fail(QStringLiteral("invalid repository or number"));
+    }
+    r.isPrivate = o.value(QLatin1String("isPrivate")).toBool();
+    r.title = str(o, "title");
+    r.body = str(o, "body");
+    r.baseRef = str(o, "baseRef");
+    r.baseOid = str(o, "baseOid");
+    r.headOid = str(o, "headOid");
+    if ((!r.baseRef.isEmpty() && !validRef(r.baseRef)) || (!r.baseOid.isEmpty() && !validOid(r.baseOid)) || (!r.headOid.isEmpty() && !validOid(r.headOid))) {
+        return fail(QStringLiteral("invalid ref or commit"));
+    }
+    r.comments = maps(o.value(QLatin1String("comments")));
+    r.reviews = maps(o.value(QLatin1String("reviews")));
+    r.filesTruncated = o.value(QLatin1String("filesTruncated")).toBool();
+    for (const auto &v : o.value(QLatin1String("files")).toArray()) {
+        const auto f = v.toObject();
+        File file{str(f, "path"), {}, {}};
+        if (!validPath(file.path)) {
+            return fail(QStringLiteral("invalid file path"));
+        }
+        if (f.value(QLatin1String("base")).isString()) {
+            file.base = str(f, "base");
+        }
+        if (f.value(QLatin1String("head")).isString()) {
+            file.head = str(f, "head");
+        }
+        r.files << file;
+    }
+    return r;
+}
+
+QJsonObject toJson(const Request &r)
+{
+    QJsonObject o{{QStringLiteral("kind"), r.kind}};
+    if (r.kind == QLatin1String("check")) {
+        return o;
+    }
+    o.insert(QStringLiteral("owner"), r.owner);
+    o.insert(QStringLiteral("repo"), r.repo);
+    o.insert(QStringLiteral("number"), r.number);
+    o.insert(QStringLiteral("isPrivate"), r.isPrivate);
+    o.insert(QStringLiteral("title"), r.title);
+    o.insert(QStringLiteral("body"), r.body);
+    o.insert(QStringLiteral("baseRef"), r.baseRef);
+    o.insert(QStringLiteral("baseOid"), r.baseOid);
+    o.insert(QStringLiteral("headOid"), r.headOid);
+    o.insert(QStringLiteral("comments"), toArray(r.comments));
+    o.insert(QStringLiteral("reviews"), toArray(r.reviews));
+    o.insert(QStringLiteral("filesTruncated"), r.filesTruncated);
+    QJsonArray files;
+    for (const auto &f : r.files) {
+        QJsonObject file{{QStringLiteral("path"), f.path}};
+        if (f.base) {
+            file.insert(QStringLiteral("base"), *f.base);
+        }
+        if (f.head) {
+            file.insert(QStringLiteral("head"), *f.head);
+        }
+        files << file;
+    }
+    o.insert(QStringLiteral("files"), files);
+    return o;
+}
+
+QStringList hiddenContent(const QString &text)
+{
+    QStringList found;
+    if (text.contains(QLatin1String("<!--"))) {
+        found << QStringLiteral("HTML comments");
+    }
+    bool bidi = false;
+    bool zeroWidth = false;
+    for (const QChar c : text) {
+        const auto u = c.unicode();
+        bidi = bidi || (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069) || u == 0x200E || u == 0x200F;
+        zeroWidth = zeroWidth || (u >= 0x200B && u <= 0x200D) || u == 0x2060;
+    }
+    if (bidi) {
+        found << QStringLiteral("bidirectional control characters");
+    }
+    if (zeroWidth) {
+        found << QStringLiteral("zero-width characters");
+    }
+    return found;
+}
+
+std::optional<uid_t> peerUid(int fd)
+{
+    ucred cred{};
+    socklen_t len = sizeof(cred);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) {
+        return std::nullopt;
+    }
+    return cred.uid;
+}
+
+std::optional<uid_t> resolveUid(const QString &user)
+{
+    bool numeric = false;
+    const uint uid = user.trimmed().toUInt(&numeric);
+    if (numeric) {
+        return uid;
+    }
+    if (user.trimmed().isEmpty()) {
+        return std::nullopt;
+    }
+    const passwd *pw = getpwnam(user.trimmed().toLocal8Bit().constData());
+    return pw ? std::optional<uid_t>(pw->pw_uid) : std::nullopt;
+}
+
+void store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO analyses (repo_owner, repo_name, number, kind, created_at, head_oid, text, warnings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"));
+    q.addBindValue(owner);
+    q.addBindValue(repo);
+    q.addBindValue(number);
+    q.addBindValue(kind);
+    q.addBindValue(QDateTime::currentSecsSinceEpoch());
+    q.addBindValue(headOid);
+    q.addBindValue(text);
+    q.addBindValue(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(warnings)).toJson(QJsonDocument::Compact)));
+    q.exec();
+}
+
+QVariantMap load(const QString &owner, const QString &repo, int number)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("SELECT kind, created_at, head_oid, text, warnings FROM analyses WHERE repo_owner = ? AND repo_name = ? AND number = ?"));
+    q.addBindValue(owner);
+    q.addBindValue(repo);
+    q.addBindValue(number);
+    if (!q.exec() || !q.next()) {
+        return {};
+    }
+    return {
+        {QStringLiteral("kind"), q.value(0)},
+        {QStringLiteral("createdAt"), q.value(1)},
+        {QStringLiteral("headOid"), q.value(2)},
+        {QStringLiteral("text"), q.value(3)},
+        {QStringLiteral("warnings"), QJsonDocument::fromJson(q.value(4).toByteArray()).array().toVariantList()},
+    };
+}
+}
