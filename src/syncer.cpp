@@ -531,13 +531,95 @@ QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)
     }
     const auto [owner, name] = repoName(repoId);
     const auto reply = co_await m_client.query(
-        QStringLiteral("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {"
+        QStringLiteral("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { isPrivate"
                        " issueOrPullRequest(number: $number) { ... on Issue { %1 }"
-                       " ... on PullRequest { %1 mergedAt reviews(first: 50) { nodes { author { login } state submittedAt } } } } } }")
+                       " ... on PullRequest { %1 mergedAt baseRefName baseRefOid headRefOid reviews(first: 50) { nodes { author { login } state submittedAt body } } } } } }")
             .arg(detailFields),
         {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("number"), number}});
-    const auto details = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("issueOrPullRequest")).toObject();
-    Q_EMIT detailsLoaded(repoId, number, details.toVariantMap(), details.isEmpty() && reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
+    const auto repository = reply.data.value(QStringLiteral("repository")).toObject();
+    const auto details = repository.value(QStringLiteral("issueOrPullRequest")).toObject();
+    auto map = details.toVariantMap();
+    if (!details.isEmpty()) {
+        map.insert({{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("isPrivate"), repository.value(QStringLiteral("isPrivate")).toBool()}});
+    }
+    Q_EMIT detailsLoaded(repoId, number, map, details.isEmpty() && reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
+}
+
+void Syncer::fetchPrFiles(const QString &owner, const QString &name, int number, const QString &baseOid, const QString &headOid)
+{
+    doFetchPrFiles(owner, name, number, baseOid, headOid);
+}
+
+QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid)
+{
+    constexpr int maxFiles = 100;
+    constexpr qint64 maxFileSize = 1024 * 1024;
+    constexpr qint64 maxTotal = 15 * 1024 * 1024;
+    const QJsonObject repoVars{{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}};
+    auto vars = repoVars;
+    vars.insert(QStringLiteral("number"), number);
+    const auto list = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {"
+                                                             " pullRequest(number: $number) { files(first: %1) { totalCount nodes { path changeType } } } } }")
+                                                  .arg(maxFiles),
+                                              vars);
+    const auto files = list.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("pullRequest")).toObject().value(QStringLiteral("files")).toObject();
+    if (!list.error.isEmpty() || files.isEmpty()) {
+        Q_EMIT prFilesLoaded(owner, name, number, {}, false, list.error.isEmpty() ? i18n("Not found on GitHub") : list.error);
+        co_return;
+    }
+    const auto nodes = files.value(QStringLiteral("nodes")).toArray().toVariantList();
+    bool truncated = files.value(QStringLiteral("totalCount")).toInt() > nodes.size();
+    QVariantList result;
+    qint64 total = 0;
+    const auto blobFields = QStringLiteral("{ ... on Blob { text isBinary byteSize } }");
+    for (qsizetype offset = 0; offset < nodes.size() && !truncated; offset += 20) {
+        QStringList declarations{QStringLiteral("$owner: String!"), QStringLiteral("$name: String!")};
+        QStringList aliases;
+        auto blobVars = repoVars;
+        const auto chunk = nodes.mid(offset, 20);
+        for (qsizetype i = 0; i < chunk.size(); ++i) {
+            const QString path = chunk[i].toMap().value(QStringLiteral("path")).toString();
+            declarations << QStringLiteral("$b%1: String!").arg(i) << QStringLiteral("$h%1: String!").arg(i);
+            aliases << QStringLiteral("b%1: object(expression: $b%1) %2 h%1: object(expression: $h%1) %2").arg(i).arg(blobFields);
+            blobVars.insert(QStringLiteral("b%1").arg(i), QString(baseOid + QLatin1Char(':') + path));
+            blobVars.insert(QStringLiteral("h%1").arg(i), QString(headOid + QLatin1Char(':') + path));
+        }
+        const auto reply = co_await m_client.query(QStringLiteral("query(%1) { repository(owner: $owner, name: $name) { %2 } }").arg(declarations.join(QStringLiteral(", ")), aliases.join(QLatin1Char(' '))),
+                                                   blobVars);
+        if (!reply.error.isEmpty()) {
+            Q_EMIT prFilesLoaded(owner, name, number, {}, false, reply.error);
+            co_return;
+        }
+        const auto repository = reply.data.value(QStringLiteral("repository")).toObject();
+        for (qsizetype i = 0; i < chunk.size(); ++i) {
+            const auto node = chunk[i].toMap();
+            const QString changeType = node.value(QStringLiteral("changeType")).toString();
+            QVariantMap file{{QStringLiteral("path"), node.value(QStringLiteral("path"))}};
+            bool skip = false;
+            for (const auto &[alias, field, wanted] : {std::tuple{QStringLiteral("b%1"), QStringLiteral("base"), changeType != QLatin1String("ADDED") && changeType != QLatin1String("RENAMED")},
+                                                       std::tuple{QStringLiteral("h%1"), QStringLiteral("head"), changeType != QLatin1String("DELETED")}}) {
+                const auto blob = repository.value(alias.arg(i)).toObject();
+                if (!wanted || blob.isEmpty()) {
+                    continue;
+                }
+                const qint64 size = blob.value(QStringLiteral("byteSize")).toInteger();
+                if (blob.value(QStringLiteral("isBinary")).toBool() || size > maxFileSize || !blob.value(QStringLiteral("text")).isString()) {
+                    skip = true;
+                    break;
+                }
+                total += size;
+                file.insert(field, blob.value(QStringLiteral("text")).toString());
+            }
+            if (total > maxTotal) {
+                truncated = true;
+                break;
+            }
+            if (!skip) {
+                result << file;
+            }
+        }
+    }
+    Q_EMIT prFilesLoaded(owner, name, number, result, truncated, {});
 }
 
 void Syncer::fetchUser(const QString &login)

@@ -71,6 +71,55 @@ FormCard.FormCardPage {
     }
 
     FormCard.FormHeader {
+        title: i18n("Claude Code")
+    }
+    FormCard.FormCard {
+        FormCard.FormSwitchDelegate {
+            text: i18n("Analyse issues and review pull requests with Claude Code")
+            checked: Claude.enabled
+            onToggled: Claude.enabled = checked
+        }
+        FormCard.FormTextDelegate {
+            text: i18n("Claude Code runs as another local account through the trackberg-claude service (see the README). Trackberg sends it the item's text and, for private repositories, the changed files; it never gets a GitHub token. Results stay in Trackberg.")
+            textItem.wrapMode: Text.Wrap
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormTextFieldDelegate {
+            label: i18n("Account running Claude Code (user name or uid)")
+            text: Claude.account
+            enabled: Claude.enabled
+            onEditingFinished: Claude.account = text
+        }
+        FormCard.FormTextFieldDelegate {
+            label: i18n("Socket name")
+            text: Claude.socketName
+            enabled: Claude.enabled
+            onEditingFinished: Claude.socketName = text
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormButtonDelegate {
+            text: Claude.checking ? i18n("Checking…") : i18n("Check setup")
+            icon.name: "system-search"
+            enabled: Claude.enabled && !Claude.checking
+            onClicked: Claude.check()
+        }
+        Repeater {
+            model: Claude.checks
+            delegate: FormCard.FormTextDelegate {
+                required property var modelData
+                text: modelData.title
+                description: modelData.detail
+                descriptionItem.wrapMode: Text.Wrap
+                leading: Kirigami.Icon {
+                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                    implicitHeight: implicitWidth
+                    source: modelData.ok ? "dialog-ok" : "dialog-error"
+                }
+            }
+        }
+    }
+
+    FormCard.FormHeader {
         title: i18n("Inbox filters")
     }
     FormCard.FormCard {

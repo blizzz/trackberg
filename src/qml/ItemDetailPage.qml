@@ -20,6 +20,14 @@ Kirigami.ScrollablePage {
     property string error
     property bool loading: true
     property var localImages: ({})
+    readonly property bool isPr: details.reviews !== undefined
+    readonly property string claudeKey: details.owner ? Claude.key(details.owner, details.name, number) : ""
+    readonly property var claudeJob: claudeKey ? (Claude.jobs[claudeKey] ?? null) : null
+    readonly property bool claudeBusy: preparingClaude || (claudeJob !== null && claudeJob.state !== "error")
+    property var claudeResult: ({})
+    property var claudeRequest: null
+    property bool preparingClaude: false
+    property string claudeError
 
     function withPlaceholders(markdown) {
         return Markdown.withoutRemoteImages(markdown, localImages, i18nc("placeholder for a remote image, %1 is its description", "Load image: %1", "%1"));
@@ -66,6 +74,71 @@ Kirigami.ScrollablePage {
             page.details = details;
             page.error = error;
             page.loading = false;
+            page.loadClaudeResult();
+        }
+        function onPrFilesLoaded(owner, name, number, files, truncated, error) {
+            if (!page.claudeRequest || Claude.key(owner, name, number) !== page.claudeKey) {
+                return;
+            }
+            page.preparingClaude = false;
+            if (error) {
+                page.claudeError = error;
+                return;
+            }
+            const request = page.claudeRequest;
+            request.files = files;
+            request.filesTruncated = truncated;
+            page.claudeRequest = null;
+            page.claudeError = Claude.run(request);
+        }
+    }
+
+    Connections {
+        target: Claude
+        function onFinished(owner, repo, number) {
+            if (Claude.key(owner, repo, number) === page.claudeKey) {
+                page.loadClaudeResult();
+            }
+        }
+    }
+
+    function loadClaudeResult() {
+        page.claudeResult = page.details.owner ? Claude.result(page.details.owner, page.details.name, page.number) : {};
+    }
+
+    function startClaude() {
+        page.claudeError = "";
+        const d = page.details;
+        const request = {
+            kind: page.isPr ? "review" : "analyze",
+            owner: d.owner,
+            repo: d.name,
+            number: page.number,
+            isPrivate: d.isPrivate,
+            title: d.title ?? "",
+            body: d.body ?? "",
+            comments: (d.comments?.nodes ?? []).map(c => ({ author: c.author?.login ?? "ghost", createdAt: c.createdAt, body: c.body })),
+            reviews: (d.reviews?.nodes ?? []).map(r => ({ author: r.author?.login ?? "ghost", state: r.state, body: r.body ?? "" })),
+            baseRef: d.baseRefName ?? "",
+            baseOid: d.baseRefOid ?? "",
+            headOid: d.headRefOid ?? ""
+        };
+        // the Claude account cannot clone private repositories, so the changed files travel with the request
+        if (page.isPr && d.isPrivate) {
+            page.claudeRequest = request;
+            page.preparingClaude = true;
+            Syncer.fetchPrFiles(d.owner, d.name, page.number, request.baseOid, request.headOid);
+            return;
+        }
+        page.claudeError = Claude.run(request);
+    }
+
+    // links in Claude's answer could carry data out, so only GitHub links open
+    function openClaudeLink(link) {
+        if (!link || Markdown.imageUrl(link) || link.startsWith("https://github.com/")) {
+            page.openLink(link);
+        } else {
+            page.claudeError = i18n("Not opened, only github.com links from Claude's answer open: %1", link);
         }
     }
 
@@ -89,6 +162,14 @@ Kirigami.ScrollablePage {
             text: i18n("Done")
             tooltip: i18n("Mark the notification as done and go back (E)")
             onTriggered: page.markDone()
+        },
+        Kirigami.Action {
+            visible: Claude.enabled && page.details.owner !== undefined
+            enabled: !page.claudeBusy
+            icon.name: "tools-wizard"
+            text: page.isPr ? (page.claudeResult.text ? i18n("Review again with Claude") : i18n("Review with Claude"))
+                            : (page.claudeResult.text ? i18n("Analyze again with Claude") : i18n("Analyze with Claude"))
+            onTriggered: page.startClaude()
         },
         Kirigami.Action {
             icon.name: "internet-services"
@@ -128,7 +209,7 @@ Kirigami.ScrollablePage {
             StateBadge {
                 Layout.alignment: Qt.AlignTop
                 itemState: (page.details.state ?? "").toLowerCase()
-                isPr: page.details.reviews !== undefined
+                isPr: page.isPr
             }
             QQC2.Label {
                 Layout.fillWidth: true
@@ -147,6 +228,61 @@ Kirigami.ScrollablePage {
                     }
                     return parts.join(" · ");
                 }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: page.claudeBusy
+
+            QQC2.BusyIndicator {
+                running: parent.visible
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: page.preparingClaude ? i18n("Fetching the changed files…")
+                    : page.claudeJob?.state === "queued" ? i18n("Waiting for Claude…")
+                    : page.isPr ? i18n("Claude is reviewing. This can take several minutes; you can leave this page.")
+                    : i18n("Claude is analysing. This can take several minutes; you can leave this page.")
+            }
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: text !== ""
+            type: Kirigami.MessageType.Error
+            text: page.claudeError || (page.claudeJob?.state === "error" ? i18n("Claude failed: %1", page.claudeJob.error) : "")
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: (page.claudeResult.warnings ?? []).length > 0
+            type: Kirigami.MessageType.Warning
+            text: i18n("The content contains %1, which GitHub does not show but Claude reads. Check it for hidden instructions.", (page.claudeResult.warnings ?? []).join(", "))
+        }
+
+        Kirigami.AbstractCard {
+            Layout.fillWidth: true
+            visible: !!page.claudeResult.text
+            header: QQC2.Label {
+                wrapMode: Text.Wrap
+                color: Kirigami.Theme.disabledTextColor
+                text: {
+                    const parts = [page.claudeResult.kind === "review" ? i18n("Claude review") : i18n("Claude analysis"),
+                                   new Date((page.claudeResult.createdAt ?? 0) * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat),
+                                   i18n("AI-generated, verify before acting")];
+                    if (page.details.headRefOid && page.claudeResult.headOid && page.details.headRefOid !== page.claudeResult.headOid) {
+                        parts.push(i18n("outdated: there are new commits"));
+                    }
+                    return parts.join(" · ");
+                }
+            }
+            contentItem: Kirigami.SelectableLabel {
+                textFormat: TextEdit.MarkdownText
+                wrapMode: Text.Wrap
+                text: page.withPlaceholders(page.claudeResult.text ?? "")
+                onLinkActivated: link => page.openClaudeLink(link)
             }
         }
 

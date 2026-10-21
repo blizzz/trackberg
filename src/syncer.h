@@ -35,6 +35,8 @@ public:
     Q_INVOKABLE void fetchDetails(int repoId, int number);
     Q_INVOKABLE void fetchInboxItems(const QVariantList &items);
     Q_INVOKABLE void fetchUser(const QString &login);
+    // changed files of a pull request at base and head, for Claude reviews of repositories its account cannot clone
+    Q_INVOKABLE void fetchPrFiles(const QString &owner, const QString &name, int number, const QString &baseOid, const QString &headOid);
 
 Q_SIGNALS:
     void runningChanged();
@@ -48,6 +50,7 @@ Q_SIGNALS:
     void detailsLoaded(int repoId, int number, const QVariantMap &details, const QString &error);
     void inboxItemsFetched();
     void userLoaded(const QString &login, const QVariantMap &user, const QString &error);
+    void prFilesLoaded(const QString &owner, const QString &name, int number, const QVariantList &files, bool truncated, const QString &error);
 
 private:
     struct Repo {
@@ -63,6 +66,7 @@ private:
     QCoro::Task<> doFetchDetails(int repoId, int number);
     QCoro::Task<> doFetchInboxItems(QVariantList items);
     QCoro::Task<> doFetchUser(QString login);
+    QCoro::Task<> doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid);
     void setStatus(const QString &status);
     void loadRepoStates();
     void setRepoState(int repoId, const QString &state = {});
