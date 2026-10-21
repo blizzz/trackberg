@@ -7,6 +7,5 @@ StandardInput=socket
 StandardOutput=socket
 StandardError=journal
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
-PrivateTmp=yes
 NoNewPrivileges=yes
 RuntimeMaxSec=30min

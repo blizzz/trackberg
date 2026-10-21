@@ -207,7 +207,7 @@ QCoro::Task<> ClaudeClient::doCheck()
         }
         if (failed == 0 || failed == 3) {
             add(i18n("Access"), failed != 3,
-                failed == 3 ? i18n("Add %1 to AllowedUsers in ~/.config/trackberg-claude.conf of %2.", currentUser(), account())
+                failed == 3 ? i18n("%1\nAdd %2 to AllowedUsers in ~/.config/trackberg-claude.conf of %3.", reply.error, currentUser(), account())
                             : i18n("%1 is allowed", currentUser()));
         }
         if (failed == 0 && !reply.error.isEmpty()) {
