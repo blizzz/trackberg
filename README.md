@@ -21,6 +21,67 @@ Requires Qt 6, KF6 (Kirigami, I18n, QuickCharts), Kirigami Addons, QCoro6 and Qt
 
 Data is cached in `~/.local/share/trackberg/trackberg.sqlite`. The first sync fetches the full history and resumes where it stopped if interrupted; later syncs only fetch items updated since the previous run.
 
+## Claude Code analyses and reviews (optional)
+
+Trackberg can ask [Claude Code](https://claude.com/claude-code) to analyse an issue or review a pull request. The result is stored in Trackberg's database and shown on the item page only; nothing is posted to GitHub.
+
+Claude Code usually runs under a different local account than your desktop session, so Trackberg never runs it itself. A small service, `trackberg-claude`, runs as the Claude account and Trackberg talks to it over a local socket.
+
+### How the socket works
+
+```
+Trackberg (desktop user)                              Claude account
+  │  connect to abstract socket @trackberg-claude      systemd --user: trackberg-claude.socket
+  │  check: socket owner == configured account  ─────▶  starts trackberg-claude@.service per connection
+  │  send one JSON request line                         check: client uid listed in AllowedUsers
+  │                                                     prepare a throwaway working directory
+  │                                                     run claude -p (read-only tools)
+  ◀──────────────────────────────────── one JSON reply line, connection closes
+  store the result in trackberg.sqlite
+```
+
+- **User units, no root service.** `trackberg-claude.socket` and `trackberg-claude@.service` are systemd *user* units of the Claude account. The service runs as whoever enabled them; no account name is built in.
+- **Abstract socket.** `@trackberg-claude` has no file on disk, so no directory permissions have to be opened between the two accounts. Every local user can connect to an abstract socket, so both sides check who is on the other end (`SO_PEERCRED`):
+  - the service only answers users listed in `AllowedUsers`;
+  - Trackberg only sends to a socket owned by the account configured in its settings. If someone else took the name first, Trackberg sends nothing.
+- **One connection per request.** `Accept=yes` starts a fresh service process for every connection; it ends after the reply. `RuntimeMaxSec=30min` stops runaway runs.
+- **No GitHub credentials on the Claude account.** For public repositories the service clones anonymously into `~/.cache/trackberg-claude/` (partial clone) and checks out the pull request into a private temporary directory. For private repositories Trackberg fetches the changed files (base and head) with its own read-only token and sends them along; the service rebuilds the diff from them. Claude then sees only the changed files, not the rest of the private repository.
+
+### Trust model
+
+Issue text, comments and pull request code are written by strangers and may try to instruct Claude (prompt injection). Claude runs with `--tools Read,Grep,Glob` (no shell, no web, no file writes), `--setting-sources ""` and `--strict-mcp-config` (no hooks, settings or MCP servers from the Claude account or from the repository), and in a working directory from which `.claude/`, `.mcp.json` and `CLAUDE.md` files have been removed. Files outside that directory are not readable for it. Symlinks in checked out code become plain files.
+
+What this does not prevent: the text of the answer can still be steered, for example a hidden instruction making a review miss a backdoor. Treat results as advisory. Trackberg warns when the content contains HTML comments, bidirectional or zero-width characters that GitHub does not show, does not load remote images from the answer, and only opens github.com links from it.
+
+### Setup
+
+Replace `claude-user` with the account that runs Claude Code and `desktop-user` with yours.
+
+1. Install Trackberg (this installs `trackberg-claude` and the two user units under the install prefix, e.g. `/usr/local/lib/systemd/user/`).
+2. If the Claude account is not logged in all the time, let its systemd user manager run without a login (as root, once):
+   ```sh
+   loginctl enable-linger claude-user
+   ```
+3. As the Claude account (with `sudo -iu claude-user`, set `export XDG_RUNTIME_DIR=/run/user/$(id -u)` first, otherwise `systemctl --user` finds no bus):
+   ```sh
+   claude auth login                      # if not done yet
+   printf '[General]\nAllowedUsers=desktop-user\n' > ~/.config/trackberg-claude.conf
+   trackberg-claude --check
+   systemctl --user enable --now trackberg-claude.socket
+   ```
+4. In Trackberg: Settings → Claude Code → enable, enter `claude-user`, then *Check setup*. Each failing step says what is missing.
+
+`~/.config/trackberg-claude.conf` of the Claude account:
+
+| Key | Meaning |
+|---|---|
+| `AllowedUsers` | Comma-separated user names or uids that may use the service. Required. |
+| `Claude` | Path to the `claude` binary. Default: `~/.local/bin/claude`, then `PATH`. |
+| `Model` | Passed as `--model`. Default: Claude Code's default. |
+| `MaxBudgetUsd` | Passed as `--max-budget-usd`. |
+
+A different socket name needs a drop-in for the socket unit (`ListenStream=@name`) and the same name in Trackberg's settings. Logs: `journalctl --user -u 'trackberg-claude@*'` on the Claude account.
+
 ## Known limits
 
 - Label filters use the labels an item has now, not at the time of the event.
