@@ -10,6 +10,7 @@
 #include <QImage>
 #include <QNetworkReply>
 #include <QStandardPaths>
+#include <QTextDocument>
 #include <QUrl>
 
 #include <memory>
@@ -26,6 +27,13 @@ QString MarkdownTools::withoutRemoteImages(const QString &markdown, const QVaria
         map.insert(it.key(), it.value().toString());
     }
     return Markdown::withoutRemoteImages(markdown, map, labelTemplate);
+}
+
+QString MarkdownTools::toHtml(const QString &markdown) const
+{
+    QTextDocument doc;
+    doc.setMarkdown(markdown, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub | QTextDocument::MarkdownNoHTML));
+    return doc.toHtml();
 }
 
 QString MarkdownTools::imageUrl(const QString &link) const

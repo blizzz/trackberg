@@ -279,9 +279,9 @@ Kirigami.ScrollablePage {
                 }
             }
             contentItem: Kirigami.SelectableLabel {
-                textFormat: TextEdit.MarkdownText
+                textFormat: TextEdit.RichText
                 wrapMode: Text.Wrap
-                text: page.withPlaceholders(page.claudeResult.text ?? "")
+                text: Markdown.toHtml(page.withPlaceholders(page.claudeResult.text ?? ""))
                 onLinkActivated: link => page.openClaudeLink(link)
             }
         }
