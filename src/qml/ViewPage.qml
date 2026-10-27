@@ -26,6 +26,7 @@ FormCard.FormCardPage {
         ViewModel.saveView(viewId, {
             name: nameField.text.trim() || view.name,
             hideBots: botsSwitch.checked,
+            hideDrafts: draftsSwitch.checked,
             excludedAuthors: split(authorsField.text),
             includeLabels: includeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
             excludeLabels: excludeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
@@ -47,6 +48,12 @@ FormCard.FormCardPage {
             text: i18n("Hide bots")
             description: i18n("Authors that GitHub marks as bots, or whose login ends in [bot]")
             checked: page.view.hideBots ?? false
+        }
+        FormCard.FormSwitchDelegate {
+            id: draftsSwitch
+            text: i18n("Hide draft pull requests")
+            description: i18n("Pull requests that are drafts now, in all periods, since GitHub only tells the current draft state")
+            checked: page.view.hideDrafts ?? false
         }
         Repeater {
             id: categorySwitches

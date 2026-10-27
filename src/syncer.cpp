@@ -23,7 +23,7 @@ QString connectionQuery(bool isPr)
 {
     const QString connection = isPr ? QStringLiteral("pullRequests(first: $first") : QStringLiteral("issues(first: $first");
     const QString comments = QStringLiteral(" comments(first: 20) { nodes { createdAt author { __typename login } } }");
-    const QString extra = isPr ? QStringLiteral(" mergedAt reviews(first: 20) { nodes { submittedAt author { __typename login } } }") + comments : comments;
+    const QString extra = isPr ? QStringLiteral(" mergedAt isDraft reviews(first: 20) { nodes { submittedAt author { __typename login } } }") + comments : comments;
     return QStringLiteral(
                "query($owner: String!, $name: String!, $first: Int!, $cursor: String, $field: IssueOrderField!, $dir: OrderDirection!) {"
                " repository(owner: $owner, name: $name) { issueTotal: issues { totalCount } prTotal: pullRequests { totalCount } %1, after: $cursor, orderBy: {field: $field, direction: $dir}) {"
@@ -121,6 +121,7 @@ bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, int repo
     item.addBindValue(firstReview);
     item.addBindValue(firstReply);
     item.addBindValue(n.value(QStringLiteral("title")).toString());
+    item.addBindValue(n.value(QStringLiteral("isDraft")).toBool());
     if (!item.exec()) {
         qWarning() << "Storing item failed:" << item.lastError().text();
         return false;
@@ -306,6 +307,12 @@ QCoro::Task<> Syncer::worker()
                 break;
             }
         }
+        if (error.isEmpty()) {
+            error = co_await syncDrafts(repo);
+            if (!error.isEmpty()) {
+                m_errors << QStringLiteral("%1/%2: %3").arg(repo.owner, repo.name, error);
+            }
+        }
         QSqlQuery result;
         if (error.isEmpty()) {
             result.prepare(QStringLiteral("UPDATE repos SET last_sync = ?, last_error = NULL WHERE id = ?"));
@@ -396,7 +403,7 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
 
         db.transaction();
         QSqlQuery item(db), delLabels(db), label(db);
-        item.prepare(QStringLiteral("INSERT OR REPLACE INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, first_reply_at, title) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"));
+        item.prepare(QStringLiteral("INSERT OR REPLACE INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, first_reply_at, title, is_draft) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"));
         delLabels.prepare(QStringLiteral("DELETE FROM item_labels WHERE repo_id = ? AND number = ?"));
         label.prepare(QStringLiteral("INSERT OR IGNORE INTO item_labels VALUES (?,?,?)"));
         bool reachedWatermark = false;
@@ -446,6 +453,53 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
             co_return QString();
         }
     }
+}
+
+QCoro::Task<QString> Syncer::syncDrafts(Repo repo)
+{
+    auto db = QSqlDatabase::database();
+    QSqlQuery done(db);
+    done.prepare(QStringLiteral("SELECT drafts_done FROM repos WHERE id = ?"));
+    done.addBindValue(repo.id);
+    if (!done.exec() || !done.next() || done.value(0).toBool()) {
+        co_return QString();
+    }
+    QString cursor;
+    for (;;) {
+        const auto reply = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {"
+                                                                  " pullRequests(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number isDraft } } } }"),
+                                                   {{QStringLiteral("owner"), repo.owner},
+                                                    {QStringLiteral("name"), repo.name},
+                                                    {QStringLiteral("cursor"), cursor.isEmpty() ? QJsonValue() : QJsonValue(cursor)}});
+        if (!reply.error.isEmpty()) {
+            co_return reply.error;
+        }
+        const auto conn = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("pullRequests")).toObject();
+        if (conn.isEmpty()) {
+            co_return i18n("Repository not found");
+        }
+        db.transaction();
+        QSqlQuery update(db);
+        update.prepare(QStringLiteral("UPDATE items SET is_draft = ? WHERE repo_id = ? AND number = ?"));
+        for (const auto &v : conn.value(QStringLiteral("nodes")).toArray()) {
+            const auto n = v.toObject();
+            update.addBindValue(n.value(QStringLiteral("isDraft")).toBool());
+            update.addBindValue(repo.id);
+            update.addBindValue(n.value(QStringLiteral("number")).toInt());
+            update.exec();
+            m_dirty = true;
+        }
+        db.commit();
+        const auto pageInfo = conn.value(QStringLiteral("pageInfo")).toObject();
+        if (!pageInfo.value(QStringLiteral("hasNextPage")).toBool()) {
+            break;
+        }
+        cursor = pageInfo.value(QStringLiteral("endCursor")).toString();
+    }
+    done.prepare(QStringLiteral("UPDATE repos SET drafts_done = 1 WHERE id = ?"));
+    done.addBindValue(repo.id);
+    done.exec();
+    co_return QString();
 }
 
 void Syncer::validateRepo(const QString &fullName)
@@ -533,7 +587,7 @@ QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)
     const auto reply = co_await m_client.query(
         QStringLiteral("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { isPrivate"
                        " issueOrPullRequest(number: $number) { ... on Issue { %1 }"
-                       " ... on PullRequest { %1 mergedAt baseRefName baseRefOid headRefOid reviews(first: 50) { nodes { author { login } state submittedAt body } } } } } }")
+                       " ... on PullRequest { %1 mergedAt isDraft baseRefName baseRefOid headRefOid reviews(first: 50) { nodes { author { login } state submittedAt body } } } } } }")
             .arg(detailFields),
         {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("number"), number}});
     const auto repository = reply.data.value(QStringLiteral("repository")).toObject();
@@ -663,6 +717,7 @@ QCoro::Task<> Syncer::doFetchInboxItems(QVariantList items)
         byRepo[map.value(QStringLiteral("owner")).toString() + QLatin1Char('/') + map.value(QStringLiteral("repo")).toString()] << map;
     }
     const auto fields = QStringLiteral("state author { __typename login } labels(first: 30) { nodes { name } }");
+    const auto prFields = fields + QStringLiteral(" isDraft");
     bool stored = false;
     for (auto it = byRepo.cbegin(); it != byRepo.cend(); ++it) {
         const auto [owner, name] = std::pair{it.key().section(QLatin1Char('/'), 0, 0), it.key().section(QLatin1Char('/'), 1)};
@@ -670,7 +725,7 @@ QCoro::Task<> Syncer::doFetchInboxItems(QVariantList items)
             const auto chunk = it.value().mid(offset, 100);
             QStringList aliases;
             for (const auto &v : chunk) {
-                aliases << QStringLiteral("n%1: issueOrPullRequest(number: %1) { ... on Issue { %2 } ... on PullRequest { %2 } }").arg(v.toMap().value(QStringLiteral("number")).toInt()).arg(fields);
+                aliases << QStringLiteral("n%1: issueOrPullRequest(number: %1) { ... on Issue { %2 } ... on PullRequest { %3 } }").arg(v.toMap().value(QStringLiteral("number")).toInt()).arg(fields, prFields);
             }
             const auto reply = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { %1 } }")
                                                            .arg(aliases.join(QLatin1Char(' '))),
@@ -689,6 +744,9 @@ QCoro::Task<> Syncer::doFetchInboxItems(QVariantList items)
                     const auto author = node.value(QStringLiteral("author")).toObject();
                     item.found = true;
                     item.state = node.value(QStringLiteral("state")).toString().toLower();
+                    if (item.state == QLatin1String("open") && node.value(QStringLiteral("isDraft")).toBool()) {
+                        item.state = QStringLiteral("draft");
+                    }
                     item.author = author.isEmpty() ? QStringLiteral("ghost") : author.value(QStringLiteral("login")).toString();
                     item.isBot = !author.isEmpty() && isBot(author);
                     for (const auto &l : node.value(QStringLiteral("labels")).toObject().value(QStringLiteral("nodes")).toArray()) {

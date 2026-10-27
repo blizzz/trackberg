@@ -16,6 +16,8 @@ enum class Granularity { Week, Month };
 struct Filter {
     QList<int> repoIds;
     bool hideBots = false;
+    // open draft PRs; only the current draft flag is known
+    bool hideDrafts = false;
     QStringList excludedAuthors;
     QStringList includeLabels;
     QStringList excludeLabels;
@@ -71,6 +73,8 @@ struct Result {
     Durations mergeHours;
     Durations replyHours;
     int waitingForReply = 0;
+    // open draft PRs now, independent of the range
+    int draftPrs = 0;
     QList<Contributor> contributors;
     QStringList newContributors;
     // one entry per categories() entry, in that order
@@ -104,6 +108,7 @@ struct Item {
     qint64 merged = 0;
     qint64 firstReview = 0;
     qint64 firstReply = 0;
+    bool isDraft = false;
     QStringList labels;
 };
 
@@ -116,7 +121,7 @@ struct ListFilter {
     bool withoutResponse = false;
     // "issue" or "pr"
     QString type{};
-    // current state: "open", "closed" (unmerged) or "merged"
+    // current state: "open", "draft", "closed" (unmerged) or "merged"
     QString state{};
 };
 

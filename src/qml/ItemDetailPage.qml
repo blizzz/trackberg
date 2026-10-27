@@ -208,7 +208,7 @@ Kirigami.ScrollablePage {
 
             StateBadge {
                 Layout.alignment: Qt.AlignTop
-                itemState: (page.details.state ?? "").toLowerCase()
+                itemState: page.details.isDraft && page.details.state === "OPEN" ? "draft" : (page.details.state ?? "").toLowerCase()
                 isPr: page.isPr
             }
             QQC2.Label {

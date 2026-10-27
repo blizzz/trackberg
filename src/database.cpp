@@ -63,6 +63,11 @@ bool Database::migrate(QSqlDatabase db)
             " kind TEXT NOT NULL, created_at INTEGER NOT NULL, head_oid TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,"
             " warnings TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(repo_owner, repo_name, number))",
         },
+        {
+            "ALTER TABLE items ADD COLUMN is_draft INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE repos ADD COLUMN drafts_done INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE views ADD COLUMN hide_drafts INTEGER NOT NULL DEFAULT 0",
+        },
     };
 
     QSqlQuery q(db);

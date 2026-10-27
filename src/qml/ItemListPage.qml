@@ -22,6 +22,8 @@ Kirigami.ScrollablePage {
     property Item toolbarExtra: null
     // preselected type filter: "issue" or "pr"
     property string initialType
+    // preselected state filter, see Stats::state()
+    property string initialState
     readonly property alias itemModel: items
     property string titlesError
     property bool titlesFetching
@@ -63,6 +65,7 @@ Kirigami.ScrollablePage {
         kind: page.kind
         author: page.author
         itemType: page.initialType
+        itemState: page.initialState
         onLoadedChanged: {
             const missing = missingTitles();
             if (missing.length > 0) {
@@ -96,6 +99,7 @@ Kirigami.ScrollablePage {
         case "issue": return i18n("Issues");
         case "pr": return i18n("Pull requests");
         case "open": return i18nc("item state", "Open");
+        case "draft": return i18nc("item state", "Draft");
         case "closed": return i18nc("item state", "Closed");
         case "merged": return i18nc("item state", "Merged");
         }
@@ -289,7 +293,7 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     StateBadge {
                         id: badge
-                        itemState: row.model.merged ? "merged" : row.model.closed ? "closed" : "open"
+                        itemState: row.model.itemState
                         isPr: row.model.isPr
                     }
                     QQC2.Label {

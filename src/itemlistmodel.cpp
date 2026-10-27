@@ -277,6 +277,8 @@ QVariant ItemListModel::data(const QModelIndex &index, int role) const
         return dateOrNull(it.firstReply);
     case LabelsRole:
         return it.labels;
+    case ItemStateRole:
+        return Stats::state(it);
     case UrlRole:
         return QStringLiteral("https://github.com/%1/%2/%3/%4").arg(it.owner, it.name, it.isPr ? QStringLiteral("pull") : QStringLiteral("issues")).arg(it.number);
     }
@@ -300,6 +302,7 @@ QHash<int, QByteArray> ItemListModel::roleNames() const
         {FirstReplyRole, "firstReply"},
         {LabelsRole, "labels"},
         {UrlRole, "url"},
+        {ItemStateRole, "itemState"},
     };
 }
 
@@ -318,5 +321,5 @@ QVariantList ItemListModel::stateCounts() const
     for (const auto &it : m_all) {
         ++counts[Stats::state(it)];
     }
-    return orderedCounts({QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged")}, counts);
+    return orderedCounts({QStringLiteral("open"), QStringLiteral("draft"), QStringLiteral("closed"), QStringLiteral("merged")}, counts);
 }

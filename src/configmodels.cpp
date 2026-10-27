@@ -178,7 +178,7 @@ void BucketModel::removeRepo(int bucketId, int repoId)
 }
 
 ViewModel::ViewModel(QObject *parent)
-    : MapListModel({"id", "name", "hideBots", "excludedAuthors", "includeLabels", "excludeLabels", "hiddenCategories"}, parent)
+    : MapListModel({"id", "name", "hideBots", "excludedAuthors", "includeLabels", "excludeLabels", "hiddenCategories", "hideDrafts"}, parent)
 {
     reload();
 }
@@ -186,7 +186,7 @@ ViewModel::ViewModel(QObject *parent)
 void ViewModel::reload()
 {
     QList<QVariantMap> rows;
-    QSqlQuery q(QStringLiteral("SELECT id, name, hide_bots, excluded_authors, include_labels, exclude_labels, hidden_categories FROM views ORDER BY name COLLATE NOCASE"));
+    QSqlQuery q(QStringLiteral("SELECT id, name, hide_bots, excluded_authors, include_labels, exclude_labels, hidden_categories, hide_drafts FROM views ORDER BY name COLLATE NOCASE"));
     while (q.next()) {
         rows << QVariantMap{
             {QStringLiteral("id"), q.value(0)},
@@ -196,6 +196,7 @@ void ViewModel::reload()
             {QStringLiteral("includeLabels"), fromJson(q.value(4))},
             {QStringLiteral("excludeLabels"), fromJson(q.value(5))},
             {QStringLiteral("hiddenCategories"), fromJson(q.value(6))},
+            {QStringLiteral("hideDrafts"), q.value(7).toBool()},
         };
     }
     setRows(rows);
@@ -214,13 +215,14 @@ int ViewModel::addView(const QString &name)
 void ViewModel::saveView(int id, const QVariantMap &view)
 {
     QSqlQuery q;
-    q.prepare(QStringLiteral("UPDATE views SET name = ?, hide_bots = ?, excluded_authors = ?, include_labels = ?, exclude_labels = ?, hidden_categories = ? WHERE id = ?"));
+    q.prepare(QStringLiteral("UPDATE views SET name = ?, hide_bots = ?, excluded_authors = ?, include_labels = ?, exclude_labels = ?, hidden_categories = ?, hide_drafts = ? WHERE id = ?"));
     q.addBindValue(view.value(QStringLiteral("name")).toString().trimmed());
     q.addBindValue(view.value(QStringLiteral("hideBots")).toBool());
     q.addBindValue(toJson(view.value(QStringLiteral("excludedAuthors"))));
     q.addBindValue(toJson(view.value(QStringLiteral("includeLabels"))));
     q.addBindValue(toJson(view.value(QStringLiteral("excludeLabels"))));
     q.addBindValue(toJson(view.value(QStringLiteral("hiddenCategories"))));
+    q.addBindValue(view.value(QStringLiteral("hideDrafts")).toBool());
     q.addBindValue(id);
     exec(q);
     reload();

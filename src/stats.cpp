@@ -51,6 +51,9 @@ Stats::Where Stats::filterSql(const Filter &f)
     if (f.hideBots) {
         parts << QStringLiteral("i.author_is_bot = 0");
     }
+    if (f.hideDrafts) {
+        parts << QStringLiteral("NOT (i.is_draft AND i.closed_at IS NULL)");
+    }
     if (!f.author.isEmpty()) {
         parts << QStringLiteral("i.author = ?");
         w.binds << f.author;
@@ -86,7 +89,10 @@ Stats::Where Stats::filterSql(const Filter &f)
 
 QString Stats::state(const Item &item)
 {
-    return item.merged != 0 ? QStringLiteral("merged") : item.closed != 0 ? QStringLiteral("closed") : QStringLiteral("open");
+    return item.merged != 0 ? QStringLiteral("merged")
+        : item.closed != 0  ? QStringLiteral("closed")
+        : item.isDraft      ? QStringLiteral("draft")
+                            : QStringLiteral("open");
 }
 
 bool Stats::matches(const Item &item, const ListFilter &f)
@@ -128,6 +134,7 @@ Stats::Filter Stats::filterFromVariant(const QVariantList &repoIds, const QVaria
         f.repoIds << id.toInt();
     }
     f.hideBots = view.value(QStringLiteral("hideBots")).toBool();
+    f.hideDrafts = view.value(QStringLiteral("hideDrafts")).toBool();
     f.excludedAuthors = view.value(QStringLiteral("excludedAuthors")).toStringList();
     f.includeLabels = view.value(QStringLiteral("includeLabels")).toStringList();
     f.excludeLabels = view.value(QStringLiteral("excludeLabels")).toStringList();
@@ -219,7 +226,7 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
     const Where where = filterSql(filter);
     QSqlQuery q(db);
     q.prepare(QStringLiteral("SELECT i.repo_id, r.owner, r.name, i.number, i.is_pr, i.title, i.author, i.author_is_bot,"
-                             " i.created_at, i.closed_at, i.merged_at, i.first_review_at, i.first_reply_at,"
+                             " i.created_at, i.closed_at, i.merged_at, i.first_review_at, i.first_reply_at, i.is_draft,"
                              " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number)"
                              " FROM items i JOIN repos r ON r.id = i.repo_id WHERE %1 AND %2 ORDER BY %3 DESC, i.number DESC")
                   .arg(where.sql, condition, order));
@@ -249,7 +256,8 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
         it.merged = q.value(10).toLongLong();
         it.firstReview = q.value(11).toLongLong();
         it.firstReply = q.value(12).toLongLong();
-        it.labels = q.value(13).toString().split(QChar(31), Qt::SkipEmptyParts);
+        it.isDraft = q.value(13).toBool();
+        it.labels = q.value(14).toString().split(QChar(31), Qt::SkipEmptyParts);
         result << it;
     }
     return result;
@@ -438,6 +446,17 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
     });
     if (r.contributors.size() > topContributors) {
         r.contributors.resize(topContributors);
+    }
+
+    QSqlQuery dq(db);
+    dq.prepare(QStringLiteral("SELECT COUNT(*) FROM items i WHERE %1 AND i.is_pr = 1 AND i.is_draft = 1 AND i.closed_at IS NULL").arg(where.sql));
+    for (const auto &b : where.binds) {
+        dq.addBindValue(b);
+    }
+    if (dq.exec() && dq.next()) {
+        r.draftPrs = dq.value(0).toInt();
+    } else {
+        qWarning() << "Draft query failed:" << dq.lastError().text();
     }
 
     QSqlQuery nq(db);

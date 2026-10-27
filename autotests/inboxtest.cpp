@@ -110,6 +110,13 @@ private Q_SLOTS:
         QVERIFY(!match(pr, "-from:team"));
         categorize(list, {});
         QVERIFY(match(list.first(), "from:contributors"));
+
+        pr.state = QStringLiteral("draft");
+        QVERIFY(match(pr, "is:open"));
+        QVERIFY(match(pr, "is:draft"));
+        QVERIFY(!match(pr, "is:closed"));
+        QVERIFY(!match(pr, "is:open -is:draft"));
+        QVERIFY(usesItemData(parse(QStringLiteral("-is:draft"))));
     }
 
     void testScope()
@@ -135,6 +142,11 @@ private Q_SLOTS:
         f.hiddenCategories = {QStringLiteral("team")};
         QVERIFY(inScope(t, f));
         t.category = QStringLiteral("team");
+        QVERIFY(!inScope(t, f));
+        f.hiddenCategories.clear();
+        f.hideDrafts = true;
+        QVERIFY(inScope(t, f));
+        t.state = QStringLiteral("draft");
         QVERIFY(!inScope(t, f));
     }
 
@@ -290,6 +302,12 @@ private Q_SLOTS:
         QCOMPARE(all[1].labels, (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
         QVERIFY(!all[2].known);
         QCOMPARE(all[2].repoId, 0);
+        // a leftover draft flag on a closed item does not change its state
+        QVERIFY(q.exec(QStringLiteral("UPDATE items SET is_draft = 1")));
+        all = load(db);
+        QCOMPARE(all[0].state, QStringLiteral("draft"));
+        QCOMPARE(all[1].state, QStringLiteral("merged"));
+        QVERIFY(q.exec(QStringLiteral("UPDATE items SET is_draft = 0")));
 
         // a repo in no bucket is not synced any more, its stored items must not be used
         QVERIFY(q.exec(QStringLiteral("DELETE FROM bucket_repos")));

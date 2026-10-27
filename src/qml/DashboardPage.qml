@@ -35,6 +35,20 @@ Kirigami.Page {
         });
     }
 
+    function openDrafts() {
+        const now = Math.floor(Date.now() / 1000);
+        Nav.open(layers, "ItemListPage", {
+            title: i18n("Draft PRs"),
+            repoIds: page.repoIds,
+            filter: page.currentView,
+            start: now,
+            end: now,
+            kind: ItemListModel.ItemsOpenAt,
+            initialType: "pr",
+            initialState: "draft",
+        });
+    }
+
     component ContributorRow: RowLayout {
         id: contributorRow
         property alias author: authorLabel.text
@@ -179,6 +193,7 @@ Kirigami.Page {
         stats.summary.prsOpened,
         stats.summary.prsMerged,
         stats.summary.openPrs,
+        stats.summary.draftPrs,
         page.hours(stats.summary.review.median) + " / " + page.hours(stats.summary.review.p90),
         page.hours(stats.summary.merge.median) + " / " + page.hours(stats.summary.merge.p90),
     ]
@@ -234,6 +249,7 @@ Kirigami.Page {
                             i18n("PRs opened"),
                             i18n("PRs merged"),
                             i18n("Open PRs"),
+                            i18n("Draft PRs (now)"),
                             i18n("First review (median / p90)"),
                             i18n("Time to merge (median / p90)"),
                         ]
@@ -241,6 +257,10 @@ Kirigami.Page {
                             required property var modelData
                             required property int index
                             width: Kirigami.Units.gridUnit * 11
+                            readonly property bool drafts: index === 8
+                            hoverEnabled: drafts
+                            showClickFeedback: drafts
+                            onClicked: if (drafts) page.openDrafts()
                             contentItem: ColumnLayout {
                                 QQC2.Label {
                                     text: modelData

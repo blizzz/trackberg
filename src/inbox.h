@@ -49,7 +49,7 @@ struct Query {
 
 Query parse(const QString &text);
 bool matches(const Thread &thread, const Query &query);
-// author:, from:, label: or is:open/closed/merged need the synced or fetched item
+// author:, from:, label: or is:open/draft/closed/merged need the synced or fetched item
 bool usesItemData(const Query &query);
 bool inScope(const Thread &thread, const Stats::Filter &filter);
 

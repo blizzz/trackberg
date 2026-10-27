@@ -60,7 +60,10 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("PRAGMA user_version")) && q.next());
-        QCOMPARE(q.value(0).toInt(), 8);
+        QCOMPARE(q.value(0).toInt(), 9);
+        QVERIFY(q.exec(QStringLiteral("SELECT is_draft FROM items")));
+        QVERIFY(q.exec(QStringLiteral("SELECT drafts_done FROM repos")));
+        QVERIFY(q.exec(QStringLiteral("SELECT hide_drafts FROM views")));
         QVERIFY(q.exec(QStringLiteral("SELECT hidden_categories FROM views")));
         QVERIFY(q.exec(QStringLiteral("SELECT first_reply_at FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT title FROM items")));
@@ -423,6 +426,40 @@ private Q_SLOTS:
         QCOMPARE(r.byCategory[3].replyHours.median, 10.0);
         QCOMPARE(r.byCategory[3].prsOpened, 1);
         QCOMPARE(r.byCategory[4].prsMerged, 1);
+    }
+
+    void testDrafts()
+    {
+        const auto db = QSqlDatabase::database();
+        QSqlQuery q(db);
+        // open drafts #14 and #21; #10 is merged, a leftover draft flag must not count
+        QVERIFY(q.exec(QStringLiteral("UPDATE items SET is_draft = 1 WHERE number IN (10, 14, 21)")));
+        Filter f;
+        f.repoIds = {1, 2, 4};
+        const auto r = compute(db, f, QDate(2026, 1, 1), QDate(2026, 3, 31), Granularity::Month);
+        QCOMPARE(r.draftPrs, 2);
+
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        int drafts = 0;
+        for (const auto &it : items(db, f, now, now, Kind::ItemsOpenAt)) {
+            if (state(it) == QLatin1String("draft")) {
+                ++drafts;
+                QVERIFY(it.isPr);
+            }
+        }
+        QCOMPARE(drafts, r.draftPrs);
+        ListFilter lf;
+        lf.state = QStringLiteral("open");
+        for (const auto &it : items(db, f, now, now, Kind::ItemsOpenAt)) {
+            QCOMPARE(matches(it, lf), state(it) == QLatin1String("open"));
+        }
+
+        f.hideDrafts = true;
+        const auto hidden = compute(db, f, QDate(2026, 1, 1), QDate(2026, 3, 31), Granularity::Month);
+        QCOMPARE(hidden.draftPrs, 0);
+        QCOMPARE(hidden.periods[2].openPrs, r.periods[2].openPrs - 2);
+        QCOMPARE(hidden.periods[0].prsMerged, r.periods[0].prsMerged);
+        QVERIFY(q.exec(QStringLiteral("UPDATE items SET is_draft = 0")));
     }
 };
 

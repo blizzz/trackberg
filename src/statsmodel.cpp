@@ -176,6 +176,7 @@ QVariantMap StatsModel::summary() const
         {QStringLiteral("merge"), durationMap(m_result.mergeHours)},
         {QStringLiteral("reply"), durationMap(m_result.replyHours)},
         {QStringLiteral("waitingForReply"), m_result.waitingForReply},
+        {QStringLiteral("draftPrs"), m_result.draftPrs},
     };
 }
 

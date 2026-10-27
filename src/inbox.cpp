@@ -10,7 +10,7 @@
 namespace
 {
 const QStringList qualifiers{QStringLiteral("repo"), QStringLiteral("org"), QStringLiteral("reason"), QStringLiteral("author"), QStringLiteral("from"), QStringLiteral("label"), QStringLiteral("is")};
-const QStringList isValues{QStringLiteral("pr"), QStringLiteral("issue"), QStringLiteral("release"), QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged"), QStringLiteral("unread")};
+const QStringList isValues{QStringLiteral("pr"), QStringLiteral("issue"), QStringLiteral("release"), QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged"), QStringLiteral("draft"), QStringLiteral("unread")};
 
 QStringList tokenize(const QString &text)
 {
@@ -97,10 +97,13 @@ bool termMatches(const Inbox::Thread &t, const Inbox::Term &term)
             return true;
         }
         if (is == QLatin1String("open")) {
-            return t.known && t.state == QLatin1String("open");
+            return t.known && (t.state == QLatin1String("open") || t.state == QLatin1String("draft"));
+        }
+        if (is == QLatin1String("draft")) {
+            return t.known && t.state == QLatin1String("draft");
         }
         if (is == QLatin1String("closed")) {
-            return t.known && t.state != QLatin1String("open");
+            return t.known && (t.state == QLatin1String("closed") || t.state == QLatin1String("merged"));
         }
         return t.known && t.state == QLatin1String("merged");
     }
@@ -203,7 +206,7 @@ bool Inbox::usesItemData(const Query &query)
     for (const auto &terms : query.alternatives) {
         for (const auto &term : terms) {
             if (term.key == QLatin1String("author") || term.key == QLatin1String("from") || term.key == QLatin1String("label")
-                || (term.key == QLatin1String("is") && QStringList{QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged")}.contains(term.value.toLower()))) {
+                || (term.key == QLatin1String("is") && QStringList{QStringLiteral("open"), QStringLiteral("closed"), QStringLiteral("merged"), QStringLiteral("draft")}.contains(term.value.toLower()))) {
                 return true;
             }
         }
@@ -217,6 +220,9 @@ bool Inbox::inScope(const Thread &t, const Stats::Filter &f)
         return false;
     }
     if (f.hideBots && t.isBot) {
+        return false;
+    }
+    if (f.hideDrafts && t.state == QLatin1String("draft")) {
         return false;
     }
     if (t.known && f.excludedAuthors.contains(t.author)) {
@@ -402,7 +408,7 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
     QList<Thread> result;
     QSqlQuery q(db);
     if (!q.exec(QStringLiteral("SELECT n.thread_id, n.repo_owner, n.repo_name, n.subject_type, n.number, n.title, n.reason, n.updated_at,"
-                               " r.id, i.number IS NOT NULL, i.closed_at IS NULL, i.merged_at IS NOT NULL, i.author, i.author_is_bot,"
+                               " r.id, i.number IS NOT NULL, i.closed_at IS NULL, i.merged_at IS NOT NULL, i.author, i.author_is_bot, i.is_draft,"
                                " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number)"
                                " FROM notifications n"
                                " LEFT JOIN repos r ON r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
@@ -425,10 +431,12 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
         t.repoId = q.value(8).toInt();
         t.known = q.value(9).toBool();
         if (t.known) {
-            t.state = q.value(10).toBool() ? QStringLiteral("open") : q.value(11).toBool() ? QStringLiteral("merged") : QStringLiteral("closed");
+            t.state = q.value(10).toBool() ? (q.value(14).toBool() ? QStringLiteral("draft") : QStringLiteral("open"))
+                : q.value(11).toBool()     ? QStringLiteral("merged")
+                                           : QStringLiteral("closed");
             t.author = q.value(12).toString();
             t.isBot = q.value(13).toBool();
-            const QString labels = q.value(14).toString();
+            const QString labels = q.value(15).toString();
             if (!labels.isEmpty()) {
                 t.labels = labels.split(QChar(31));
             }

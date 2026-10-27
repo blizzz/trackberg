@@ -46,6 +46,7 @@ public:
         FirstReplyRole,
         LabelsRole,
         UrlRole,
+        ItemStateRole,
     };
 
     explicit ItemListModel(QObject *parent = nullptr);

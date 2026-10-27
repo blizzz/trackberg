@@ -61,6 +61,8 @@ private:
 
     QCoro::Task<> worker();
     QCoro::Task<QString> syncConnection(Repo repo, bool isPr);
+    // once per repository: draft flags of open PRs synced before is_draft existed
+    QCoro::Task<QString> syncDrafts(Repo repo);
     QCoro::Task<> doValidate(QString fullName);
     QCoro::Task<> doFetchTitles(QVariantList items);
     QCoro::Task<> doFetchDetails(int repoId, int number);
