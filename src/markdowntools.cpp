@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QImage>
 #include <QNetworkReply>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTextDocument>
 #include <QUrl>
@@ -31,8 +32,9 @@ QString MarkdownTools::withoutRemoteImages(const QString &markdown, const QVaria
 
 QString MarkdownTools::toHtml(const QString &markdown) const
 {
+    static const QRegularExpression comment(QStringLiteral("<!--.*?-->"), QRegularExpression::DotMatchesEverythingOption);
     QTextDocument doc;
-    doc.setMarkdown(markdown, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub | QTextDocument::MarkdownNoHTML));
+    doc.setMarkdown(QString(markdown).remove(comment), QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub | QTextDocument::MarkdownNoHTML));
     return doc.toHtml();
 }
 

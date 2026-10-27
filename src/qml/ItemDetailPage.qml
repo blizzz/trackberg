@@ -291,9 +291,9 @@ Kirigami.ScrollablePage {
             visible: page.details.body !== undefined
             contentItem: Kirigami.SelectableLabel {
                 id: bodyLabel
-                textFormat: TextEdit.MarkdownText
+                textFormat: TextEdit.RichText
                 wrapMode: Text.Wrap
-                text: page.details.body ? page.withPlaceholders(page.details.body) : i18n("*No description provided.*")
+                text: Markdown.toHtml(page.details.body ? page.withPlaceholders(page.details.body) : i18n("*No description provided.*"))
                 onLinkActivated: link => page.openLink(link)
             }
         }
@@ -335,9 +335,9 @@ Kirigami.ScrollablePage {
                     }
                     Kirigami.SelectableLabel {
                         Layout.fillWidth: true
-                        textFormat: TextEdit.MarkdownText
+                        textFormat: TextEdit.RichText
                         wrapMode: Text.Wrap
-                        text: page.withPlaceholders(modelData.body)
+                        text: Markdown.toHtml(page.withPlaceholders(modelData.body))
                         onLinkActivated: link => page.openLink(link)
                     }
                 }
