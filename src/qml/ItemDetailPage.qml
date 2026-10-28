@@ -279,6 +279,7 @@ Kirigami.ScrollablePage {
                 }
             }
             contentItem: Kirigami.SelectableLabel {
+                font: Kirigami.Theme.defaultFont
                 textFormat: TextEdit.RichText
                 wrapMode: Text.Wrap
                 text: Markdown.toHtml(page.withPlaceholders(page.claudeResult.text ?? ""))
@@ -291,6 +292,7 @@ Kirigami.ScrollablePage {
             visible: page.details.body !== undefined
             contentItem: Kirigami.SelectableLabel {
                 id: bodyLabel
+                font: Kirigami.Theme.defaultFont
                 textFormat: TextEdit.RichText
                 wrapMode: Text.Wrap
                 text: Markdown.toHtml(page.details.body ? page.withPlaceholders(page.details.body) : i18n("*No description provided.*"))
@@ -334,6 +336,7 @@ Kirigami.ScrollablePage {
                         text: `${modelData.author?.login ?? "ghost"} · ${page.dateTime(modelData.createdAt)}`
                     }
                     Kirigami.SelectableLabel {
+                        font: Kirigami.Theme.defaultFont
                         Layout.fillWidth: true
                         textFormat: TextEdit.RichText
                         wrapMode: Text.Wrap
