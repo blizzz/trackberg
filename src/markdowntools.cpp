@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTextDocument>
+#include <QTextDocumentFragment>
 #include <QUrl>
 
 #include <memory>
@@ -35,7 +36,7 @@ QString MarkdownTools::toHtml(const QString &markdown) const
     static const QRegularExpression comment(QStringLiteral("<!--.*?-->"), QRegularExpression::DotMatchesEverythingOption);
     QTextDocument doc;
     doc.setMarkdown(QString(markdown).remove(comment), QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub | QTextDocument::MarkdownNoHTML));
-    return doc.toHtml();
+    return QTextDocumentFragment(&doc).toHtml();
 }
 
 QString MarkdownTools::imageUrl(const QString &link) const
