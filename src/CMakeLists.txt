@@ -3,7 +3,7 @@ add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp inbox.cpp c
 target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql)
 target_include_directories(trackbergcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp markdowntools.cpp notificationclient.cpp notifier.cpp inboxmodel.cpp claudeclient.cpp clipboard.h)
+qt_add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp markdowntools.cpp notificationclient.cpp notifier.cpp inboxmodel.cpp claudeclient.cpp clipboard.h)
 
 qt_add_qml_module(trackberg
     URI org.kde.trackberg
@@ -31,11 +31,26 @@ qt_add_qml_module(trackberg
 
 target_link_libraries(trackberg PRIVATE
     trackbergcore
-    Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Network
+    Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Network
     KF6::I18n KF6::I18nQml
     QCoro6::Core QCoro6::Network
     qt6keychain
 )
+
+if(ANDROID)
+    include(ECMAddAndroidApk)
+    ecm_add_android_apk(trackberg ANDROID_DIR ${CMAKE_SOURCE_DIR}/android)
+    kirigami_package_breeze_icons(ICONS
+        checkmark dialog-cancel dialog-error dialog-ok dialog-warning document-save
+        edit-clear-all edit-copy edit-delete edit-none edit-select-all edit-select-none folder folder-git
+        internet-services list-add list-remove mail-mark-read mail-unread notifications notifications-disabled
+        overflow-menu settings-configure system-search tools-wizard view-refresh
+    )
+    install(TARGETS trackberg ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+    return()
+endif()
+
+target_link_libraries(trackberg PRIVATE Qt6::Widgets)
 
 add_executable(trackberg-claude claudeservice.cpp)
 target_link_libraries(trackberg-claude PRIVATE trackbergcore)

@@ -57,7 +57,11 @@ QCoro::Task<> MarkdownTools::doFetchImage(QString url, int maxWidth)
         co_return;
     }
     maxWidth = std::max(maxWidth, 100);
+#ifdef Q_OS_ANDROID
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/images");
+#else
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/trackberg/images");
+#endif
     const QString hash = QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha1).toHex());
     const QString path = QStringLiteral("%1/%2-%3.png").arg(dir, hash).arg(maxWidth);
     if (QFile::exists(path)) {

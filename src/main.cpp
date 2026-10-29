@@ -3,7 +3,13 @@
 
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
+#ifdef Q_OS_ANDROID
+#include <QGuiApplication>
+using Application = QGuiApplication;
+#else
 #include <QApplication>
+using Application = QApplication;
+#endif
 #include <QDir>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -44,20 +50,24 @@ protected:
 
 int main(int argc, char *argv[])
 {
-    QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("trackberg"));
-    QApplication::setApplicationDisplayName(QStringLiteral("Trackberg"));
-    QApplication::setOrganizationName(QStringLiteral("trackberg"));
-    QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
-    QApplication::setDesktopFileName(QStringLiteral("org.kde.trackberg"));
-    QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("org.kde.trackberg")));
+    Application app(argc, argv);
+    QGuiApplication::setApplicationName(QStringLiteral("trackberg"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Trackberg"));
+    QGuiApplication::setOrganizationName(QStringLiteral("trackberg"));
+    QGuiApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("org.kde.trackberg"));
+    QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("org.kde.trackberg")));
     KLocalizedString::setApplicationDomain("trackberg");
 
+#ifdef Q_OS_ANDROID
+    QQuickStyle::setStyle(QStringLiteral("org.kde.breeze"));
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+#else
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     }
-
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/trackberg");
+#endif
     QDir().mkpath(dataDir);
     if (!Database::open(dataDir + QStringLiteral("/trackberg.sqlite"))) {
         return 1;

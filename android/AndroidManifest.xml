@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.kde.trackberg"
+          android:versionName="0.1.0"
+          android:versionCode="1"
+          android:installLocation="auto">
+    <application android:name="org.qtproject.qt.android.bindings.QtApplication"
+                 android:label="Trackberg"
+                 android:icon="@drawable/trackberg"
+                 android:allowBackup="false"
+                 android:enableOnBackInvokedCallback="false">
+        <activity android:name="org.qtproject.qt.android.bindings.QtActivity"
+                  android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation"
+                  android:label="Trackberg"
+                  android:windowSoftInputMode="adjustResize"
+                  android:launchMode="singleTop"
+                  android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="android.app.lib_name" android:value="trackberg"/>
+            <meta-data android:name="android.app.background_running" android:value="false"/>
+        </activity>
+    </application>
+    <supports-screens android:largeScreens="true" android:normalScreens="true" android:anyDensity="true" android:smallScreens="true"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+</manifest>

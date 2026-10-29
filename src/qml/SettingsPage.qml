@@ -72,8 +72,10 @@ FormCard.FormCardPage {
 
     FormCard.FormHeader {
         title: i18n("Claude Code")
+        visible: Qt.platform.os !== "android"
     }
     FormCard.FormCard {
+        visible: Qt.platform.os !== "android"
         FormCard.FormSwitchDelegate {
             text: i18n("Analyse issues and review pull requests with Claude Code")
             checked: Claude.enabled
