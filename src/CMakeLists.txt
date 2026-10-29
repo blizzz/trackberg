@@ -38,6 +38,7 @@ target_link_libraries(trackberg PRIVATE
 )
 
 if(ANDROID)
+    set_target_properties(trackberg PROPERTIES PREFIX "lib")
     include(ECMAddAndroidApk)
     ecm_add_android_apk(trackberg ANDROID_DIR ${CMAKE_SOURCE_DIR}/android)
     kirigami_package_breeze_icons(ICONS
