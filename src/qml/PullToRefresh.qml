@@ -2,21 +2,24 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 
-Connections {
+QtObject {
     id: root
 
     property Flickable flickable
 
     signal triggered()
 
-    target: flickable
-    enabled: Kirigami.Settings.isMobile
+    // handlers of a component whose root is Connections are never connected, hence a child
+    property Connections connections: Connections {
+        target: root.flickable
+        enabled: Kirigami.Settings.isMobile
 
-    function onDragEnded() {
-        if (root.flickable.verticalOvershoot < -Kirigami.Units.gridUnit * 4) {
-            root.triggered();
+        function onDragEnded() {
+            if (root.flickable.verticalOvershoot < -Kirigami.Units.gridUnit * 4) {
+                root.triggered();
+            }
         }
     }
 
-    Component.onCompleted: if (enabled && flickable) flickable.boundsBehavior = Flickable.DragOverBounds
+    Component.onCompleted: if (Kirigami.Settings.isMobile && flickable) flickable.boundsBehavior = Flickable.DragOverBounds
 }
