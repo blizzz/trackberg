@@ -6,7 +6,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.quickcharts as Charts
 import org.kde.quickcharts.controls as ChartsControls
 
-Kirigami.AbstractCard {
+Card {
     id: card
 
     property string title
@@ -19,198 +19,193 @@ Kirigami.AbstractCard {
 
     signal barClicked(int period, int series)
 
-    Layout.fillWidth: true
+    Kirigami.Heading {
+        Layout.fillWidth: true
+        level: 3
+        text: card.title
+        wrapMode: Text.Wrap
+    }
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
-
-        Kirigami.Heading {
-            level: 3
-            text: card.title
+    Flow {
+        id: legends
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.largeSpacing
+        ChartsControls.Legend {
+            width: card.mixed ? Math.min(implicitWidth, legends.width) : legends.width
+            chart: chartLoader.item
+            formatValue: () => ""
         }
-
-        RowLayout {
-            Layout.fillWidth: true
-            ChartsControls.Legend {
-                Layout.fillWidth: !card.mixed
-                chart: chartLoader.item
-                formatValue: () => ""
-            }
-            ChartsControls.Legend {
-                visible: card.mixed
-                chart: overlayLoader.item
-                formatValue: () => ""
-            }
-            Item {
-                visible: card.mixed
-                Layout.fillWidth: true
-            }
+        ChartsControls.Legend {
+            visible: card.mixed
+            width: Math.min(implicitWidth, legends.width)
+            chart: overlayLoader.item
+            formatValue: () => ""
         }
+    }
 
-        Item {
-            id: plot
-            Layout.fillWidth: true
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 12
-            Layout.topMargin: Kirigami.Units.largeSpacing
-            readonly property real axisWidth: Kirigami.Units.gridUnit * 3
+    Item {
+        id: plot
+        Layout.fillWidth: true
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+        Layout.topMargin: Kirigami.Units.largeSpacing
+        readonly property real axisWidth: Kirigami.Units.gridUnit * 3
 
-            Repeater {
-                model: 5
-                delegate: Item {
-                    required property int index
-                    width: plot.width
-                    y: chartLoader.height * (1 - index / 4)
-
-                    Rectangle {
-                        x: plot.axisWidth
-                        width: parent.width - plot.axisWidth
-                        height: 1
-                        color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.15)
-                    }
-                    QQC2.Label {
-                        width: plot.axisWidth - Kirigami.Units.smallSpacing
-                        anchors.verticalCenter: parent.top
-                        horizontalAlignment: Text.AlignRight
-                        font: Kirigami.Theme.smallFont
-                        text: card.formatValue(card.yMax * parent.index / 4)
-                    }
-                }
-            }
-
-            Loader {
-                id: chartLoader
-                x: plot.axisWidth
-                width: plot.width - plot.axisWidth
-                height: plot.height - xLabels.height
-                sourceComponent: card.line ? lineChart : barChart
-
-                // KQuickCharts does not recompute the bars/lines when only the y range changes
-                Connections {
-                    target: chartLoader.item?.yRange ?? null
-                    function onRangeChanged() { chartLoader.item.dataChanged(); }
-                }
-            }
-
-            // line series over bars: inset by half a period so point i sits over the centre of bar group i
-            Loader {
-                id: overlayLoader
-                active: card.mixed
-                x: chartLoader.x + card.slot / 2
-                width: chartLoader.width - card.slot
-                height: chartLoader.height
-                sourceComponent: lineChart
-
-                Connections {
-                    target: overlayLoader.item?.yRange ?? null
-                    function onRangeChanged() { overlayLoader.item.dataChanged(); }
-                }
-            }
-
-            MouseArea {
-                id: hoverArea
-                x: chartLoader.x
-                width: chartLoader.width
-                height: chartLoader.height
-                hoverEnabled: true
-                acceptedButtons: card.clickable ? Qt.LeftButton : Qt.NoButton
-                cursorShape: card.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
-
-                readonly property bool perBar: card.clickable && !card.line
-                readonly property int barCount: card.count * card.barIndices.length
-                readonly property int barIndex: perBar && containsMouse && barCount > 0 ? Math.max(0, Math.min(barCount - 1, Math.floor(mouseX / width * barCount))) : -1
-                readonly property int index: {
-                    if (!containsMouse || card.count === 0) {
-                        return -1;
-                    }
-                    const i = card.line ? Math.round(mouseX / width * (card.count - 1)) : Math.floor(mouseX / width * card.count);
-                    return Math.max(0, Math.min(card.count - 1, i));
-                }
-                // the line closest to the cursor vertically (lines only, or within reach over bars), else the bar under the cursor
-                readonly property int seriesIndex: {
-                    if (!card.clickable || index < 0) {
-                        return -1;
-                    }
-                    const row = card.model.row(index);
-                    let best = -1;
-                    let distance = card.line ? Infinity : Kirigami.Units.gridUnit;
-                    card.lineIndices.forEach(i => {
-                        const d = Math.abs(mouseY - height * (1 - row[card.series[i].role] / card.yMax));
-                        if (d < distance) {
-                            distance = d;
-                            best = i;
-                        }
-                    });
-                    if (best >= 0 || barIndex < 0) {
-                        return best;
-                    }
-                    return card.barIndices[barIndex % card.barIndices.length];
-                }
-                readonly property bool onLine: seriesIndex >= 0 && card.lineIndices.includes(seriesIndex)
-
-                onClicked: if (seriesIndex >= 0) card.barClicked(index, seriesIndex)
+        Repeater {
+            model: 5
+            delegate: Item {
+                required property int index
+                width: plot.width
+                y: chartLoader.height * (1 - index / 4)
 
                 Rectangle {
-                    readonly property bool thin: card.line || hoverArea.onLine
-                    visible: hoverArea.index >= 0
-                    x: thin ? card.pointX(hoverArea.index, hoverArea.width)
-                     : hoverArea.barIndex >= 0 ? hoverArea.barIndex * hoverArea.width / hoverArea.barCount : hoverArea.index * hoverArea.width / card.count
-                    width: thin ? 1 : hoverArea.barIndex >= 0 ? hoverArea.width / hoverArea.barCount : hoverArea.width / card.count
-                    height: hoverArea.height
-                    color: Kirigami.Theme.highlightColor
-                    opacity: thin ? 0.8 : 0.2
+                    x: plot.axisWidth
+                    width: parent.width - plot.axisWidth
+                    height: 1
+                    color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.15)
                 }
-
-                Rectangle {
-                    readonly property real value: hoverArea.onLine ? card.model.row(hoverArea.index)[card.series[hoverArea.seriesIndex].role] : 0
-                    visible: hoverArea.onLine
-                    width: Kirigami.Units.smallSpacing * 3
-                    height: width
-                    radius: width / 2
-                    color: visible ? card.series[hoverArea.seriesIndex].color : "transparent"
-                    border.color: Kirigami.Theme.backgroundColor
-                    border.width: 2
-                    x: card.pointX(hoverArea.index, hoverArea.width) - width / 2
-                    y: hoverArea.height * (1 - value / card.yMax) - height / 2
-                }
-
-                QQC2.ToolTip {
-                    visible: hoverArea.index >= 0
-                    delay: 0
-                    x: hoverArea.mouseX > hoverArea.width / 2 ? hoverArea.mouseX - implicitWidth - Kirigami.Units.gridUnit : hoverArea.mouseX + Kirigami.Units.gridUnit
-                    y: hoverArea.mouseY
-                    text: {
-                        if (hoverArea.index < 0) {
-                            return "";
-                        }
-                        const row = card.model.row(hoverArea.index);
-                        const lines = card.series.map((s, i) => {
-                            const line = `<font color="${s.color}">■</font> ${s.name}: <b>${card.formatValue(row[s.role])}</b>`;
-                            return i === hoverArea.seriesIndex ? `<u>${line}</u>` : line;
-                        });
-                        const period = card.model.monthly ? row.label : i18n("Week of %1", row.label);
-                        return `<b>${period}</b><br>` + lines.join("<br>");
-                    }
-                }
-            }
-
-            ChartsControls.AxisLabels {
-                id: xLabels
-                x: plot.axisWidth
-                width: plot.width - plot.axisWidth
-                height: Kirigami.Units.gridUnit * 1.5
-                anchors.bottom: plot.bottom
-                direction: ChartsControls.AxisLabels.HorizontalLeftRight
-                constrainToBounds: true
-                delegate: QQC2.Label {
-                    text: ChartsControls.AxisLabels.label
+                QQC2.Label {
+                    width: plot.axisWidth - Kirigami.Units.smallSpacing
+                    anchors.verticalCenter: parent.top
+                    horizontalAlignment: Text.AlignRight
                     font: Kirigami.Theme.smallFont
+                    text: card.formatValue(card.yMax * parent.index / 4)
                 }
-                // AxisLabels rebuilds all labels on every data change; ArraySource only signals real changes
-                source: Charts.ArraySource {
-                    array: {
-                        card.model.summary;
-                        return Array.from({ length: card.count }, (_, i) => card.model.row(i).axisLabel);
+            }
+        }
+
+        Loader {
+            id: chartLoader
+            x: plot.axisWidth
+            width: plot.width - plot.axisWidth
+            height: plot.height - xLabels.height
+            sourceComponent: card.line ? lineChart : barChart
+
+            // KQuickCharts does not recompute the bars/lines when only the y range changes
+            Connections {
+                target: chartLoader.item?.yRange ?? null
+                function onRangeChanged() { chartLoader.item.dataChanged(); }
+            }
+        }
+
+        // line series over bars: inset by half a period so point i sits over the centre of bar group i
+        Loader {
+            id: overlayLoader
+            active: card.mixed
+            x: chartLoader.x + card.slot / 2
+            width: chartLoader.width - card.slot
+            height: chartLoader.height
+            sourceComponent: lineChart
+
+            Connections {
+                target: overlayLoader.item?.yRange ?? null
+                function onRangeChanged() { overlayLoader.item.dataChanged(); }
+            }
+        }
+
+        MouseArea {
+            id: hoverArea
+            x: chartLoader.x
+            width: chartLoader.width
+            height: chartLoader.height
+            hoverEnabled: true
+            acceptedButtons: card.clickable ? Qt.LeftButton : Qt.NoButton
+            cursorShape: card.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+            readonly property bool perBar: card.clickable && !card.line
+            readonly property int barCount: card.count * card.barIndices.length
+            readonly property int barIndex: perBar && containsMouse && barCount > 0 ? Math.max(0, Math.min(barCount - 1, Math.floor(mouseX / width * barCount))) : -1
+            readonly property int index: {
+                if (!containsMouse || card.count === 0) {
+                    return -1;
+                }
+                const i = card.line ? Math.round(mouseX / width * (card.count - 1)) : Math.floor(mouseX / width * card.count);
+                return Math.max(0, Math.min(card.count - 1, i));
+            }
+            // the line closest to the cursor vertically (lines only, or within reach over bars), else the bar under the cursor
+            readonly property int seriesIndex: {
+                if (!card.clickable || index < 0) {
+                    return -1;
+                }
+                const row = card.model.row(index);
+                let best = -1;
+                let distance = card.line ? Infinity : Kirigami.Units.gridUnit;
+                card.lineIndices.forEach(i => {
+                    const d = Math.abs(mouseY - height * (1 - row[card.series[i].role] / card.yMax));
+                    if (d < distance) {
+                        distance = d;
+                        best = i;
                     }
+                });
+                if (best >= 0 || barIndex < 0) {
+                    return best;
+                }
+                return card.barIndices[barIndex % card.barIndices.length];
+            }
+            readonly property bool onLine: seriesIndex >= 0 && card.lineIndices.includes(seriesIndex)
+
+            onClicked: if (seriesIndex >= 0) card.barClicked(index, seriesIndex)
+
+            Rectangle {
+                readonly property bool thin: card.line || hoverArea.onLine
+                visible: hoverArea.index >= 0
+                x: thin ? card.pointX(hoverArea.index, hoverArea.width)
+                 : hoverArea.barIndex >= 0 ? hoverArea.barIndex * hoverArea.width / hoverArea.barCount : hoverArea.index * hoverArea.width / card.count
+                width: thin ? 1 : hoverArea.barIndex >= 0 ? hoverArea.width / hoverArea.barCount : hoverArea.width / card.count
+                height: hoverArea.height
+                color: Kirigami.Theme.highlightColor
+                opacity: thin ? 0.8 : 0.2
+            }
+
+            Rectangle {
+                readonly property real value: hoverArea.onLine ? card.model.row(hoverArea.index)[card.series[hoverArea.seriesIndex].role] : 0
+                visible: hoverArea.onLine
+                width: Kirigami.Units.smallSpacing * 3
+                height: width
+                radius: width / 2
+                color: visible ? card.series[hoverArea.seriesIndex].color : "transparent"
+                border.color: Kirigami.Theme.backgroundColor
+                border.width: 2
+                x: card.pointX(hoverArea.index, hoverArea.width) - width / 2
+                y: hoverArea.height * (1 - value / card.yMax) - height / 2
+            }
+
+            QQC2.ToolTip {
+                visible: hoverArea.index >= 0
+                delay: 0
+                x: hoverArea.mouseX > hoverArea.width / 2 ? hoverArea.mouseX - implicitWidth - Kirigami.Units.gridUnit : hoverArea.mouseX + Kirigami.Units.gridUnit
+                y: hoverArea.mouseY
+                text: {
+                    if (hoverArea.index < 0) {
+                        return "";
+                    }
+                    const row = card.model.row(hoverArea.index);
+                    const lines = card.series.map((s, i) => {
+                        const line = `<font color="${s.color}">■</font> ${s.name}: <b>${card.formatValue(row[s.role])}</b>`;
+                        return i === hoverArea.seriesIndex ? `<u>${line}</u>` : line;
+                    });
+                    const period = card.model.monthly ? row.label : i18n("Week of %1", row.label);
+                    return `<b>${period}</b><br>` + lines.join("<br>");
+                }
+            }
+        }
+
+        ChartsControls.AxisLabels {
+            id: xLabels
+            x: plot.axisWidth
+            width: plot.width - plot.axisWidth
+            height: Kirigami.Units.gridUnit * 1.5
+            anchors.bottom: plot.bottom
+            direction: ChartsControls.AxisLabels.HorizontalLeftRight
+            constrainToBounds: true
+            delegate: QQC2.Label {
+                text: ChartsControls.AxisLabels.label
+                font: Kirigami.Theme.smallFont
+            }
+            // AxisLabels rebuilds all labels on every data change; ArraySource only signals real changes
+            source: Charts.ArraySource {
+                array: {
+                    card.model.summary;
+                    return Array.from({ length: card.count }, (_, i) => card.model.row(i).axisLabel);
                 }
             }
         }

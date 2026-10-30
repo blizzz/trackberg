@@ -356,6 +356,11 @@ ColumnLayout {
             ListView {
                 id: list
                 model: inbox
+
+                PullToRefresh {
+                    flickable: list
+                    onTriggered: if (Notifier.hasToken && !Notifier.running) Notifier.refresh()
+                }
                 clip: true
                 focus: true
                 activeFocusOnTab: true

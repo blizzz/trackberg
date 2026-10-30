@@ -61,6 +61,8 @@ Kirigami.Page {
         QQC2.Label {
             id: authorLabel
             Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 2
             font.bold: contributorRow.bold
             elide: Text.ElideRight
         }
@@ -68,8 +70,12 @@ Kirigami.Page {
             model: parent.values
             delegate: QQC2.Label {
                 required property var modelData
+                Layout.fillWidth: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 6
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 2
                 horizontalAlignment: Text.AlignRight
+                wrapMode: Text.Wrap
                 font.bold: parent.bold
                 text: modelData
             }
@@ -138,6 +144,7 @@ Kirigami.Page {
         Kirigami.Action {
             icon.name: "view-refresh"
             text: Syncer.running ? i18n("Syncing…") : i18n("Sync now")
+            visible: !Kirigami.Settings.isMobile
             enabled: Syncer.hasToken && !Syncer.running
             onTriggered: Syncer.syncNow()
         }
@@ -212,6 +219,11 @@ Kirigami.Page {
             id: statsScroll
             contentWidth: availableWidth
             contentHeight: statsColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
+
+            PullToRefresh {
+                flickable: statsScroll.contentItem
+                onTriggered: if (Syncer.hasToken && !Syncer.running) Syncer.syncNow()
+            }
 
             ColumnLayout {
                 id: statsColumn
@@ -372,102 +384,93 @@ Kirigami.Page {
                     visible: page.repoIds.length > 0
                     spacing: Kirigami.Units.largeSpacing
 
-                    Kirigami.AbstractCard {
-                        Layout.fillWidth: true
-                        contentItem: ColumnLayout {
-                            Kirigami.Heading {
-                                level: 3
-                                text: i18n("By category")
-                            }
-                            ContributorRow {
+                    Card {
+                        Kirigami.Heading {
+                            level: 3
+                            text: i18n("By category")
+                        }
+                        ContributorRow {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Kirigami.Units.largeSpacing
+                            Layout.rightMargin: Kirigami.Units.largeSpacing
+                            bold: true
+                            author: i18n("Category")
+                            values: [i18n("Issues opened"), i18n("First reply"), i18n("PRs opened"), i18n("First review"), i18n("PRs merged")]
+                        }
+                        Repeater {
+                            model: ["team", "company", "partner", "contributor", "bot"]
+                            delegate: ContributorRow {
+                                id: categoryRow
+                                required property string modelData
+                                required property int index
+                                readonly property var row: stats.byCategory[index] ?? { issuesOpened: 0, prsOpened: 0, prsMerged: 0, reply: { median: -1 }, review: { median: -1 } }
                                 Layout.fillWidth: true
                                 Layout.leftMargin: Kirigami.Units.largeSpacing
                                 Layout.rightMargin: Kirigami.Units.largeSpacing
-                                bold: true
-                                author: i18n("Category")
-                                values: [i18n("Issues opened"), i18n("First reply"), i18n("PRs opened"), i18n("First review"), i18n("PRs merged")]
+                                visible: modelData === "bot" ? !page.currentView.hideBots : !(page.currentView.hiddenCategories ?? []).includes(modelData)
+                                author: PeopleModel.categoryName(modelData)
+                                values: [row.issuesOpened, page.hours(row.reply.median), row.prsOpened, page.hours(row.review.median), row.prsMerged]
                             }
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Kirigami.Units.largeSpacing
+                            text: i18n("First reply and first review are medians. Assign people under Settings → People or on an author's page.")
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.disabledTextColor
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    Card {
+                        Kirigami.Heading {
+                            level: 3
+                            text: i18n("Top contributors")
+                        }
+                        ContributorRow {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Kirigami.Units.largeSpacing
+                            Layout.rightMargin: Kirigami.Units.largeSpacing
+                            bold: true
+                            author: i18n("Author")
+                            values: [i18n("PRs merged"), i18n("PRs opened"), i18n("Issues opened")]
+                        }
+                        Repeater {
+                            model: stats.contributors
+                            delegate: QQC2.ItemDelegate {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                onClicked: page.openAuthor(modelData.author)
+                                contentItem: ContributorRow {
+                                    author: modelData.author
+                                    login: modelData.author
+                                    values: [modelData.prsMerged, modelData.prsOpened, modelData.issuesOpened]
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        Kirigami.Heading {
+                            level: 3
+                            text: i18np("%1 new contributor", "%1 new contributors", stats.newContributors.length)
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.smallSpacing
                             Repeater {
-                                model: ["team", "company", "partner", "contributor", "bot"]
-                                delegate: ContributorRow {
-                                    id: categoryRow
+                                model: stats.newContributors
+                                delegate: RowLayout {
+                                    id: newContributor
                                     required property string modelData
-                                    required property int index
-                                    readonly property var row: stats.byCategory[index] ?? { issuesOpened: 0, prsOpened: 0, prsMerged: 0, reply: { median: -1 }, review: { median: -1 } }
-                                    Layout.fillWidth: true
-                                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                                    visible: modelData === "bot" ? !page.currentView.hideBots : !(page.currentView.hiddenCategories ?? []).includes(modelData)
-                                    author: PeopleModel.categoryName(modelData)
-                                    values: [row.issuesOpened, page.hours(row.reply.median), row.prsOpened, page.hours(row.review.median), row.prsMerged]
-                                }
-                            }
-                            QQC2.Label {
-                                Layout.fillWidth: true
-                                Layout.leftMargin: Kirigami.Units.largeSpacing
-                                text: i18n("First reply and first review are medians. Assign people under Settings → People or on an author's page.")
-                                font: Kirigami.Theme.smallFont
-                                color: Kirigami.Theme.disabledTextColor
-                                wrapMode: Text.Wrap
-                            }
-                        }
-                    }
-
-                    Kirigami.AbstractCard {
-                        Layout.fillWidth: true
-                        contentItem: ColumnLayout {
-                            Kirigami.Heading {
-                                level: 3
-                                text: i18n("Top contributors")
-                            }
-                            ContributorRow {
-                                Layout.fillWidth: true
-                                Layout.leftMargin: Kirigami.Units.largeSpacing
-                                Layout.rightMargin: Kirigami.Units.largeSpacing
-                                bold: true
-                                author: i18n("Author")
-                                values: [i18n("PRs merged"), i18n("PRs opened"), i18n("Issues opened")]
-                            }
-                            Repeater {
-                                model: stats.contributors
-                                delegate: QQC2.ItemDelegate {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    onClicked: page.openAuthor(modelData.author)
-                                    contentItem: ContributorRow {
-                                        author: modelData.author
-                                        login: modelData.author
-                                        values: [modelData.prsMerged, modelData.prsOpened, modelData.issuesOpened]
+                                    spacing: 0
+                                    CategoryBadge {
+                                        login: newContributor.modelData
                                     }
-                                }
-                            }
-                        }
-                    }
-
-                    Kirigami.AbstractCard {
-                        Layout.fillWidth: true
-                        contentItem: ColumnLayout {
-                            Kirigami.Heading {
-                                level: 3
-                                text: i18np("%1 new contributor", "%1 new contributors", stats.newContributors.length)
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                spacing: Kirigami.Units.smallSpacing
-                                Repeater {
-                                    model: stats.newContributors
-                                    delegate: RowLayout {
-                                        id: newContributor
-                                        required property string modelData
-                                        spacing: 0
-                                        CategoryBadge {
-                                            login: newContributor.modelData
-                                        }
-                                        QQC2.Button {
-                                            flat: true
-                                            text: newContributor.modelData
-                                            onClicked: page.openAuthor(newContributor.modelData)
-                                        }
+                                    QQC2.Button {
+                                        flat: true
+                                        text: newContributor.modelData
+                                        onClicked: page.openAuthor(newContributor.modelData)
                                     }
                                 }
                             }

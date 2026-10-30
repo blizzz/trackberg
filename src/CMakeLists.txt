@@ -27,6 +27,8 @@ qt_add_qml_module(trackberg
         qml/InboxView.qml
         qml/InboxFilterPage.qml
         qml/CountLabel.qml
+        qml/PullToRefresh.qml
+        qml/Card.qml
 )
 
 target_link_libraries(trackberg PRIVATE
