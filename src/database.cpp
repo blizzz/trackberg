@@ -73,6 +73,10 @@ bool Database::migrate(QSqlDatabase db)
             " seq INTEGER NOT NULL, created_at INTEGER NOT NULL, head_oid TEXT NOT NULL DEFAULT '', question TEXT NOT NULL, answer TEXT NOT NULL,"
             " warnings TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(repo_owner, repo_name, number, seq))",
         },
+        {
+            "ALTER TABLE analyses ADD COLUMN instructions TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE analyses ADD COLUMN custom INTEGER NOT NULL DEFAULT 0",
+        },
     };
 
     QSqlQuery q(db);

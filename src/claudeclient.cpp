@@ -64,6 +64,31 @@ void ClaudeClient::setSocketName(const QString &name)
     Q_EMIT settingsChanged();
 }
 
+QString ClaudeClient::defaultPrompt(const QString &kind)
+{
+    return ClaudeCore::defaultInstructions(kind);
+}
+
+QString ClaudeClient::prompt(const QString &kind) const
+{
+    const QString custom = QSettings().value(group + kind + QStringLiteral("Prompt")).toString();
+    return custom.trimmed().isEmpty() ? defaultPrompt(kind) : custom;
+}
+
+bool ClaudeClient::customPrompt(const QString &kind) const
+{
+    return prompt(kind) != defaultPrompt(kind);
+}
+
+void ClaudeClient::setPrompt(const QString &kind, const QString &text)
+{
+    if (kind != QLatin1String("analyze") && kind != QLatin1String("review")) {
+        return;
+    }
+    QSettings().setValue(group + kind + QStringLiteral("Prompt"), text.trimmed() == defaultPrompt(kind).trimmed() ? QString() : text);
+    Q_EMIT settingsChanged();
+}
+
 QVariantMap ClaudeClient::jobs() const
 {
     return m_jobs;
@@ -172,8 +197,15 @@ QCoro::Task<> ClaudeClient::work()
         const QString headOid = reply.data.value(QStringLiteral("headOid")).toString();
         const QString text = reply.data.value(QStringLiteral("text")).toString();
         const QStringList warnings = reply.data.value(QStringLiteral("warnings")).toVariant().toStringList();
+        const QString kind = request.value(QStringLiteral("kind")).toString();
+        const QString sent = request.value(QStringLiteral("instructions")).toString();
+        if (question.isEmpty() && !sent.isEmpty() && !reply.data.contains(QStringLiteral("instructions"))) {
+            setJob(k, QStringLiteral("error"), i18n("The Claude account runs an older trackberg-claude that ignores custom prompts. Update it there."));
+            continue;
+        }
         if (question.isEmpty()) {
-            ClaudeCore::store(owner, repo, number, request.value(QStringLiteral("kind")).toString(), headOid, text, warnings);
+            ClaudeCore::store(owner, repo, number, kind, headOid, text, warnings, reply.data.value(QStringLiteral("instructions")).toString(),
+                              !sent.isEmpty() && sent.trimmed() != ClaudeCore::defaultInstructions(kind).trimmed());
         } else if (reply.data.value(QStringLiteral("followUp")).toBool()) {
             ClaudeCore::storeFollowUp(owner, repo, number, headOid, question, text, warnings);
         } else {

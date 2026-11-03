@@ -268,6 +268,11 @@ QString conversation(const Request &r)
     return md;
 }
 
+QString instructions(const Request &r)
+{
+    return r.instructions.trimmed().isEmpty() ? defaultInstructions(r.kind) : r.instructions;
+}
+
 QString prompt(const Request &r, const Prepared &p)
 {
     const QString item = QStringLiteral("%1/%2#%3").arg(r.owner, r.repo).arg(r.number);
@@ -283,6 +288,9 @@ QString prompt(const Request &r, const Prepared &p)
                           : r.isPrivate ? QStringLiteral("src/ holds only the files changed by the pull request, at its head. The rest of the repository is not available.")
                                         : QStringLiteral("src/ holds the repository at the pull request's current head; it may have changed since your earlier answer."));
         }
+        if (!r.instructions.isEmpty()) {
+            lines << QStringLiteral("Your earlier answer followed these instructions from the Trackberg user:") << r.instructions;
+        }
         lines << QStringLiteral("Answer this question from the Trackberg user:") << r.question;
         lines << QStringLiteral("Answer in Markdown. Be concise.") << untrustedNote;
         return lines.join(QLatin1Char('\n'));
@@ -296,17 +304,13 @@ QString prompt(const Request &r, const Prepared &p)
         if (r.filesTruncated) {
             lines << QStringLiteral("The pull request changes more files than were provided; say so in the review.");
         }
-        lines << QStringLiteral("Look for correctness bugs, security problems, performance and scalability issues, and architecture concerns. "
-                                "List findings ordered by severity, each with file:line, what is wrong, and a suggested fix. Then give an overall verdict.");
     } else {
         lines << QStringLiteral("Analyse GitHub issue %1. request.md holds its title, description and comments.").arg(item);
         if (p.hasSource) {
             lines << QStringLiteral("src/ holds the repository at its default branch.");
         }
-        lines << QStringLiteral("Summarise the issue, assess whether it is valid, find the likely cause and the relevant code (file:line), "
-                                "say what information is missing, and suggest next steps.");
     }
-    lines << QStringLiteral("Answer in Markdown. Be concise.") << untrustedNote;
+    lines << instructions(r) << untrustedNote;
     return lines.join(QLatin1Char('\n'));
 }
 
@@ -388,7 +392,8 @@ QJsonObject analyse(const Request &r)
             {QStringLiteral("text"), QString::fromUtf8(result.out).trimmed()},
             {QStringLiteral("headOid"), p.headOid},
             {QStringLiteral("warnings"), QJsonArray::fromStringList(hidden)},
-            {QStringLiteral("followUp"), !r.question.isEmpty()}};
+            {QStringLiteral("followUp"), !r.question.isEmpty()},
+            {QStringLiteral("instructions"), r.question.isEmpty() ? instructions(r) : r.instructions}};
 }
 
 void reply(const QJsonObject &o)

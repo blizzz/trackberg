@@ -49,8 +49,8 @@ if(ANDROID)
     include(ECMAddAndroidApk)
     ecm_add_android_apk(trackberg ANDROID_DIR ${CMAKE_SOURCE_DIR}/android)
     kirigami_package_breeze_icons(ICONS
-        checkmark dialog-cancel dialog-error dialog-ok dialog-warning document-save document-send
-        edit-clear-all edit-copy edit-delete edit-none edit-select-all edit-select-none folder folder-git
+        checkmark dialog-cancel dialog-error dialog-ok arrow-down dialog-warning document-edit document-save document-send documentinfo
+        edit-clear-all edit-copy edit-delete edit-undo edit-none edit-select-all edit-select-none folder folder-git
         internet-services list-add list-remove mail-mark-read mail-unread notifications notifications-disabled
         overflow-menu settings-configure system-search tools-wizard view-refresh
     )

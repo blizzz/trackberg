@@ -14,6 +14,7 @@ namespace ClaudeCore
 {
 inline constexpr qsizetype maxRequestSize = 20 * 1024 * 1024;
 inline constexpr qsizetype maxResponseSize = 4 * 1024 * 1024;
+inline constexpr qsizetype maxInstructionsSize = 20000;
 
 struct File {
     QString path;
@@ -40,7 +41,12 @@ struct Request {
     QString question;
     QString previous;
     QList<QVariantMap> thread;
+    // replaces defaultInstructions(kind); on a follow-up, the instructions the earlier result was made with
+    QString instructions;
 };
+
+// the editable task part of the prompt; the service always adds the workspace description and the untrusted-data note
+QString defaultInstructions(const QString &kind);
 
 bool validName(const QString &name);
 bool validPath(const QString &path);
@@ -58,8 +64,9 @@ std::optional<uid_t> peerUid(int fd);
 std::optional<uid_t> resolveUid(const QString &user);
 
 // starts a new thread: earlier follow-ups of the item are removed
-void store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings);
+void store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings,
+           const QString &instructions = {}, bool custom = false);
 void storeFollowUp(const QString &owner, const QString &repo, int number, const QString &headOid, const QString &question, const QString &answer, const QStringList &warnings);
-// kind, createdAt (unix seconds), headOid, text, warnings, followUps (question, answer, createdAt, headOid, warnings); empty when there is none
+// kind, createdAt (unix seconds), headOid, text, warnings, instructions (empty: not recorded), custom, followUps (question, answer, createdAt, headOid, warnings); empty when there is none
 QVariantMap load(const QString &owner, const QString &repo, int number);
 }

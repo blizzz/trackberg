@@ -45,6 +45,18 @@ bool validRef(const QString &ref)
 }
 }
 
+QString defaultInstructions(const QString &kind)
+{
+    if (kind == QLatin1String("review")) {
+        return QStringLiteral("Look for correctness bugs, security problems, performance and scalability issues, and architecture concerns. "
+                              "List findings ordered by severity, each with file:line, what is wrong, and a suggested fix. Then give an overall verdict.\n"
+                              "Answer in Markdown. Be concise.");
+    }
+    return QStringLiteral("Summarise the issue, assess whether it is valid, find the likely cause and the relevant code (file:line), "
+                          "say what information is missing, and suggest next steps.\n"
+                          "Answer in Markdown. Be concise.");
+}
+
 bool validName(const QString &name)
 {
     static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9_.-]{1,100}$"));
@@ -123,6 +135,10 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
         }
         r.files << file;
     }
+    r.instructions = str(o, "instructions");
+    if (r.instructions.size() > maxInstructionsSize) {
+        return fail(QStringLiteral("instructions too long"));
+    }
     r.question = str(o, "question");
     r.previous = str(o, "previous");
     for (const auto &v : o.value(QLatin1String("thread")).toArray()) {
@@ -168,6 +184,9 @@ QJsonObject toJson(const Request &r)
         files << file;
     }
     o.insert(QStringLiteral("files"), files);
+    if (!r.instructions.isEmpty()) {
+        o.insert(QStringLiteral("instructions"), r.instructions);
+    }
     if (!r.question.isEmpty()) {
         o.insert(QStringLiteral("question"), r.question);
         o.insert(QStringLiteral("previous"), r.previous);
@@ -222,10 +241,12 @@ std::optional<uid_t> resolveUid(const QString &user)
     return pw ? std::optional<uid_t>(pw->pw_uid) : std::nullopt;
 }
 
-void store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings)
+void store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings,
+           const QString &instructions, bool custom)
 {
     QSqlQuery q;
-    q.prepare(QStringLiteral("INSERT OR REPLACE INTO analyses (repo_owner, repo_name, number, kind, created_at, head_oid, text, warnings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"));
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO analyses (repo_owner, repo_name, number, kind, created_at, head_oid, text, warnings, instructions, custom)"
+                             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
     q.addBindValue(owner);
     q.addBindValue(repo);
     q.addBindValue(number);
@@ -234,6 +255,8 @@ void store(const QString &owner, const QString &repo, int number, const QString 
     q.addBindValue(headOid);
     q.addBindValue(text);
     q.addBindValue(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(warnings)).toJson(QJsonDocument::Compact)));
+    q.addBindValue(instructions);
+    q.addBindValue(custom);
     q.exec();
     q.prepare(QStringLiteral("DELETE FROM analysis_followups WHERE repo_owner = ? AND repo_name = ? AND number = ?"));
     q.addBindValue(owner);
@@ -258,7 +281,7 @@ void storeFollowUp(const QString &owner, const QString &repo, int number, const 
 QVariantMap load(const QString &owner, const QString &repo, int number)
 {
     QSqlQuery q;
-    q.prepare(QStringLiteral("SELECT kind, created_at, head_oid, text, warnings FROM analyses WHERE repo_owner = ? AND repo_name = ? AND number = ?"));
+    q.prepare(QStringLiteral("SELECT kind, created_at, head_oid, text, warnings, instructions, custom FROM analyses WHERE repo_owner = ? AND repo_name = ? AND number = ?"));
     q.addBindValue(owner);
     q.addBindValue(repo);
     q.addBindValue(number);
@@ -271,6 +294,8 @@ QVariantMap load(const QString &owner, const QString &repo, int number)
         {QStringLiteral("headOid"), q.value(2)},
         {QStringLiteral("text"), q.value(3)},
         {QStringLiteral("warnings"), QJsonDocument::fromJson(q.value(4).toByteArray()).array().toVariantList()},
+        {QStringLiteral("instructions"), q.value(5).toString()},
+        {QStringLiteral("custom"), q.value(6).toBool()},
     };
     q.prepare(QStringLiteral("SELECT question, answer, created_at, head_oid, warnings FROM analysis_followups WHERE repo_owner = ? AND repo_name = ? AND number = ? ORDER BY seq"));
     q.addBindValue(owner);

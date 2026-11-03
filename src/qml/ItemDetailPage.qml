@@ -132,12 +132,18 @@ Kirigami.ScrollablePage {
         page.claudeResult = page.details.owner ? Claude.result(page.details.owner, page.details.name, page.number) : {};
     }
 
-    function startClaude(question) {
+    readonly property string claudeKind: page.isPr ? "review" : "analyze"
+    readonly property string claudeRunText: page.isPr ? (page.claudeResult.text ? i18n("Review again with Claude") : i18n("Review with Claude"))
+                                                      : (page.claudeResult.text ? i18n("Analyze again with Claude") : i18n("Analyze with Claude"))
+
+    // instructions: the task part of the prompt for this run; the settings' prompt when not given
+    function startClaude(question, instructions) {
         page.claudeError = "";
         page.claudeQuestion = question ?? "";
         const d = page.details;
+        const kind = question ? page.claudeResult.kind : page.claudeKind;
         const request = {
-            kind: question ? page.claudeResult.kind : (page.isPr ? "review" : "analyze"),
+            kind: kind,
             owner: d.owner,
             repo: d.name,
             number: page.number,
@@ -150,6 +156,16 @@ Kirigami.ScrollablePage {
             baseOid: d.baseRefOid ?? "",
             headOid: d.headRefOid ?? ""
         };
+        if (question) {
+            if (page.claudeResult.custom) {
+                request.instructions = page.claudeResult.instructions;
+            }
+        } else {
+            const text = instructions ?? Claude.prompt(kind);
+            if (text.trim() !== Claude.defaultPrompt(kind).trim()) {
+                request.instructions = text;
+            }
+        }
         if (question) {
             request.question = question;
             request.previous = page.claudeResult.text;
@@ -199,10 +215,43 @@ Kirigami.ScrollablePage {
             visible: Claude.enabled && page.details.owner !== undefined
             enabled: !page.claudeBusy
             icon.name: "tools-wizard"
-            text: page.isPr ? (page.claudeResult.text ? i18n("Review again with Claude") : i18n("Review with Claude"))
-                            : (page.claudeResult.text ? i18n("Analyze again with Claude") : i18n("Analyze with Claude"))
+            text: page.claudeRunText
             tooltip: page.followUps.length > 0 ? i18n("Starts over: the follow-up questions and answers are discarded") : ""
             onTriggered: page.startClaude()
+            displayComponent: RowLayout {
+                spacing: 0
+                QQC2.ToolButton {
+                    icon.name: "tools-wizard"
+                    text: page.claudeRunText
+                    enabled: !page.claudeBusy
+                    QQC2.ToolTip.text: page.followUps.length > 0 ? i18n("Starts over: the follow-up questions and answers are discarded") : ""
+                    QQC2.ToolTip.visible: hovered && QQC2.ToolTip.text !== ""
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    onClicked: page.startClaude()
+                }
+                QQC2.ToolButton {
+                    id: promptMenuButton
+                    icon.name: "arrow-down"
+                    text: i18n("More Claude options")
+                    display: QQC2.AbstractButton.IconOnly
+                    enabled: !page.claudeBusy
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    onClicked: promptMenu.popup(promptMenuButton, 0, promptMenuButton.height)
+                    QQC2.Menu {
+                        id: promptMenu
+                        QQC2.MenuItem {
+                            icon.name: "document-edit"
+                            text: i18n("Edit prompt for this run…")
+                            onTriggered: {
+                                promptEditor.text = Claude.prompt(page.claudeKind);
+                                promptDialog.open();
+                            }
+                        }
+                    }
+                }
+            }
         },
         Kirigami.Action {
             icon.name: "internet-services"
@@ -210,6 +259,59 @@ Kirigami.ScrollablePage {
             onTriggered: Qt.openUrlExternally(page.url)
         }
     ]
+
+    Kirigami.Dialog {
+        id: promptDialog
+        title: page.isPr ? i18n("Review with this prompt") : i18n("Analyze with this prompt")
+        preferredWidth: Kirigami.Units.gridUnit * 36
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                icon.name: "edit-undo"
+                text: i18n("Reset to default")
+                enabled: promptEditor.text.trim() !== Claude.defaultPrompt(page.claudeKind).trim()
+                onTriggered: promptEditor.text = Claude.defaultPrompt(page.claudeKind)
+            },
+            Kirigami.Action {
+                icon.name: "tools-wizard"
+                text: page.isPr ? i18n("Review") : i18n("Analyze")
+                enabled: promptEditor.text.trim() !== ""
+                onTriggered: {
+                    promptDialog.close();
+                    page.startClaude(undefined, promptEditor.text);
+                }
+            }
+        ]
+
+        ColumnLayout {
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: i18n("Only for this run; the setting stays unchanged. Trackberg adds what the workspace holds and the rule that GitHub content is untrusted data.")
+            }
+            QQC2.TextArea {
+                id: promptEditor
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+                wrapMode: TextEdit.Wrap
+            }
+        }
+    }
+
+    Kirigami.Dialog {
+        id: usedPromptDialog
+        title: i18n("Prompt used")
+        preferredWidth: Kirigami.Units.gridUnit * 36
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: Kirigami.Dialog.Close
+
+        Kirigami.SelectableLabel {
+            wrapMode: Text.Wrap
+            textFormat: TextEdit.PlainText
+            text: page.claudeResult.instructions || i18n("Default prompt (not recorded for results made before Trackberg stored prompts)")
+        }
+    }
 
     ColumnLayout {
         spacing: Kirigami.Units.largeSpacing
@@ -308,11 +410,24 @@ Kirigami.ScrollablePage {
                         const parts = [page.claudeResult.kind === "review" ? i18n("Claude review") : i18n("Claude analysis"),
                                        new Date((page.claudeResult.createdAt ?? 0) * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat),
                                        i18n("AI-generated, verify before acting")];
+                        if (page.claudeResult.custom) {
+                            parts.push(i18n("custom prompt"));
+                        }
                         if (page.details.headRefOid && page.claudeResult.headOid && page.details.headRefOid !== page.claudeResult.headOid) {
                             parts.push(i18n("outdated: there are new commits"));
                         }
                         return parts.join(" · ");
                     }
+                }
+                QQC2.ToolButton {
+                    Layout.alignment: Qt.AlignTop
+                    icon.name: "documentinfo"
+                    text: i18n("Show prompt")
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    onClicked: usedPromptDialog.open()
                 }
                 CopyMarkdownButton {
                     markdown: page.claudeResult.text ?? ""

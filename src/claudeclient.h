@@ -38,6 +38,12 @@ public:
     Q_INVOKABLE QString run(const QVariantMap &request);
     Q_INVOKABLE QVariantMap result(const QString &owner, const QString &repo, int number) const;
     Q_INVOKABLE void check();
+    // kind "analyze" or "review"; prompt() is the user's setting, or the default
+    Q_INVOKABLE static QString defaultPrompt(const QString &kind);
+    Q_INVOKABLE QString prompt(const QString &kind) const;
+    Q_INVOKABLE bool customPrompt(const QString &kind) const;
+    // text equal to the default clears the setting, so later default changes arrive
+    Q_INVOKABLE void setPrompt(const QString &kind, const QString &text);
 
 Q_SIGNALS:
     void settingsChanged();

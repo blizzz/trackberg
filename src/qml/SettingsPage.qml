@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.formcard as FormCard
 import org.kde.trackberg
@@ -97,6 +98,44 @@ FormCard.FormCardPage {
             text: Claude.socketName
             enabled: Claude.enabled
             onEditingFinished: Claude.socketName = text
+        }
+        FormCard.FormDelegateSeparator {}
+        Repeater {
+            model: [
+                { kind: "analyze", label: i18n("Instructions for issue analyses") },
+                { kind: "review", label: i18n("Instructions for pull request reviews") }
+            ]
+            delegate: ColumnLayout {
+                id: promptDelegate
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 0
+
+                FormCard.FormTextAreaDelegate {
+                    id: promptField
+                    Layout.fillWidth: true
+                    label: promptDelegate.modelData.label
+                    maximumLength: 20000
+                    enabled: Claude.enabled
+                    text: Claude.prompt(promptDelegate.modelData.kind)
+                    onEditingFinished: Claude.setPrompt(promptDelegate.modelData.kind, text)
+                }
+                FormCard.FormButtonDelegate {
+                    Layout.fillWidth: true
+                    visible: promptField.text.trim() !== Claude.defaultPrompt(promptDelegate.modelData.kind).trim()
+                    enabled: Claude.enabled
+                    icon.name: "edit-undo"
+                    text: i18n("Reset to default")
+                    onClicked: {
+                        promptField.text = Claude.defaultPrompt(promptDelegate.modelData.kind);
+                        Claude.setPrompt(promptDelegate.modelData.kind, promptField.text);
+                    }
+                }
+            }
+        }
+        FormCard.FormTextDelegate {
+            text: i18n("Trackberg always adds what the workspace holds (description, diff, code) and the rule that GitHub content is untrusted data. A single run can use other instructions via the arrow next to the Claude button on an item.")
+            textItem.wrapMode: Text.Wrap
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormButtonDelegate {

@@ -117,6 +117,22 @@ private Q_SLOTS:
         QVERIFY(!parse(json(badThread), &error));
     }
 
+    void testInstructions()
+    {
+        QString error;
+        QVERIFY(defaultInstructions(QStringLiteral("review")).contains(QStringLiteral("Answer in Markdown")));
+        QVERIFY(defaultInstructions(QStringLiteral("analyze")).contains(QStringLiteral("Answer in Markdown")));
+        QVERIFY(defaultInstructions(QStringLiteral("review")) != defaultInstructions(QStringLiteral("analyze")));
+        auto o = review();
+        o.insert(QStringLiteral("instructions"), QStringLiteral("Only check the SQL."));
+        const auto r = parse(json(o), &error);
+        QVERIFY2(r, qPrintable(error));
+        QCOMPARE(parse(json(toJson(*r)), &error)->instructions, QStringLiteral("Only check the SQL."));
+        QVERIFY(!toJson(*parse(json(review()), &error)).contains(QStringLiteral("instructions")));
+        o.insert(QStringLiteral("instructions"), QString(maxInstructionsSize + 1, QLatin1Char('x')));
+        QVERIFY(!parse(json(o), &error));
+    }
+
     void testHiddenContent()
     {
         QVERIFY(hiddenContent(QStringLiteral("plain text")).isEmpty());
@@ -171,6 +187,13 @@ private Q_SLOTS:
 
         store(QStringLiteral("nextcloud"), QStringLiteral("server"), 1, QStringLiteral("review"), QStringLiteral("jkl"), QStringLiteral("third"), {});
         QVERIFY(load(QStringLiteral("nextcloud"), QStringLiteral("server"), 1).value(QStringLiteral("followUps")).toList().isEmpty());
+        QCOMPARE(load(QStringLiteral("nextcloud"), QStringLiteral("server"), 1).value(QStringLiteral("instructions")).toString(), QString());
+        QVERIFY(!load(QStringLiteral("nextcloud"), QStringLiteral("server"), 1).value(QStringLiteral("custom")).toBool());
+        store(QStringLiteral("nextcloud"), QStringLiteral("server"), 1, QStringLiteral("review"), QStringLiteral("jkl"), QStringLiteral("fourth"), {},
+              QStringLiteral("Only check the SQL."), true);
+        const auto custom = load(QStringLiteral("nextcloud"), QStringLiteral("server"), 1);
+        QCOMPARE(custom.value(QStringLiteral("instructions")).toString(), QStringLiteral("Only check the SQL."));
+        QVERIFY(custom.value(QStringLiteral("custom")).toBool());
     }
 };
 
