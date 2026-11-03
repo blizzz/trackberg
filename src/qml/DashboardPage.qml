@@ -55,16 +55,19 @@ Kirigami.Page {
         property string login
         property var values: []
         property bool bold
-        CategoryBadge {
-            login: contributorRow.login
-        }
-        QQC2.Label {
-            id: authorLabel
+        RowLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: Kirigami.Units.gridUnit * 6
             Layout.minimumWidth: Kirigami.Units.gridUnit * 2
-            font.bold: contributorRow.bold
-            elide: Text.ElideRight
+            CategoryBadge {
+                login: contributorRow.login
+            }
+            QQC2.Label {
+                id: authorLabel
+                Layout.fillWidth: true
+                font.bold: contributorRow.bold
+                elide: Text.ElideRight
+            }
         }
         Repeater {
             model: parent.values

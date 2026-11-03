@@ -8,6 +8,7 @@ Kirigami.AbstractCard {
     default property alias content: column.data
 
     Layout.fillWidth: true
+    Layout.fillHeight: true
 
     contentItem: Item {
         implicitHeight: column.implicitHeight

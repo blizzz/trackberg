@@ -3,7 +3,12 @@ add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp inbox.cpp c
 target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql)
 target_include_directories(trackbergcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-qt_add_executable(trackberg main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp markdowntools.cpp notificationclient.cpp notifier.cpp inboxmodel.cpp claudeclient.cpp clipboard.h)
+set(trackberg_SRCS main.cpp githubclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp markdowntools.cpp notificationclient.cpp notifier.cpp inboxmodel.cpp claudeclient.cpp clipboard.h)
+if(ANDROID)
+    qt_add_executable(trackberg ${trackberg_SRCS})
+else()
+    add_executable(trackberg ${trackberg_SRCS})
+endif()
 
 qt_add_qml_module(trackberg
     URI org.kde.trackberg
