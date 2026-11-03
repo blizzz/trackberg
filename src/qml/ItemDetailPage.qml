@@ -265,17 +265,32 @@ Kirigami.ScrollablePage {
         Kirigami.AbstractCard {
             Layout.fillWidth: true
             visible: !!page.claudeResult.text
-            header: QQC2.Label {
-                wrapMode: Text.Wrap
-                color: Kirigami.Theme.disabledTextColor
-                text: {
-                    const parts = [page.claudeResult.kind === "review" ? i18n("Claude review") : i18n("Claude analysis"),
-                                   new Date((page.claudeResult.createdAt ?? 0) * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat),
-                                   i18n("AI-generated, verify before acting")];
-                    if (page.details.headRefOid && page.claudeResult.headOid && page.details.headRefOid !== page.claudeResult.headOid) {
-                        parts.push(i18n("outdated: there are new commits"));
+            header: RowLayout {
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Kirigami.Theme.disabledTextColor
+                    text: {
+                        const parts = [page.claudeResult.kind === "review" ? i18n("Claude review") : i18n("Claude analysis"),
+                                       new Date((page.claudeResult.createdAt ?? 0) * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat),
+                                       i18n("AI-generated, verify before acting")];
+                        if (page.details.headRefOid && page.claudeResult.headOid && page.details.headRefOid !== page.claudeResult.headOid) {
+                            parts.push(i18n("outdated: there are new commits"));
+                        }
+                        return parts.join(" · ");
                     }
-                    return parts.join(" · ");
+                }
+                QQC2.ToolButton {
+                    icon.name: "edit-copy"
+                    text: i18n("Copy Markdown")
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    onClicked: {
+                        Clipboard.copy(page.claudeResult.text);
+                        page.QQC2.ApplicationWindow.window.showPassiveNotification(i18n("Markdown copied"));
+                    }
                 }
             }
             contentItem: Kirigami.SelectableLabel {
