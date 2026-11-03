@@ -296,6 +296,7 @@ Kirigami.Page {
                     Layout.fillWidth: true
                     visible: page.repoIds.length > 0
                     columns: page.width > Kirigami.Units.gridUnit * 50 ? 2 : 1
+                    uniformCellWidths: true
                     columnSpacing: Kirigami.Units.largeSpacing
                     rowSpacing: Kirigami.Units.largeSpacing
 
