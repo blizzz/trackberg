@@ -123,6 +123,18 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
         }
         r.files << file;
     }
+    r.question = str(o, "question");
+    r.previous = str(o, "previous");
+    for (const auto &v : o.value(QLatin1String("thread")).toArray()) {
+        const auto t = v.toObject();
+        if (!t.value(QLatin1String("question")).isString() || !t.value(QLatin1String("answer")).isString()) {
+            return fail(QStringLiteral("invalid thread"));
+        }
+        r.thread << t.toVariantMap();
+    }
+    if (r.question.trimmed().isEmpty() ? (!r.previous.isEmpty() || !r.thread.isEmpty()) : r.previous.isEmpty()) {
+        return fail(QStringLiteral("a follow-up needs a question and the earlier result"));
+    }
     return r;
 }
 
@@ -156,6 +168,11 @@ QJsonObject toJson(const Request &r)
         files << file;
     }
     o.insert(QStringLiteral("files"), files);
+    if (!r.question.isEmpty()) {
+        o.insert(QStringLiteral("question"), r.question);
+        o.insert(QStringLiteral("previous"), r.previous);
+        o.insert(QStringLiteral("thread"), toArray(r.thread));
+    }
     return o;
 }
 
@@ -218,6 +235,24 @@ void store(const QString &owner, const QString &repo, int number, const QString 
     q.addBindValue(text);
     q.addBindValue(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(warnings)).toJson(QJsonDocument::Compact)));
     q.exec();
+    q.prepare(QStringLiteral("DELETE FROM analysis_followups WHERE repo_owner = ? AND repo_name = ? AND number = ?"));
+    q.addBindValue(owner);
+    q.addBindValue(repo);
+    q.addBindValue(number);
+    q.exec();
+}
+
+void storeFollowUp(const QString &owner, const QString &repo, int number, const QString &headOid, const QString &question, const QString &answer, const QStringList &warnings)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("INSERT INTO analysis_followups (repo_owner, repo_name, number, seq, created_at, head_oid, question, answer, warnings)"
+                             " SELECT ?, ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ? FROM analysis_followups WHERE repo_owner = ? AND repo_name = ? AND number = ?"));
+    for (const QVariant &v : {QVariant(owner), QVariant(repo), QVariant(number), QVariant(QDateTime::currentSecsSinceEpoch()), QVariant(headOid), QVariant(question),
+                              QVariant(answer), QVariant(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(warnings)).toJson(QJsonDocument::Compact))),
+                              QVariant(owner), QVariant(repo), QVariant(number)}) {
+        q.addBindValue(v);
+    }
+    q.exec();
 }
 
 QVariantMap load(const QString &owner, const QString &repo, int number)
@@ -230,12 +265,30 @@ QVariantMap load(const QString &owner, const QString &repo, int number)
     if (!q.exec() || !q.next()) {
         return {};
     }
-    return {
+    QVariantMap result{
         {QStringLiteral("kind"), q.value(0)},
         {QStringLiteral("createdAt"), q.value(1)},
         {QStringLiteral("headOid"), q.value(2)},
         {QStringLiteral("text"), q.value(3)},
         {QStringLiteral("warnings"), QJsonDocument::fromJson(q.value(4).toByteArray()).array().toVariantList()},
     };
+    q.prepare(QStringLiteral("SELECT question, answer, created_at, head_oid, warnings FROM analysis_followups WHERE repo_owner = ? AND repo_name = ? AND number = ? ORDER BY seq"));
+    q.addBindValue(owner);
+    q.addBindValue(repo);
+    q.addBindValue(number);
+    QVariantList followUps;
+    if (q.exec()) {
+        while (q.next()) {
+            followUps << QVariantMap{
+                {QStringLiteral("question"), q.value(0)},
+                {QStringLiteral("answer"), q.value(1)},
+                {QStringLiteral("createdAt"), q.value(2)},
+                {QStringLiteral("headOid"), q.value(3)},
+                {QStringLiteral("warnings"), QJsonDocument::fromJson(q.value(4).toByteArray()).array().toVariantList()},
+            };
+        }
+    }
+    result.insert(QStringLiteral("followUps"), followUps);
+    return result;
 }
 }

@@ -89,6 +89,34 @@ private Q_SLOTS:
         QVERIFY(!parse(QByteArray(maxRequestSize + 1, ' '), &error));
     }
 
+    void testFollowUpParse()
+    {
+        QString error;
+        auto o = review();
+        o.insert(QStringLiteral("question"), QStringLiteral("Why?"));
+        o.insert(QStringLiteral("previous"), QStringLiteral("the review"));
+        o.insert(QStringLiteral("thread"), QJsonArray{QJsonObject{{QStringLiteral("question"), QStringLiteral("q1")}, {QStringLiteral("answer"), QStringLiteral("a1")}}});
+        const auto r = parse(json(o), &error);
+        QVERIFY2(r, qPrintable(error));
+        const auto again = parse(json(toJson(*r)), &error);
+        QVERIFY2(again, qPrintable(error));
+        QCOMPARE(again->question, QStringLiteral("Why?"));
+        QCOMPARE(again->previous, QStringLiteral("the review"));
+        QCOMPARE(again->thread.size(), 1);
+        QCOMPARE(again->thread.first().value(QStringLiteral("answer")).toString(), QStringLiteral("a1"));
+        QVERIFY(!toJson(*parse(json(review()), &error)).contains(QStringLiteral("question")));
+
+        auto noPrevious = o;
+        noPrevious.remove(QStringLiteral("previous"));
+        QVERIFY(!parse(json(noPrevious), &error));
+        auto noQuestion = o;
+        noQuestion.insert(QStringLiteral("question"), QStringLiteral("  "));
+        QVERIFY(!parse(json(noQuestion), &error));
+        auto badThread = o;
+        badThread.insert(QStringLiteral("thread"), QJsonArray{QJsonObject{{QStringLiteral("question"), QStringLiteral("q1")}}});
+        QVERIFY(!parse(json(badThread), &error));
+    }
+
     void testHiddenContent()
     {
         QVERIFY(hiddenContent(QStringLiteral("plain text")).isEmpty());
@@ -129,6 +157,20 @@ private Q_SLOTS:
         QCOMPARE(result.value(QStringLiteral("headOid")).toString(), QStringLiteral("def"));
         QCOMPARE(result.value(QStringLiteral("warnings")).toStringList(), QStringList{QStringLiteral("HTML comments")});
         QVERIFY(result.value(QStringLiteral("createdAt")).toLongLong() > 0);
+        QVERIFY(result.value(QStringLiteral("followUps")).toList().isEmpty());
+
+        storeFollowUp(QStringLiteral("nextcloud"), QStringLiteral("server"), 1, QStringLiteral("def"), QStringLiteral("q1"), QStringLiteral("a1"), {});
+        storeFollowUp(QStringLiteral("Nextcloud"), QStringLiteral("Server"), 1, QStringLiteral("ghi"), QStringLiteral("q2"), QStringLiteral("a2"), {QStringLiteral("x")});
+        storeFollowUp(QStringLiteral("nextcloud"), QStringLiteral("server"), 2, QStringLiteral("def"), QStringLiteral("other"), QStringLiteral("item"), {});
+        const auto thread = load(QStringLiteral("nextcloud"), QStringLiteral("server"), 1).value(QStringLiteral("followUps")).toList();
+        QCOMPARE(thread.size(), 2);
+        QCOMPARE(thread.at(0).toMap().value(QStringLiteral("question")).toString(), QStringLiteral("q1"));
+        QCOMPARE(thread.at(1).toMap().value(QStringLiteral("answer")).toString(), QStringLiteral("a2"));
+        QCOMPARE(thread.at(1).toMap().value(QStringLiteral("headOid")).toString(), QStringLiteral("ghi"));
+        QCOMPARE(thread.at(1).toMap().value(QStringLiteral("warnings")).toStringList(), QStringList{QStringLiteral("x")});
+
+        store(QStringLiteral("nextcloud"), QStringLiteral("server"), 1, QStringLiteral("review"), QStringLiteral("jkl"), QStringLiteral("third"), {});
+        QVERIFY(load(QStringLiteral("nextcloud"), QStringLiteral("server"), 1).value(QStringLiteral("followUps")).toList().isEmpty());
     }
 };
 

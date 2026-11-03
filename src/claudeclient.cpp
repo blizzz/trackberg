@@ -168,8 +168,19 @@ QCoro::Task<> ClaudeClient::work()
             setJob(k, QStringLiteral("error"), reply.error);
             continue;
         }
-        ClaudeCore::store(owner, repo, number, request.value(QStringLiteral("kind")).toString(), reply.data.value(QStringLiteral("headOid")).toString(),
-                          reply.data.value(QStringLiteral("text")).toString(), reply.data.value(QStringLiteral("warnings")).toVariant().toStringList());
+        const QString question = request.value(QStringLiteral("question")).toString();
+        const QString headOid = reply.data.value(QStringLiteral("headOid")).toString();
+        const QString text = reply.data.value(QStringLiteral("text")).toString();
+        const QStringList warnings = reply.data.value(QStringLiteral("warnings")).toVariant().toStringList();
+        if (question.isEmpty()) {
+            ClaudeCore::store(owner, repo, number, request.value(QStringLiteral("kind")).toString(), headOid, text, warnings);
+        } else if (reply.data.value(QStringLiteral("followUp")).toBool()) {
+            ClaudeCore::storeFollowUp(owner, repo, number, headOid, question, text, warnings);
+        } else {
+            // an older service ignores the question and reviews again
+            setJob(k, QStringLiteral("error"), i18n("The Claude account runs an older trackberg-claude that cannot answer questions. Update it there."));
+            continue;
+        }
         setJob(k, {});
         Q_EMIT finished(owner, repo, number);
     }

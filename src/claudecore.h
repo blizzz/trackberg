@@ -36,6 +36,10 @@ struct Request {
     QList<QVariantMap> reviews;
     QList<File> files;
     bool filesTruncated = false;
+    // a follow-up question about the earlier result `previous`, after the questions and answers in `thread`
+    QString question;
+    QString previous;
+    QList<QVariantMap> thread;
 };
 
 bool validName(const QString &name);
@@ -53,7 +57,9 @@ std::optional<uid_t> peerUid(int fd);
 // a number, or a user name known to this system
 std::optional<uid_t> resolveUid(const QString &user);
 
+// starts a new thread: earlier follow-ups of the item are removed
 void store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings);
-// kind, createdAt (unix seconds), headOid, text, warnings; empty when there is none
+void storeFollowUp(const QString &owner, const QString &repo, int number, const QString &headOid, const QString &question, const QString &answer, const QStringList &warnings);
+// kind, createdAt (unix seconds), headOid, text, warnings, followUps (question, answer, createdAt, headOid, warnings); empty when there is none
 QVariantMap load(const QString &owner, const QString &repo, int number);
 }

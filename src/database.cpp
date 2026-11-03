@@ -68,6 +68,11 @@ bool Database::migrate(QSqlDatabase db)
             "ALTER TABLE repos ADD COLUMN drafts_done INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE views ADD COLUMN hide_drafts INTEGER NOT NULL DEFAULT 0",
         },
+        {
+            "CREATE TABLE analysis_followups (repo_owner TEXT NOT NULL COLLATE NOCASE, repo_name TEXT NOT NULL COLLATE NOCASE, number INTEGER NOT NULL,"
+            " seq INTEGER NOT NULL, created_at INTEGER NOT NULL, head_oid TEXT NOT NULL DEFAULT '', question TEXT NOT NULL, answer TEXT NOT NULL,"
+            " warnings TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(repo_owner, repo_name, number, seq))",
+        },
     };
 
     QSqlQuery q(db);

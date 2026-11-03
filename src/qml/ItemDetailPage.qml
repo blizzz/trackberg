@@ -28,6 +28,30 @@ Kirigami.ScrollablePage {
     property var claudeRequest: null
     property bool preparingClaude: false
     property string claudeError
+    property string claudeQuestion
+    readonly property var followUps: claudeResult.followUps ?? []
+
+    component ClaudeAnswer: Kirigami.SelectableLabel {
+        font: Kirigami.Theme.defaultFont
+        textFormat: TextEdit.RichText
+        wrapMode: Text.Wrap
+        onLinkActivated: link => page.openClaudeLink(link)
+    }
+
+    component CopyMarkdownButton: QQC2.ToolButton {
+        property string markdown
+        Layout.alignment: Qt.AlignTop
+        icon.name: "edit-copy"
+        text: i18n("Copy Markdown")
+        display: QQC2.AbstractButton.IconOnly
+        QQC2.ToolTip.text: text
+        QQC2.ToolTip.visible: hovered
+        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        onClicked: {
+            Clipboard.copy(markdown);
+            page.QQC2.ApplicationWindow.window.showPassiveNotification(i18n("Markdown copied"));
+        }
+    }
 
     function withPlaceholders(markdown) {
         return Markdown.withoutRemoteImages(markdown, localImages, i18nc("placeholder for a remote image, %1 is its description", "Load image: %1", "%1"));
@@ -97,6 +121,8 @@ Kirigami.ScrollablePage {
         target: Claude
         function onFinished(owner, repo, number) {
             if (Claude.key(owner, repo, number) === page.claudeKey) {
+                page.claudeQuestion = "";
+                questionField.text = "";
                 page.loadClaudeResult();
             }
         }
@@ -106,11 +132,12 @@ Kirigami.ScrollablePage {
         page.claudeResult = page.details.owner ? Claude.result(page.details.owner, page.details.name, page.number) : {};
     }
 
-    function startClaude() {
+    function startClaude(question) {
         page.claudeError = "";
+        page.claudeQuestion = question ?? "";
         const d = page.details;
         const request = {
-            kind: page.isPr ? "review" : "analyze",
+            kind: question ? page.claudeResult.kind : (page.isPr ? "review" : "analyze"),
             owner: d.owner,
             repo: d.name,
             number: page.number,
@@ -123,6 +150,11 @@ Kirigami.ScrollablePage {
             baseOid: d.baseRefOid ?? "",
             headOid: d.headRefOid ?? ""
         };
+        if (question) {
+            request.question = question;
+            request.previous = page.claudeResult.text;
+            request.thread = page.followUps.map(f => ({ question: f.question, answer: f.answer }));
+        }
         // the Claude account cannot clone private repositories, so the changed files travel with the request
         if (page.isPr && d.isPrivate) {
             page.claudeRequest = request;
@@ -169,6 +201,7 @@ Kirigami.ScrollablePage {
             icon.name: "tools-wizard"
             text: page.isPr ? (page.claudeResult.text ? i18n("Review again with Claude") : i18n("Review with Claude"))
                             : (page.claudeResult.text ? i18n("Analyze again with Claude") : i18n("Analyze with Claude"))
+            tooltip: page.followUps.length > 0 ? i18n("Starts over: the follow-up questions and answers are discarded") : ""
             onTriggered: page.startClaude()
         },
         Kirigami.Action {
@@ -243,6 +276,7 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.Wrap
                 text: page.preparingClaude ? i18n("Fetching the changed files…")
                     : page.claudeJob?.state === "queued" ? i18n("Waiting for Claude…")
+                    : page.claudeQuestion ? i18n("Claude is answering. This can take several minutes.")
                     : page.isPr ? i18n("Claude is reviewing. This can take several minutes; you can leave this page.")
                     : i18n("Claude is analysing. This can take several minutes; you can leave this page.")
             }
@@ -280,25 +314,82 @@ Kirigami.ScrollablePage {
                         return parts.join(" · ");
                     }
                 }
-                QQC2.ToolButton {
-                    icon.name: "edit-copy"
-                    text: i18n("Copy Markdown")
-                    display: QQC2.AbstractButton.IconOnly
-                    QQC2.ToolTip.text: text
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    onClicked: {
-                        Clipboard.copy(page.claudeResult.text);
-                        page.QQC2.ApplicationWindow.window.showPassiveNotification(i18n("Markdown copied"));
+                CopyMarkdownButton {
+                    markdown: page.claudeResult.text ?? ""
+                }
+            }
+            contentItem: ClaudeAnswer {
+                text: Markdown.toHtml(page.withPlaceholders(page.claudeResult.text ?? ""))
+            }
+        }
+
+        Repeater {
+            model: page.claudeResult.text ? page.followUps : []
+            delegate: ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit
+                spacing: Kirigami.Units.smallSpacing
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    font.bold: true
+                    text: modelData.question
+                }
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    // every follow-up checks the same content again, so only new findings are shown
+                    visible: (modelData.warnings ?? []).length > 0 && (modelData.warnings ?? []).join() !== (page.claudeResult.warnings ?? []).join()
+                    type: Kirigami.MessageType.Warning
+                    text: i18n("The content contains %1, which GitHub does not show but Claude reads. Check it for hidden instructions.", (modelData.warnings ?? []).join(", "))
+                }
+                Kirigami.AbstractCard {
+                    Layout.fillWidth: true
+                    header: RowLayout {
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: Kirigami.Theme.disabledTextColor
+                            text: new Date((modelData.createdAt ?? 0) * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat)
+                        }
+                        CopyMarkdownButton {
+                            markdown: modelData.answer
+                        }
+                    }
+                    contentItem: ClaudeAnswer {
+                        text: Markdown.toHtml(page.withPlaceholders(modelData.answer))
                     }
                 }
             }
-            contentItem: Kirigami.SelectableLabel {
-                font: Kirigami.Theme.defaultFont
-                textFormat: TextEdit.RichText
-                wrapMode: Text.Wrap
-                text: Markdown.toHtml(page.withPlaceholders(page.claudeResult.text ?? ""))
-                onLinkActivated: link => page.openClaudeLink(link)
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.gridUnit
+            visible: Claude.enabled && !!page.claudeResult.text
+
+            QQC2.TextArea {
+                id: questionField
+                Layout.fillWidth: true
+                enabled: !page.claudeBusy
+                wrapMode: TextEdit.Wrap
+                placeholderText: i18n("Ask Claude a follow-up question (Ctrl+Return sends)")
+                Keys.onPressed: event => {
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
+                        askButton.clicked();
+                        event.accepted = true;
+                    }
+                }
+            }
+            QQC2.Button {
+                id: askButton
+                Layout.alignment: Qt.AlignBottom
+                icon.name: "document-send"
+                text: i18n("Ask")
+                enabled: !page.claudeBusy && questionField.text.trim() !== ""
+                onClicked: if (enabled) page.startClaude(questionField.text.trim())
             }
         }
 
