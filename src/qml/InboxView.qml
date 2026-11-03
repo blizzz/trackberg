@@ -421,7 +421,7 @@ ColumnLayout {
                     icon.name: Notifier.hasToken ? "checkmark" : "notifications"
                     text: !Notifier.hasToken ? i18n("Set a notifications token in the settings")
                         : inbox.totalCount > 0 ? i18n("No notifications match")
-                        : i18n("No unread notifications")
+                        : i18n("No notifications")
                 }
 
                 delegate: QQC2.ItemDelegate {
@@ -519,7 +519,7 @@ ColumnLayout {
                                         - (badge.visible ? badge.width + titleRow.spacing : 0)
                                         - (typeChip.visible ? typeChip.width + titleRow.spacing : 0)
                                     text: row.model.title
-                                    font.bold: true
+                                    font.bold: row.model.unread
                                     elide: Text.ElideRight
                                 }
                                 Kirigami.Icon {
@@ -591,7 +591,8 @@ ColumnLayout {
                         }
                         QQC2.ToolButton {
                             focusPolicy: Qt.NoFocus
-                            enabled: !row.pending
+                            enabled: !row.pending && row.model.unread
+                            opacity: row.model.unread ? 1 : 0
                             icon.name: "mail-mark-read"
                             text: i18n("Mark as read (Shift+I)")
                             display: QQC2.AbstractButton.IconOnly

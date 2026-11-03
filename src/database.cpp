@@ -77,6 +77,10 @@ bool Database::migrate(QSqlDatabase db)
             "ALTER TABLE analyses ADD COLUMN instructions TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE analyses ADD COLUMN custom INTEGER NOT NULL DEFAULT 0",
         },
+        {
+            "ALTER TABLE notifications ADD COLUMN unread INTEGER NOT NULL DEFAULT 1",
+            "CREATE TABLE notifications_done (thread_id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL)",
+        },
     };
 
     QSqlQuery q(db);

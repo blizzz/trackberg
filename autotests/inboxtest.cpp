@@ -63,6 +63,10 @@ private Q_SLOTS:
         QVERIFY(match(pr, "reason:review_requested"));
         QVERIFY(!match(pr, "reason:mention"));
         QVERIFY(match(pr, "is:pr is:unread"));
+        pr.unread = false;
+        QVERIFY(!match(pr, "is:unread"));
+        QVERIFY(match(pr, "-is:unread"));
+        pr.unread = true;
         QVERIFY(!match(pr, "is:issue"));
         QVERIFY(match(pr, "thing"));
         QVERIFY(!match(pr, "other"));
@@ -318,8 +322,26 @@ private Q_SLOTS:
         // a thread missing from the next poll is gone
         QVERIFY(replaceAll(db, {b}));
         QCOMPARE(load(db).size(), 1);
-        QVERIFY(remove(db, QStringLiteral("2")));
+        QVERIFY(load(db).first().unread);
+
+        // read stays listed, done is hidden until newer activity, and survives a poll
+        QVERIFY(markRead(db, QStringLiteral("2")));
+        QVERIFY(!load(db).first().unread);
+        QVERIFY(markDone(db, {QStringLiteral("2")}));
         QVERIFY(load(db).isEmpty());
+        b.unread = false;
+        QVERIFY(replaceAll(db, {b}));
+        QVERIFY(load(db).isEmpty());
+        b.updated = 30;
+        b.unread = true;
+        QVERIFY(replaceAll(db, {b}));
+        QCOMPARE(load(db).size(), 1);
+
+        // a done thread that left GitHub's list is forgotten
+        QVERIFY(markDone(db, {QStringLiteral("2")}));
+        QVERIFY(replaceAll(db, {}));
+        QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM notifications_done")) && q.next());
+        QCOMPARE(q.value(0).toInt(), 0);
     }
 };
 

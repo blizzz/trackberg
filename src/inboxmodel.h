@@ -38,6 +38,7 @@ public:
         IsBotRole,
         LabelsRole,
         UrlRole,
+        UnreadRole,
     };
 
     explicit InboxModel(QObject *parent = nullptr);

@@ -22,6 +22,7 @@ struct Thread {
     QString title;
     QString reason;
     qint64 updated = 0;
+    bool unread = true;
     // from the synced items, only when the repo is in a bucket
     int repoId = 0;
     bool known = false;
@@ -86,6 +87,8 @@ struct Diff {
 Diff diff(const QStringList &from, const QStringList &to);
 
 bool replaceAll(const QSqlDatabase &db, const QList<Thread> &threads);
-bool remove(const QSqlDatabase &db, const QString &threadId);
+// hidden by load() until GitHub reports newer activity on the thread
+bool markDone(const QSqlDatabase &db, const QStringList &threadIds);
+bool markRead(const QSqlDatabase &db, const QString &threadId);
 QList<Thread> load(const QSqlDatabase &db);
 }

@@ -60,7 +60,7 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("PRAGMA user_version")) && q.next());
-        QCOMPARE(q.value(0).toInt(), 11);
+        QCOMPARE(q.value(0).toInt(), 12);
         QVERIFY(q.exec(QStringLiteral("SELECT is_draft FROM items")));
         QVERIFY(q.exec(QStringLiteral("SELECT drafts_done FROM repos")));
         QVERIFY(q.exec(QStringLiteral("SELECT hide_drafts FROM views")));

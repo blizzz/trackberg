@@ -222,6 +222,8 @@ QVariant InboxModel::data(const QModelIndex &index, int role) const
         return t.labels;
     case UrlRole:
         return Inbox::htmlUrl(t);
+    case UnreadRole:
+        return t.unread;
     }
     return {};
 }
@@ -244,5 +246,6 @@ QHash<int, QByteArray> InboxModel::roleNames() const
         {IsBotRole, "isBot"},
         {LabelsRole, "labels"},
         {UrlRole, "url"},
+        {UnreadRole, "unread"},
     };
 }

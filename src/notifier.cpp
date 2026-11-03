@@ -5,6 +5,8 @@
 #include <KLocalizedString>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QDateTime>
+#include <QSettings>
 #include <QSqlDatabase>
 #include <QTime>
 #include <qt6keychain/keychain.h>
@@ -111,9 +113,13 @@ void Notifier::setStatus(const QString &status, const QString &error)
 void Notifier::reloadCounts()
 {
     const auto threads = Inbox::load(QSqlDatabase::database());
-    m_total = threads.size();
+    m_total = 0;
     m_repoCounts.clear();
     for (const auto &t : threads) {
+        if (!t.unread) {
+            continue;
+        }
+        ++m_total;
         if (t.repoId > 0) {
             const auto key = QString::number(t.repoId);
             m_repoCounts.insert(key, m_repoCounts.value(key).toInt() + 1);
@@ -154,7 +160,7 @@ QCoro::Task<> Notifier::poll()
     Q_EMIT runningChanged();
     const int workersAtStart = m_workers;
     QList<Inbox::Thread> threads;
-    QUrl url(api + QStringLiteral("?per_page=50"));
+    QUrl url(api + QStringLiteral("?all=true&per_page=50"));
     QString error;
     int pollInterval = 0;
     while (url.isValid() && !url.isEmpty()) {
@@ -191,6 +197,20 @@ QCoro::Task<> Notifier::poll()
     if (!Inbox::replaceAll(QSqlDatabase::database(), threads)) {
         setStatus({}, i18n("Cannot store notifications"));
         co_return;
+    }
+    // GitHub cannot tell read from done: older read threads count as done once, newer ones show up
+    QSettings settings;
+    if (!settings.value(QStringLiteral("Notifications/readBaseline")).toBool()) {
+        const qint64 cutoff = QDateTime::currentSecsSinceEpoch() - 7 * 24 * 3600;
+        QStringList old;
+        for (const auto &t : std::as_const(threads)) {
+            if (!t.unread && t.updated < cutoff) {
+                old << t.id;
+            }
+        }
+        if (Inbox::markDone(QSqlDatabase::database(), old)) {
+            settings.setValue(QStringLiteral("Notifications/readBaseline"), true);
+        }
     }
     reloadCounts();
     setStatus(i18n("Notifications updated at %1", time));
@@ -258,7 +278,11 @@ QCoro::Task<> Notifier::worker()
             reply = co_await m_client.request(job.action == Action::Read ? "PATCH" : "DELETE", thread);
         }
         if (reply.error.isEmpty()) {
-            Inbox::remove(QSqlDatabase::database(), job.id);
+            if (job.action == Action::Read) {
+                Inbox::markRead(QSqlDatabase::database(), job.id);
+            } else {
+                Inbox::markDone(QSqlDatabase::database(), {job.id});
+            }
             m_actedDuringPoll = m_running;
             if (!m_countsTimer.isActive()) {
                 m_countsTimer.start();
