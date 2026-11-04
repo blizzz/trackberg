@@ -31,7 +31,7 @@ Kirigami.ScrollablePage {
     property string claudeQuestion
     readonly property var followUps: claudeResult.followUps ?? []
 
-    component ClaudeAnswer: Kirigami.SelectableLabel {
+    component ClaudeAnswer: LinkLabel {
         font: Kirigami.Theme.defaultFont
         textFormat: TextEdit.RichText
         wrapMode: Text.Wrap
@@ -511,7 +511,7 @@ Kirigami.ScrollablePage {
         Kirigami.AbstractCard {
             Layout.fillWidth: true
             visible: page.details.body !== undefined
-            contentItem: Kirigami.SelectableLabel {
+            contentItem: LinkLabel {
                 id: bodyLabel
                 font: Kirigami.Theme.defaultFont
                 textFormat: TextEdit.RichText
@@ -556,7 +556,7 @@ Kirigami.ScrollablePage {
                         font.bold: true
                         text: `${modelData.author?.login ?? "ghost"} · ${page.dateTime(modelData.createdAt)}`
                     }
-                    Kirigami.SelectableLabel {
+                    LinkLabel {
                         font: Kirigami.Theme.defaultFont
                         Layout.fillWidth: true
                         textFormat: TextEdit.RichText

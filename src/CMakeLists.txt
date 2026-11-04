@@ -34,6 +34,7 @@ qt_add_qml_module(trackberg
         qml/CountLabel.qml
         qml/PullToRefresh.qml
         qml/Card.qml
+        qml/LinkLabel.qml
 )
 
 target_link_libraries(trackberg PRIVATE
