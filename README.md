@@ -25,7 +25,18 @@ Data is cached in `~/.local/share/trackberg/trackberg.sqlite`. The first sync fe
 
 Trackberg runs as a single instance and handles `trackberg://inbox` links: they bring the running window to the front (or start Trackberg) and show the inbox. Other `trackberg://` links are ignored.
 
-With [Tampermonkey](https://www.tampermonkey.net/) in Firefox, install `extras/trackberg-notifications.user.js` (open the raw file, or paste it into a new script). It sends every `github.com/notifications` page to Trackberg: typed or bookmarked URLs, and clicks on links to it (like the bell) without leaving the current page. A tab opened just for the notifications closes again. Firefox asks once whether github.com may open Trackberg links; allow it permanently.
+The link handler comes from the desktop file (`MimeType=x-scheme-handler/trackberg`). After installing it, refresh the desktop database and check the default handler:
+
+```sh
+update-desktop-database /usr/local/share/applications    # as root, for the install prefix
+xdg-mime query default x-scheme-handler/trackberg         # should print org.kde.trackberg.desktop
+xdg-mime default org.kde.trackberg.desktop x-scheme-handler/trackberg   # only if it does not
+xdg-open trackberg://inbox                                 # test: shows the inbox
+```
+
+Restart a Trackberg that was running before the update, otherwise it cannot receive the link.
+
+With [Tampermonkey](https://www.tampermonkey.net/) in Firefox, install `extras/trackberg-notifications.user.js` (open the raw file, or create a new script and paste its content). It sends every `github.com/notifications` page to Trackberg: typed or bookmarked URLs, and clicks on links to it (like the bell) without leaving the current page. A tab opened just for the notifications closes again. Firefox asks once whether github.com may open Trackberg links; allow it permanently.
 
 ## Claude Code analyses and reviews (optional)
 
