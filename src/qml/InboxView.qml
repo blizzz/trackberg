@@ -591,17 +591,6 @@ ColumnLayout {
                         }
                         QQC2.ToolButton {
                             focusPolicy: Qt.NoFocus
-                            enabled: !row.pending && row.model.unread
-                            opacity: row.model.unread ? 1 : 0
-                            icon.name: "mail-mark-read"
-                            text: i18n("Mark as read (Shift+I)")
-                            display: QQC2.AbstractButton.IconOnly
-                            QQC2.ToolTip.text: text
-                            QQC2.ToolTip.visible: hovered
-                            onClicked: Notifier.markRead([row.model.threadId])
-                        }
-                        QQC2.ToolButton {
-                            focusPolicy: Qt.NoFocus
                             enabled: !row.pending
                             icon.name: "checkmark"
                             text: i18n("Done (E)")
