@@ -59,7 +59,7 @@ if(ANDROID)
     return()
 endif()
 
-target_link_libraries(trackberg PRIVATE Qt6::Widgets)
+target_link_libraries(trackberg PRIVATE Qt6::Widgets KF6::DBusAddons KF6::WindowSystem)
 
 add_executable(trackberg-claude claudeservice.cpp)
 target_link_libraries(trackberg-claude PRIVATE trackbergcore)

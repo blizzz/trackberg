@@ -7,6 +7,8 @@
 #include <QGuiApplication>
 using Application = QGuiApplication;
 #else
+#include <KDBusService>
+#include <KWindowSystem>
 #include <QApplication>
 using Application = QApplication;
 #endif
@@ -63,6 +65,7 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(QStringLiteral("org.kde.breeze"));
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 #else
+    KDBusService service(KDBusService::Unique | KDBusService::NoExitOnFailure);
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     }
@@ -79,6 +82,26 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty()) {
         return 1;
     }
-    engine.rootObjects().first()->installEventFilter(new BackButtonFilter(&app));
+    QObject *root = engine.rootObjects().first();
+    root->installEventFilter(new BackButtonFilter(&app));
+#ifndef Q_OS_ANDROID
+    // any website can open trackberg:// links, so they may only ever switch to the inbox
+    const auto handleUrls = [root](const QStringList &args) {
+        for (const QString &arg : args) {
+            if (arg.startsWith(QLatin1String("trackberg://inbox"), Qt::CaseInsensitive)) {
+                QMetaObject::invokeMethod(root, "selectScope", Q_ARG(QVariant, QStringLiteral("inbox")));
+                return;
+            }
+        }
+    };
+    handleUrls(app.arguments().mid(1));
+    QObject::connect(&service, &KDBusService::activateRequested, root, [root, handleUrls](const QStringList &args) {
+        handleUrls(args.mid(1));
+        if (auto window = qobject_cast<QWindow *>(root)) {
+            KWindowSystem::updateStartupId(window);
+            KWindowSystem::activateWindow(window);
+        }
+    });
+#endif
     return app.exec();
 }

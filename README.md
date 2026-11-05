@@ -11,7 +11,7 @@ ctest --test-dir build
 ./build/bin/trackberg
 ```
 
-Requires Qt 6, KF6 (Kirigami, I18n, QuickCharts), Kirigami Addons, QCoro6 and QtKeychain.
+Requires Qt 6, KF6 (Kirigami, I18n, QuickCharts, DBusAddons, WindowSystem), Kirigami Addons, QCoro6 and QtKeychain.
 
 ## Usage
 
