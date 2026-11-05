@@ -330,10 +330,30 @@ private Q_SLOTS:
         b.unread = false;
         QVERIFY(replaceAll(db, {b}));
         QVERIFY(load(db).isEmpty());
+        // own activity: newer, but read
+        b.updated = 25;
+        QVERIFY(replaceAll(db, {b}));
+        QVERIFY(load(db).isEmpty());
         b.updated = 30;
         b.unread = true;
         QVERIFY(replaceAll(db, {b}));
         QCOMPARE(load(db).size(), 1);
+        // read after coming back stays listed
+        b.unread = false;
+        QVERIFY(replaceAll(db, {b}));
+        QCOMPARE(load(db).size(), 1);
+
+        // a thread never seen unread (created by own activity) is not listed until it is
+        auto d = thread("nextcloud", "server", "Issue", "author");
+        d.id = QStringLiteral("4");
+        d.updated = 40;
+        d.unread = false;
+        QVERIFY(replaceAll(db, {b, d}));
+        QCOMPARE(load(db).size(), 1);
+        d.updated = 50;
+        d.unread = true;
+        QVERIFY(replaceAll(db, {b, d}));
+        QCOMPARE(load(db).size(), 2);
 
         // a done thread that left GitHub's list is forgotten
         QVERIFY(markDone(db, {QStringLiteral("2")}));

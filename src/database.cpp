@@ -81,6 +81,10 @@ bool Database::migrate(QSqlDatabase db)
             "ALTER TABLE notifications ADD COLUMN unread INTEGER NOT NULL DEFAULT 1",
             "CREATE TABLE notifications_done (thread_id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL)",
         },
+        {
+            "CREATE TABLE notifications_seen (thread_id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL)",
+            "INSERT INTO notifications_seen (thread_id, updated_at) SELECT thread_id, updated_at FROM notifications",
+        },
     };
 
     QSqlQuery q(db);

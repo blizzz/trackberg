@@ -389,8 +389,10 @@ bool Inbox::replaceAll(const QSqlDatabase &db, const QList<Thread> &threads)
         q.addBindValue(t.unread);
         ok = q.exec();
     }
+    ok = ok && q.exec(QStringLiteral("INSERT OR REPLACE INTO notifications_seen (thread_id, updated_at) SELECT thread_id, updated_at FROM notifications WHERE unread"));
     // the thread left GitHub's retention
     ok = ok && q.exec(QStringLiteral("DELETE FROM notifications_done WHERE thread_id NOT IN (SELECT thread_id FROM notifications)"));
+    ok = ok && q.exec(QStringLiteral("DELETE FROM notifications_seen WHERE thread_id NOT IN (SELECT thread_id FROM notifications)"));
     if (!ok) {
         qWarning() << "Storing notifications failed:" << q.lastError().text();
         conn.rollback();
@@ -421,10 +423,11 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
                                " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number),"
                                " n.unread"
                                " FROM notifications n"
+                               " JOIN notifications_seen s ON s.thread_id = n.thread_id"
                                " LEFT JOIN repos r ON r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
                                " AND r.id IN (SELECT repo_id FROM bucket_repos)"
                                " LEFT JOIN items i ON i.repo_id = r.id AND i.number = n.number"
-                               " WHERE NOT EXISTS (SELECT 1 FROM notifications_done d WHERE d.thread_id = n.thread_id AND d.updated_at >= n.updated_at)"
+                               " WHERE NOT EXISTS (SELECT 1 FROM notifications_done d WHERE d.thread_id = n.thread_id AND d.updated_at >= s.updated_at)"
                                " ORDER BY n.updated_at DESC"))) {
         qWarning() << "Loading notifications failed:" << q.lastError().text();
         return result;
