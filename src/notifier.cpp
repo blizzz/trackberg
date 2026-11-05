@@ -216,11 +216,6 @@ QCoro::Task<> Notifier::poll()
     setStatus(i18n("Notifications updated at %1", time));
 }
 
-void Notifier::markRead(const QStringList &threadIds)
-{
-    enqueue(Action::Read, threadIds);
-}
-
 void Notifier::markDone(const QStringList &threadIds)
 {
     enqueue(Action::Done, threadIds);
@@ -275,14 +270,10 @@ QCoro::Task<> Notifier::worker()
             reply = co_await m_client.request("DELETE", subscription);
         }
         if (reply.error.isEmpty()) {
-            reply = co_await m_client.request(job.action == Action::Read ? "PATCH" : "DELETE", thread);
+            reply = co_await m_client.request("DELETE", thread);
         }
         if (reply.error.isEmpty()) {
-            if (job.action == Action::Read) {
-                Inbox::markRead(QSqlDatabase::database(), job.id);
-            } else {
-                Inbox::markDone(QSqlDatabase::database(), {job.id});
-            }
+            Inbox::markDone(QSqlDatabase::database(), {job.id});
             m_actedDuringPoll = m_running;
             if (!m_countsTimer.isActive()) {
                 m_countsTimer.start();

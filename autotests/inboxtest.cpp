@@ -324,9 +324,7 @@ private Q_SLOTS:
         QCOMPARE(load(db).size(), 1);
         QVERIFY(load(db).first().unread);
 
-        // read stays listed, done is hidden until newer activity, and survives a poll
-        QVERIFY(markRead(db, QStringLiteral("2")));
-        QVERIFY(!load(db).first().unread);
+        // done is hidden until newer activity, and survives a poll
         QVERIFY(markDone(db, {QStringLiteral("2")}));
         QVERIFY(load(db).isEmpty());
         b.unread = false;

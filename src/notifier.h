@@ -39,7 +39,6 @@ public:
     Q_INVOKABLE void setToken(const QString &token);
     Q_INVOKABLE void refresh();
     Q_INVOKABLE int count(const QVariantList &repoIds) const;
-    Q_INVOKABLE void markRead(const QStringList &threadIds);
     Q_INVOKABLE void markDone(const QStringList &threadIds);
     Q_INVOKABLE void mute(const QStringList &threadIds);
     Q_INVOKABLE void unsubscribe(const QStringList &threadIds);
@@ -54,7 +53,7 @@ Q_SIGNALS:
     void actionProgressChanged();
 
 private:
-    enum class Action { Read, Done, Mute, Unsubscribe };
+    enum class Action { Done, Mute, Unsubscribe };
 
     QCoro::Task<> poll();
     struct Job {

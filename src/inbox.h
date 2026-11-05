@@ -89,6 +89,5 @@ Diff diff(const QStringList &from, const QStringList &to);
 bool replaceAll(const QSqlDatabase &db, const QList<Thread> &threads);
 // hidden by load() until GitHub reports newer activity on the thread
 bool markDone(const QSqlDatabase &db, const QStringList &threadIds);
-bool markRead(const QSqlDatabase &db, const QString &threadId);
 QList<Thread> load(const QSqlDatabase &db);
 }

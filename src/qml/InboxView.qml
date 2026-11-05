@@ -284,11 +284,6 @@ ColumnLayout {
                     onClicked: Notifier.markDone(view.selectedIds())
                 }
                 QQC2.ToolButton {
-                    icon.name: "mail-mark-read"
-                    text: i18n("Read")
-                    onClicked: Notifier.markRead(view.selectedIds())
-                }
-                QQC2.ToolButton {
                     icon.name: "notifications-disabled"
                     text: i18n("Mute")
                     onClicked: Notifier.mute(view.selectedIds())
@@ -400,8 +395,6 @@ ColumnLayout {
                         view.clearSelection();
                     } else if (event.key === Qt.Key_E && view.targets().length > 0) {
                         Notifier.markDone(view.targets());
-                    } else if (event.key === Qt.Key_I && (event.modifiers & Qt.ShiftModifier) && view.targets().length > 0) {
-                        Notifier.markRead(view.targets());
                     } else if (event.key === Qt.Key_M && view.targets().length > 0) {
                         Notifier.mute(view.targets());
                     } else if (event.key === Qt.Key_C && view.targets().length > 0) {

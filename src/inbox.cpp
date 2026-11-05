@@ -412,14 +412,6 @@ bool Inbox::markDone(const QSqlDatabase &db, const QStringList &threadIds)
     return true;
 }
 
-bool Inbox::markRead(const QSqlDatabase &db, const QString &threadId)
-{
-    QSqlQuery q(db);
-    q.prepare(QStringLiteral("UPDATE notifications SET unread = 0 WHERE thread_id = ?"));
-    q.addBindValue(threadId);
-    return q.exec();
-}
-
 QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
 {
     QList<Thread> result;
