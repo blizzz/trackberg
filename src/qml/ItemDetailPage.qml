@@ -257,6 +257,13 @@ Kirigami.ScrollablePage {
             icon.name: "internet-services"
             text: i18n("Open on GitHub")
             onTriggered: Qt.openUrlExternally(page.url)
+        },
+        Kirigami.Action {
+            icon.name: "window-new"
+            text: i18n("Open in New Window")
+            tooltip: i18n("Move this page into its own window (Ctrl+Shift+N)")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: page.QQC2.ApplicationWindow.window.detachPage(page)
         }
     ]
 

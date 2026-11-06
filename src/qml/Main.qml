@@ -10,7 +10,13 @@ import "Nav.js" as Nav
 Kirigami.ApplicationWindow {
     id: root
 
-    title: i18n("Trackberg")
+    // extra windows ("Open in New Window") share everything but don't persist their scope
+    property bool primary: true
+    property string scope
+    property Kirigami.ApplicationWindow owner
+    readonly property string layerTitle: pageStack.layers.depth > 1 ? (pageStack.layers.currentItem?.title ?? "") : ""
+
+    title: primary || !(layerTitle || scopeName) ? i18n("Trackberg") : i18nc("window title", "%1 — Trackberg", layerTitle || scopeName)
     width: Kirigami.Units.gridUnit * 70
     height: Kirigami.Units.gridUnit * 50
     minimumWidth: Kirigami.Units.gridUnit * 25
@@ -24,6 +30,7 @@ Kirigami.ApplicationWindow {
 
     Connections {
         target: Syncer
+        enabled: root.primary
         function onIntervalMinutesChanged() { settings.intervalMinutes = Syncer.intervalMinutes; }
         function onRunningChanged() {
             if (!Syncer.running) {
@@ -36,12 +43,12 @@ Kirigami.ApplicationWindow {
     property var scopeRepoIds: []
 
     function resolveScope() {
-        if (settings.scope === "inbox") {
+        if (scope === "inbox") {
             scopeName = i18n("Inbox");
             scopeRepoIds = [];
             return;
         }
-        const [kind, bucketId, repoId] = settings.scope.split(":");
+        const [kind, bucketId, repoId] = scope.split(":");
         const bucket = BucketModel.get(BucketModel.indexOfId(Number(bucketId)));
         const repo = kind === "r" ? (bucket.repos ?? []).find(r => r.id === Number(repoId)) : undefined;
         if (repo) {
@@ -58,18 +65,24 @@ Kirigami.ApplicationWindow {
 
     Component.onCompleted: {
         disableColumnForward();
-        Syncer.intervalMinutes = settings.intervalMinutes;
+        if (primary) {
+            scope = settings.scope;
+            Syncer.intervalMinutes = settings.intervalMinutes;
+        }
         resolveScope();
     }
     Connections {
         target: PeopleModel
+        enabled: root.primary
         function onRowsUpdated() { Notifier.reloadCounts(); }
     }
     Connections {
         target: BucketModel
         function onRowsUpdated() {
             root.resolveScope();
-            Notifier.reloadCounts();
+            if (root.primary) {
+                Notifier.reloadCounts();
+            }
         }
     }
 
@@ -87,6 +100,7 @@ Kirigami.ApplicationWindow {
     property var forwardPages: []
     property bool closingLayers: false
     property bool goingForward: false
+    property bool detaching: false
 
     function clearForward() {
         forwardPages.forEach(p => Nav.release(p));
@@ -121,7 +135,7 @@ Kirigami.ApplicationWindow {
             }
             const removed = root.layerTrail.filter(p => !current.includes(p)).reverse();
             for (const page of removed) {
-                if (!Nav.forwardable(page)) {
+                if (!Nav.forwardable(page) || root.detaching) {
                     continue;
                 }
                 if (root.closingLayers) {
@@ -142,15 +156,78 @@ Kirigami.ApplicationWindow {
         onActivated: root.navigateForward()
     }
 
+    Shortcut {
+        sequence: "Ctrl+Shift+N"
+        onActivated: {
+            const top = root.pageStack.layers.currentItem;
+            if (root.pageStack.layers.depth > 1 && Nav.forwardable(top)) {
+                root.detachPage(top);
+            } else {
+                root.openWindow(root.scope);
+            }
+        }
+    }
+
+    function openWindow(scope) {
+        // owned by the main window so they are torn down in order on quit; a window parent would hide them with it
+        const main = primary ? root : owner;
+        const window = Qt.createComponent("org.kde.trackberg", "Main").createObject(main.windowOwner, { primary: false, owner: main, scope: scope, transientParent: null });
+        window.show();
+        window.requestActivate();
+        return window;
+    }
+
+    function openItemWindow(name, props) {
+        Nav.open(openWindow(scope).pageStack.layers, name, props);
+    }
+
+    // moves the top layer page with its state into a new window
+    function detachPage(page) {
+        const layers = pageStack.layers;
+        if (layers.depth < 2 || layers.currentItem !== page || !Nav.forwardable(page)) {
+            return;
+        }
+        detaching = true;
+        layers.popCurrentItem(QQC2.StackView.Immediate);
+        detaching = false;
+        openWindow(scope).pageStack.layers.push(page);
+    }
+
+    onClosing: {
+        if (!primary) {
+            closeLayers();
+            root.destroy();
+        }
+    }
+
     function openSettings() {
         closeLayers();
         pageStack.layers.push(Qt.createComponent("org.kde.trackberg", "SettingsPage"));
     }
 
-    function selectScope(scope) {
-        settings.scope = scope;
+    function selectScope(newScope) {
+        scope = newScope;
+        if (primary) {
+            settings.scope = newScope;
+        }
         resolveScope();
         closeLayers();
+    }
+
+    readonly property QtObject windowOwner: QtObject {}
+
+    QQC2.Menu {
+        id: scopeMenu
+        property string scope
+        function openFor(s) {
+            scope = s;
+            popup();
+        }
+        QQC2.MenuItem {
+            icon.name: "window-new"
+            text: i18n("Open in New Window")
+            onTriggered: root.openWindow(scopeMenu.scope)
+        }
     }
 
     globalDrawer: Kirigami.OverlayDrawer {
@@ -182,8 +259,12 @@ Kirigami.ApplicationWindow {
                 text: i18n("Inbox")
                 icon.name: "mail-unread"
                 font.bold: true
-                highlighted: settings.scope === "inbox"
+                highlighted: root.scope === "inbox"
                 onClicked: root.selectScope("inbox")
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: scopeMenu.openFor("inbox")
+                }
 
                 CountLabel {
                     anchors.right: parent.right
@@ -218,8 +299,12 @@ Kirigami.ApplicationWindow {
                             text: bucketDelegate.name
                             icon.name: "folder"
                             font.bold: true
-                            highlighted: settings.scope === "b:" + bucketDelegate.model.id
+                            highlighted: root.scope === "b:" + bucketDelegate.model.id
                             onClicked: root.selectScope("b:" + bucketDelegate.model.id)
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: scopeMenu.openFor("b:" + bucketDelegate.model.id)
+                            }
 
                             RowLayout {
                                 anchors.right: parent.right
@@ -247,8 +332,12 @@ Kirigami.ApplicationWindow {
                                 Layout.fillWidth: true
                                 leftPadding: Kirigami.Units.gridUnit * 2
                                 text: modelData.name
-                                highlighted: settings.scope === "r:" + bucketDelegate.model.id + ":" + modelData.id
+                                highlighted: root.scope === "r:" + bucketDelegate.model.id + ":" + modelData.id
                                 onClicked: root.selectScope("r:" + bucketDelegate.model.id + ":" + modelData.id)
+                                TapHandler {
+                                    acceptedButtons: Qt.RightButton
+                                    onTapped: scopeMenu.openFor("r:" + bucketDelegate.model.id + ":" + repoRow.modelData.id)
+                                }
 
                                 QQC2.ToolTip.visible: hovered
                                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
@@ -319,7 +408,7 @@ Kirigami.ApplicationWindow {
 
     pageStack.initialPage: DashboardPage {
         scopeName: root.scopeName
-        inboxOnly: settings.scope === "inbox"
+        inboxOnly: root.scope === "inbox"
         repoIds: root.scopeRepoIds
         layers: root.pageStack.layers
     }

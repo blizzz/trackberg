@@ -22,7 +22,7 @@ using Application = QApplication;
 
 namespace
 {
-// the mouse back/forward buttons do what Alt+Left/Alt+Right do; filtered on the window because pages and lists take the press otherwise
+// the mouse back/forward buttons do what Alt+Left/Alt+Right do; filtered per window because pages and lists take the press otherwise
 class BackButtonFilter : public QObject
 {
 public:
@@ -32,6 +32,9 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonRelease) {
+            return false;
+        }
+        if (!qobject_cast<QQuickWindow *>(watched)) {
             return false;
         }
         const auto button = static_cast<QMouseEvent *>(event)->button();
@@ -83,7 +86,7 @@ int main(int argc, char *argv[])
         return 1;
     }
     QObject *root = engine.rootObjects().first();
-    root->installEventFilter(new BackButtonFilter(&app));
+    app.installEventFilter(new BackButtonFilter(&app));
 #ifndef Q_OS_ANDROID
     // any website can open trackberg:// links, so they may only ever switch to the inbox
     const auto handleUrls = [root](const QStringList &args) {
@@ -98,10 +101,19 @@ int main(int argc, char *argv[])
     QObject::connect(&service, &KDBusService::activateRequested, root, [root, handleUrls](const QStringList &args) {
         handleUrls(args.mid(1));
         if (auto window = qobject_cast<QWindow *>(root)) {
+            window->show();
             KWindowSystem::updateStartupId(window);
             KWindowSystem::activateWindow(window);
         }
     });
 #endif
-    return app.exec();
+    const int ret = app.exec();
+    // kept pages have no QObject parent; left to the engine's final GC they are destroyed after their windows and crash
+    for (QWindow *window : QGuiApplication::topLevelWindows()) {
+        if (window->metaObject()->indexOfMethod("closeLayers()") >= 0) {
+            QMetaObject::invokeMethod(window, "closeLayers");
+        }
+    }
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    return ret;
 }

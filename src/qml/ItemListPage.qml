@@ -28,6 +28,16 @@ Kirigami.ScrollablePage {
     property string titlesError
     property bool titlesFetching
 
+    actions: [
+        Kirigami.Action {
+            icon.name: "window-new"
+            text: i18n("Open in New Window")
+            tooltip: i18n("Move this page into its own window (Ctrl+Shift+N)")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: page.QQC2.ApplicationWindow.window.detachPage(page)
+        }
+    ]
+
     function date(d) {
         return d.toLocaleDateString(Qt.locale(), Locale.ShortFormat);
     }
@@ -267,12 +277,17 @@ Kirigami.ScrollablePage {
             id: row
             required property var model
             width: ListView.view.width
-            onClicked: Nav.open(page.stack, "ItemDetailPage", {
+            readonly property var detailProps: ({
                 repoId: model.repoId,
                 number: model.number,
                 url: model.url,
                 itemTitle: model.title,
             })
+            onClicked: Nav.open(page.stack, "ItemDetailPage", detailProps)
+            TapHandler {
+                acceptedButtons: Qt.MiddleButton
+                onTapped: row.QQC2.ApplicationWindow.window.openItemWindow("ItemDetailPage", row.detailProps)
+            }
 
             leftPadding: Kirigami.Units.largeSpacing * 2
 

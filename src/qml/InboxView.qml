@@ -69,16 +69,28 @@ ColumnLayout {
         function onBusyChanged() { view.restoreFocus(); }
     }
 
+    function detailProps(row) {
+        return {
+            threadId: row.threadId,
+            repoId: row.repoId,
+            number: row.number,
+            url: row.url,
+            itemTitle: row.title,
+        };
+    }
+
     function open(row) {
         if (view.opensInApp(row)) {
             view.refocusDepth = list.activeFocus ? view.layers.depth : -1;
-            Nav.open(view.layers, "ItemDetailPage", {
-                threadId: row.threadId,
-                repoId: row.repoId,
-                number: row.number,
-                url: row.url,
-                itemTitle: row.title,
-            });
+            Nav.open(view.layers, "ItemDetailPage", view.detailProps(row));
+        } else {
+            Qt.openUrlExternally(row.url);
+        }
+    }
+
+    function openInWindow(row) {
+        if (view.opensInApp(row)) {
+            applicationWindow().openItemWindow("ItemDetailPage", view.detailProps(row));
         } else {
             Qt.openUrlExternally(row.url);
         }
@@ -454,6 +466,10 @@ ColumnLayout {
                     // clicked() carries no modifiers; a passive handler records them without taking the click away
                     TapHandler {
                         onPressedChanged: if (pressed) row.pressModifiers = point.modifiers
+                    }
+                    TapHandler {
+                        acceptedButtons: Qt.MiddleButton
+                        onTapped: view.openInWindow(row.model)
                     }
 
                     Rectangle {
