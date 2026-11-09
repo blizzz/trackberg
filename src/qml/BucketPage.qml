@@ -84,6 +84,9 @@ FormCard.FormCardPage {
                         icon.name: "list-remove"
                         text: i18n("Remove")
                         display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: text
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                         onClicked: BucketModel.removeRepo(page.bucketId, repoDelegate.modelData.id)
                     }
                 }
@@ -115,10 +118,18 @@ FormCard.FormCardPage {
         FormCard.FormButtonDelegate {
             text: i18n("Delete bucket")
             icon.name: "edit-delete"
-            onClicked: {
-                BucketModel.removeBucket(page.bucketId);
-                page.stack.pop();
-            }
+            onClicked: deleteDialog.open()
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: deleteDialog
+        title: i18n("Delete bucket")
+        subtitle: i18n("Delete the bucket \"%1\" and its list of repositories? Synced data is kept.", page.bucket.name ?? "")
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAccepted: {
+            BucketModel.removeBucket(page.bucketId);
+            page.stack.pop();
         }
     }
 }

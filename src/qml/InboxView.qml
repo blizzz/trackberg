@@ -303,7 +303,14 @@ ColumnLayout {
                 QQC2.ToolButton {
                     icon.name: "list-remove"
                     text: i18n("Unsubscribe")
-                    onClicked: Notifier.unsubscribe(view.selectedIds())
+                    onClicked: {
+                        unsubscribeDialog.ids = view.selectedIds();
+                        if (unsubscribeDialog.ids.length > 1) {
+                            unsubscribeDialog.open();
+                        } else {
+                            Notifier.unsubscribe(unsubscribeDialog.ids);
+                        }
+                    }
                 }
                 QQC2.ToolButton {
                     icon.name: "edit-copy"
@@ -673,5 +680,13 @@ ColumnLayout {
         subtitle: i18np("Mark the shown notification as done on GitHub?", "Mark all %1 shown notifications as done on GitHub?", list.count)
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: Notifier.markDone(inbox.threadIds())
+    }
+    Kirigami.PromptDialog {
+        id: unsubscribeDialog
+        property var ids: []
+        title: i18n("Unsubscribe")
+        subtitle: i18np("Unsubscribe from %1 thread on GitHub?", "Unsubscribe from %1 threads on GitHub? Trackberg cannot undo this.", ids.length)
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAccepted: Notifier.unsubscribe(ids)
     }
 }
