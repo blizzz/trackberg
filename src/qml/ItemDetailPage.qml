@@ -18,6 +18,7 @@ Kirigami.ScrollablePage {
     property string itemTitle
     property var details: ({})
     property string error
+    property var requestedImages: []
     property bool loading: true
     property var localImages: ({})
     readonly property bool isPr: details.reviews !== undefined
@@ -65,6 +66,9 @@ Kirigami.ScrollablePage {
             page.localImages = images;
         }
         function onImageFailed(url, error) {
+            if (!page.requestedImages.includes(url)) {
+                return;
+            }
             page.error = i18n("Could not load image: %1", error);
         }
     }
@@ -75,6 +79,7 @@ Kirigami.ScrollablePage {
         }
         const image = Markdown.imageUrl(link);
         if (image) {
+            page.requestedImages = page.requestedImages.concat([image]);
             Markdown.fetchImage(image, bodyLabel.width);
             return;
         }

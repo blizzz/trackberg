@@ -196,12 +196,12 @@ QVariantList StatsModel::contributors() const
 
 double StatsModel::rangeStart() const
 {
-    return row(0).value(QStringLiteral("start")).toDouble();
+    return m_result.periods.isEmpty() ? 0 : row(0).value(QStringLiteral("start")).toDouble();
 }
 
 double StatsModel::rangeEnd() const
 {
-    return row(m_result.periods.size() - 1).value(QStringLiteral("end")).toDouble();
+    return m_result.periods.isEmpty() ? 0 : row(m_result.periods.size() - 1).value(QStringLiteral("end")).toDouble();
 }
 
 QVariantList StatsModel::byCategory() const
