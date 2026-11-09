@@ -55,3 +55,17 @@ QString Markdown::withoutRemoteImages(const QString &markdown, const QHash<QStri
         return local.contains(url) ? QStringLiteral("![%1](%2)").arg(description, local.value(url)) : placeholder(url, description, labelTemplate);
     });
 }
+
+QString Markdown::openableUrl(const QString &link, const QString &base)
+{
+    const QUrl url(link.trimmed());
+    if (!url.isValid() || link.trimmed().startsWith(QLatin1Char('#'))) {
+        return {};
+    }
+    const QUrl resolved = url.isRelative() ? QUrl(base).resolved(url) : url;
+    const QString scheme = resolved.scheme();
+    if ((scheme == QLatin1String("https") || scheme == QLatin1String("http")) && !resolved.host().isEmpty()) {
+        return resolved.toString();
+    }
+    return scheme == QLatin1String("mailto") ? resolved.toString() : QString();
+}

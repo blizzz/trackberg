@@ -47,6 +47,20 @@ private Q_SLOTS:
         QVERIFY(result.contains(QLatin1String("[link](https://x.org)")));
         QVERIFY(result.contains(QLatin1String("<imgfoo>")));
     }
+
+    void testOpenableUrl()
+    {
+        const QString base = QStringLiteral("https://github.com/o/r/issues/5");
+        QCOMPARE(Markdown::openableUrl(QStringLiteral("https://x.org/a"), base), QStringLiteral("https://x.org/a"));
+        QCOMPARE(Markdown::openableUrl(QStringLiteral("http://x.org/a"), base), QStringLiteral("http://x.org/a"));
+        QCOMPARE(Markdown::openableUrl(QStringLiteral("mailto:a@x.org"), base), QStringLiteral("mailto:a@x.org"));
+        QCOMPARE(Markdown::openableUrl(QStringLiteral("/o/r/pull/7"), base), QStringLiteral("https://github.com/o/r/pull/7"));
+        QCOMPARE(Markdown::openableUrl(QStringLiteral("6"), base), QStringLiteral("https://github.com/o/r/issues/6"));
+        for (const char *bad : {"file:///etc/passwd", "smb://evil/share", "ssh://evil", "javascript:alert(1)", "trackberg://inbox",
+                                "vnd.libreoffice.command:x", "HTTPS:", "https:///path", "#anchor", "", "steam://run/1"}) {
+            QVERIFY2(Markdown::openableUrl(QString::fromLatin1(bad), base).isEmpty(), bad);
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(MarkdownTest)

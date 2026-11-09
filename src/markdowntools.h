@@ -18,6 +18,7 @@ public:
     Q_INVOKABLE QString withoutRemoteImages(const QString &markdown, const QVariantMap &local, const QString &labelTemplate) const;
     Q_INVOKABLE QString toHtml(const QString &markdown) const;
     Q_INVOKABLE QString imageUrl(const QString &link) const;
+    Q_INVOKABLE QString openableUrl(const QString &link, const QString &base) const;
     Q_INVOKABLE void fetchImage(const QString &url, int maxWidth);
 
 Q_SIGNALS:

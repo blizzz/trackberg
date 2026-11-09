@@ -76,8 +76,13 @@ Kirigami.ScrollablePage {
         const image = Markdown.imageUrl(link);
         if (image) {
             Markdown.fetchImage(image, bodyLabel.width);
+            return;
+        }
+        const target = Markdown.openableUrl(link, page.url);
+        if (target) {
+            Qt.openUrlExternally(target);
         } else {
-            Qt.openUrlExternally(link);
+            page.error = i18n("Not opened, only web and mail links open: %1", link);
         }
     }
 

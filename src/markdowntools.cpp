@@ -44,6 +44,11 @@ QString MarkdownTools::imageUrl(const QString &link) const
     return link.startsWith(Markdown::imageScheme) ? QUrl::fromPercentEncoding(link.mid(Markdown::imageScheme.size()).toLatin1()) : QString();
 }
 
+QString MarkdownTools::openableUrl(const QString &link, const QString &base) const
+{
+    return Markdown::openableUrl(link, base);
+}
+
 void MarkdownTools::fetchImage(const QString &url, int maxWidth)
 {
     doFetchImage(url, maxWidth);
