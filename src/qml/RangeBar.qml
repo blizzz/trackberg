@@ -21,8 +21,21 @@ RowLayout {
         { text: i18n("Custom"), days: -1 },
     ]
     readonly property bool custom: ranges[rangeIndex].days < 0
-    readonly property var from: custom ? (parseDate(customFrom) ?? new Date()) : new Date(Date.now() - ranges[rangeIndex].days * 86400000)
-    readonly property var to: custom ? (parseDate(customTo) ?? new Date()) : new Date()
+    // the app runs for days (closing only hides the window), so the range must move with the date
+    property double now: Date.now()
+    readonly property var from: custom ? (parseDate(customFrom) ?? new Date(now)) : new Date(now - ranges[rangeIndex].days * 86400000)
+    readonly property var to: custom ? (parseDate(customTo) ?? new Date(now)) : new Date(now)
+
+    Timer {
+        interval: 600000
+        running: true
+        repeat: true
+        onTriggered: {
+            if (new Date().toISOString().slice(0, 10) !== new Date(bar.now).toISOString().slice(0, 10)) {
+                bar.now = Date.now();
+            }
+        }
+    }
 
     function isoDate(d) {
         return Qt.formatDate(d, "yyyy-MM-dd");
