@@ -23,8 +23,11 @@ RowLayout {
     readonly property bool custom: ranges[rangeIndex].days < 0
     // the app runs for days (closing only hides the window), so the range must move with the date
     property double now: Date.now()
-    readonly property var from: custom ? (parseDate(customFrom) ?? new Date(now)) : new Date(now - ranges[rangeIndex].days * 86400000)
-    readonly property var to: custom ? (parseDate(customTo) ?? new Date(now)) : new Date(now)
+    readonly property var customStart: parseDate(customFrom) ?? new Date(now)
+    readonly property var customEnd: parseDate(customTo) ?? new Date(now)
+    // dates entered the wrong way round still give a range
+    readonly property var from: custom ? new Date(Math.min(customStart.getTime(), customEnd.getTime())) : new Date(now - ranges[rangeIndex].days * 86400000)
+    readonly property var to: custom ? new Date(Math.max(customStart.getTime(), customEnd.getTime())) : new Date(now)
 
     Timer {
         interval: 600000
@@ -56,14 +59,26 @@ RowLayout {
         placeholderText: "YYYY-MM-DD"
         text: bar.customFrom
         inputMask: "9999-99-99"
-        onEditingFinished: if (bar.parseDate(text)) bar.customFrom = text
+        onEditingFinished: {
+            if (bar.parseDate(text)) {
+                bar.customFrom = text;
+            } else {
+                text = Qt.binding(() => bar.customFrom);
+            }
+        }
     }
     QQC2.TextField {
         visible: bar.custom
         placeholderText: "YYYY-MM-DD"
         text: bar.customTo
         inputMask: "9999-99-99"
-        onEditingFinished: if (bar.parseDate(text)) bar.customTo = text
+        onEditingFinished: {
+            if (bar.parseDate(text)) {
+                bar.customTo = text;
+            } else {
+                text = Qt.binding(() => bar.customTo);
+            }
+        }
     }
     QQC2.ComboBox {
         model: [i18n("Weekly"), i18n("Monthly")]
