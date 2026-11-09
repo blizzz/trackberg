@@ -60,7 +60,7 @@ FormCard.FormCardPage {
             statusMessage: Notifier.keychainError
         }
         FormCard.FormTextDelegate {
-            text: i18n("GitHub only accepts classic tokens for notifications. Give it only the \"notifications\" scope. It is used for nothing but the notifications API; marking notifications read or done, muting and unsubscribing are the only changes Trackberg makes on GitHub.")
+            text: i18n("GitHub only accepts classic tokens for notifications. Give it only the \"notifications\" scope. It is used for nothing but the notifications API; marking notifications done, muting and unsubscribing are the only changes Trackberg makes on GitHub.")
             textItem.wrapMode: Text.Wrap
         }
         FormCard.FormDelegateSeparator {}

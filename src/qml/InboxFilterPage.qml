@@ -32,7 +32,7 @@ FormCard.FormCardPage {
         }
         FormCard.FormTextDelegate {
             text: page.error !== "" ? page.error
-                : i18n("Like GitHub's notification filters: repo:owner/name, org:, reason: (e.g. review-requested, mention), author:, label:\"…\", is:pr/issue/release/open/draft/closed/merged (open includes drafts), and plain words for the title. A leading - negates. The same qualifier twice means either; different qualifiers must all match; OR separates alternatives. author:, label: and is:open/closed/merged only work for repositories in a bucket.")
+                : i18n("Like GitHub's notification filters: repo:owner/name, org:, reason: (e.g. review-requested, mention), author:, from:team/company/partner/contributor/bot, label:\"…\", is:pr/issue/release/open/draft/closed/merged/unread (open includes drafts), and plain words for the title. A leading - negates. The same qualifier twice means either; different qualifiers must all match; OR separates alternatives. author:, from:, label: and the state need the item's data: Trackberg fetches it for repositories outside the buckets too, but cannot for private repositories its token cannot read.")
             textItem.wrapMode: Text.Wrap
             textItem.color: page.error !== "" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
         }

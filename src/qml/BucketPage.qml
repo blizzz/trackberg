@@ -92,7 +92,7 @@ FormCard.FormCardPage {
         FormCard.FormTextFieldDelegate {
             id: repoField
             label: i18n("Add repository")
-            placeholderText: "nextcloud/server"
+            placeholderText: "owner/name"
             status: page.error ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
             statusMessage: page.error
             enabled: !page.validating

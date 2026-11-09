@@ -250,7 +250,7 @@ ColumnLayout {
                 Kirigami.SearchField {
                     id: searchField
                     Layout.fillWidth: true
-                    placeholderText: i18n("Search, or filter like reason:mention org:nextcloud…")
+                    placeholderText: i18n("Search, or filter like reason:mention org:owner…")
                     Keys.onDownPressed: list.forceActiveFocus()
                     Keys.onPressed: event => {
                         if (text === "" && (event.key === Qt.Key_Home || event.key === Qt.Key_End)) {
