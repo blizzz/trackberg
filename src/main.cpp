@@ -13,6 +13,7 @@ using Application = QGuiApplication;
 using Application = QApplication;
 #endif
 #include <QDir>
+#include <QFile>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -75,6 +76,8 @@ int main(int argc, char *argv[])
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/trackberg");
 #endif
     QDir().mkpath(dataDir);
+    // titles of private repositories and Claude results; the Claude feature implies another local account
+    QFile::setPermissions(dataDir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     if (!Database::open(dataDir + QStringLiteral("/trackberg.sqlite"))) {
         return 1;
     }
