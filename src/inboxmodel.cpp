@@ -65,13 +65,20 @@ void InboxModel::apply()
         m_threads.insert(i, filtered[i]);
         endInsertRows();
     }
-    if (d.reordered) {
-        Q_EMIT layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
-        m_threads = filtered;
-        Q_EMIT layoutChanged({}, QAbstractItemModel::VerticalSortHint);
-    } else {
-        m_threads = filtered;
+    // moves, not a layout change: the ListView keeps its current row on the same thread (keyboard actions act on it)
+    for (int i = 0; d.reordered && i < filtered.size(); ++i) {
+        if (m_threads[i].id == filtered[i].id) {
+            continue;
+        }
+        int j = i + 1;
+        while (m_threads[j].id != filtered[i].id) {
+            ++j;
+        }
+        beginMoveRows({}, j, j, {}, i);
+        m_threads.move(j, i);
+        endMoveRows();
     }
+    m_threads = filtered;
     if (!m_threads.isEmpty()) {
         Q_EMIT dataChanged(index(0), index(m_threads.size() - 1));
     }
