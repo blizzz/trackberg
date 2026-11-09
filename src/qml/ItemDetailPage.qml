@@ -147,6 +147,16 @@ Kirigami.ScrollablePage {
                                                       : (page.claudeResult.text ? i18n("Analyze again with Claude") : i18n("Analyze with Claude"))
 
     // instructions: the task part of the prompt for this run; the settings' prompt when not given
+    // a new review or analysis discards the follow-up thread, which may have taken many runs
+    function startOver(instructions) {
+        if (page.followUps.length > 0) {
+            startOverDialog.instructions = instructions;
+            startOverDialog.open();
+        } else {
+            page.startClaude(undefined, instructions);
+        }
+    }
+
     function startClaude(question, instructions) {
         page.claudeError = "";
         page.claudeQuestion = question ?? "";
@@ -227,7 +237,7 @@ Kirigami.ScrollablePage {
             icon.name: "tools-wizard"
             text: page.claudeRunText
             tooltip: page.followUps.length > 0 ? i18n("Starts over: the follow-up questions and answers are discarded") : ""
-            onTriggered: page.startClaude()
+            onTriggered: page.startOver()
             displayComponent: RowLayout {
                 spacing: 0
                 QQC2.ToolButton {
@@ -237,7 +247,7 @@ Kirigami.ScrollablePage {
                     QQC2.ToolTip.text: page.followUps.length > 0 ? i18n("Starts over: the follow-up questions and answers are discarded") : ""
                     QQC2.ToolTip.visible: hovered && QQC2.ToolTip.text !== ""
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    onClicked: page.startClaude()
+                    onClicked: page.startOver()
                 }
                 QQC2.ToolButton {
                     id: promptMenuButton
@@ -297,7 +307,7 @@ Kirigami.ScrollablePage {
                 enabled: promptEditor.text.trim() !== ""
                 onTriggered: {
                     promptDialog.close();
-                    page.startClaude(undefined, promptEditor.text);
+                    page.startOver(promptEditor.text);
                 }
             }
         ]
@@ -585,5 +595,14 @@ Kirigami.ScrollablePage {
                 }
             }
         }
+    }
+
+    Kirigami.PromptDialog {
+        id: startOverDialog
+        property var instructions
+        title: page.claudeRunText
+        subtitle: i18np("This discards the follow-up question and its answer.", "This discards the %1 follow-up questions and their answers.", page.followUps.length)
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAccepted: page.startClaude(undefined, instructions)
     }
 }
