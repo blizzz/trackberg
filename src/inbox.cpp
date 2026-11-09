@@ -225,7 +225,7 @@ bool Inbox::inScope(const Thread &t, const Stats::Filter &f)
     if (f.hideDrafts && t.state == QLatin1String("draft")) {
         return false;
     }
-    if (t.known && f.excludedAuthors.contains(t.author)) {
+    if (t.known && f.excludedAuthors.contains(t.author, Qt::CaseInsensitive)) {
         return false;
     }
     if (!t.category.isEmpty() && f.hiddenCategories.contains(t.category)) {
@@ -233,7 +233,7 @@ bool Inbox::inScope(const Thread &t, const Stats::Filter &f)
     }
     const auto hasAny = [&t](const QStringList &labels) {
         return std::any_of(labels.cbegin(), labels.cend(), [&t](const QString &l) {
-            return t.labels.contains(l);
+            return t.labels.contains(l, Qt::CaseInsensitive);
         });
     };
     if (!f.includeLabels.isEmpty() && !hasAny(f.includeLabels)) {

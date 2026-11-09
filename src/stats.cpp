@@ -65,12 +65,12 @@ Stats::Where Stats::filterSql(const Filter &f)
         }
     }
     if (!f.excludedAuthors.isEmpty()) {
-        parts << QStringLiteral("i.author NOT IN (%1)").arg(placeholders(f.excludedAuthors.size()));
+        parts << QStringLiteral("i.author COLLATE NOCASE NOT IN (%1)").arg(placeholders(f.excludedAuthors.size()));
         for (const auto &a : f.excludedAuthors) {
             w.binds << a;
         }
     }
-    const auto labelClause = QStringLiteral("EXISTS (SELECT 1 FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number AND l.label IN (%1))");
+    const auto labelClause = QStringLiteral("EXISTS (SELECT 1 FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number AND l.label COLLATE NOCASE IN (%1))");
     if (!f.includeLabels.isEmpty()) {
         parts << labelClause.arg(placeholders(f.includeLabels.size()));
         for (const auto &l : f.includeLabels) {

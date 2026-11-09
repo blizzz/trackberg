@@ -27,7 +27,7 @@ FormCard.FormCardPage {
             name: nameField.text.trim() || view.name,
             hideBots: botsSwitch.checked,
             hideDrafts: draftsSwitch.checked,
-            excludedAuthors: split(authorsField.text),
+            excludedAuthors: split(authorsField.text).map(s => s.replace(/^@/, "")),
             includeLabels: includeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
             excludeLabels: excludeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
             hiddenCategories: page.categories.filter((c, i) => categorySwitches.itemAt(i).checked),

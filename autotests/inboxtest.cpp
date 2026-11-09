@@ -140,9 +140,17 @@ private Q_SLOTS:
         QVERIFY(!inScope(t, f));
         t.labels = {QStringLiteral("bug")};
         QVERIFY(inScope(t, f));
-        f.excludeLabels = {QStringLiteral("bug")};
+        f.includeLabels = {QStringLiteral("Bug")};
+        QVERIFY(inScope(t, f));
+        f.excludeLabels = {QStringLiteral("BUG")};
         QVERIFY(!inScope(t, f));
         f.excludeLabels.clear();
+        t.known = true;
+        t.author = QStringLiteral("Nextcloud-Command");
+        f.excludedAuthors = {QStringLiteral("nextcloud-command")};
+        QVERIFY(!inScope(t, f));
+        f.excludedAuthors.clear();
+        t.known = false;
         f.hiddenCategories = {QStringLiteral("team")};
         QVERIFY(inScope(t, f));
         t.category = QStringLiteral("team");

@@ -330,9 +330,15 @@ private Q_SLOTS:
         f.excludedAuthors = {QStringLiteral("alice"), QStringLiteral("erin")};
         r = compute(QSqlDatabase::database(), f, QDate(2026, 2, 1), QDate(2026, 2, 28), Granularity::Month);
         QCOMPARE(r.periods[0].prsOpened, 1);
+        f.excludedAuthors = {QStringLiteral("Alice"), QStringLiteral("ERIN")};
+        r = compute(QSqlDatabase::database(), f, QDate(2026, 2, 1), QDate(2026, 2, 28), Granularity::Month);
+        QCOMPARE(r.periods[0].prsOpened, 1);
 
         f = all();
         f.excludeLabels = {QStringLiteral("dependencies")};
+        r = compute(QSqlDatabase::database(), f, QDate(2026, 2, 1), QDate(2026, 2, 28), Granularity::Month);
+        QCOMPARE(r.periods[0].prsOpened, 1);
+        f.excludeLabels = {QStringLiteral("Dependencies")};
         r = compute(QSqlDatabase::database(), f, QDate(2026, 2, 1), QDate(2026, 2, 28), Granularity::Month);
         QCOMPARE(r.periods[0].prsOpened, 1);
 
@@ -341,6 +347,9 @@ private Q_SLOTS:
         r = compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 1, 31), Granularity::Month);
         QCOMPARE(r.periods[0].issuesOpened, 1);
         QCOMPARE(r.periods[0].prsOpened, 0);
+        f.includeLabels = {QStringLiteral("BUG")};
+        r = compute(QSqlDatabase::database(), f, QDate(2026, 1, 1), QDate(2026, 1, 31), Granularity::Month);
+        QCOMPARE(r.periods[0].issuesOpened, 1);
 
         f = all();
         f.author = QStringLiteral("alice");
