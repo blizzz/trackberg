@@ -432,7 +432,10 @@ int main(int argc, char *argv[])
     if (!in.open(stdin, QIODevice::ReadOnly)) {
         return 1;
     }
+    // the client sends its line at once; a peer that stalls (any local user can connect) must not hold a connection slot
+    alarm(15);
     const QByteArray line = in.readLine(maxRequestSize + 2);
+    alarm(0);
     if (!allowedUids().contains(*peer)) {
         reply({{QStringLiteral("ok"), false},
                {QStringLiteral("error"), QStringLiteral("uid %1 is not in AllowedUsers of %2").arg(*peer).arg(configPath())},
