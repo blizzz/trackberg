@@ -333,7 +333,6 @@ ColumnLayout {
         visible: text !== ""
         type: Kirigami.MessageType.Error
         text: Notifier.error
-        showCloseButton: true
     }
     Kirigami.InlineMessage {
         Layout.fillWidth: true
