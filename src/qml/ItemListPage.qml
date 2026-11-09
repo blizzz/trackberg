@@ -27,6 +27,7 @@ Kirigami.ScrollablePage {
     readonly property alias itemModel: items
     property string titlesError
     property bool titlesFetching
+    property int titlesRequest: -1
 
     actions: [
         Kirigami.Action {
@@ -80,14 +81,17 @@ Kirigami.ScrollablePage {
             const missing = missingTitles();
             if (missing.length > 0) {
                 page.titlesFetching = true;
-                Syncer.fetchTitles(missing);
+                page.titlesRequest = Syncer.fetchTitles(missing);
             }
         }
     }
 
     Connections {
         target: Syncer
-        function onTitlesFetched(error) {
+        function onTitlesFetched(request, error) {
+            if (request !== page.titlesRequest) {
+                return;
+            }
             page.titlesError = error;
             page.titlesFetching = false;
             items.reloadTitles();

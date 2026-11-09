@@ -14,3 +14,7 @@ add_test(NAME inboxtest COMMAND inboxtest)
 add_executable(claudetest claudetest.cpp)
 target_link_libraries(claudetest PRIVATE trackbergcore Qt6::Test)
 add_test(NAME claudetest COMMAND claudetest)
+
+add_executable(synctest synctest.cpp)
+target_link_libraries(synctest PRIVATE trackbergcore Qt6::Test)
+add_test(NAME synctest COMMAND synctest)

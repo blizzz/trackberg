@@ -33,7 +33,8 @@ public:
     Q_INVOKABLE void setToken(const QString &token);
     Q_INVOKABLE void validateRepo(const QString &fullName);
     Q_INVOKABLE QString repoStatusText(int repoId) const;
-    Q_INVOKABLE void fetchTitles(const QVariantList &items);
+    // returns the request id that titlesFetched carries
+    Q_INVOKABLE int fetchTitles(const QVariantList &items);
     Q_INVOKABLE void fetchDetails(int repoId, int number);
     Q_INVOKABLE void fetchInboxItems(const QVariantList &items);
     Q_INVOKABLE void fetchUser(const QString &login);
@@ -49,7 +50,7 @@ Q_SIGNALS:
     void repoStatesChanged();
     void dataChanged();
     void repoValidated(const QString &input, bool ok, const QString &nameWithOwner, const QString &error);
-    void titlesFetched(const QString &error);
+    void titlesFetched(int request, const QString &error);
     void detailsLoaded(int repoId, int number, const QVariantMap &details, const QString &error);
     void inboxItemsFetched();
     void userLoaded(const QString &login, const QVariantMap &user, const QString &error);
@@ -67,7 +68,7 @@ private:
     // once per repository: draft flags of open PRs synced before is_draft existed
     QCoro::Task<QString> syncDrafts(Repo repo);
     QCoro::Task<> doValidate(QString fullName);
-    QCoro::Task<> doFetchTitles(QVariantList items);
+    QCoro::Task<> doFetchTitles(int request, QVariantList items);
     QCoro::Task<> doFetchDetails(int repoId, int number);
     QCoro::Task<> doFetchInboxItems(QVariantList items);
     QCoro::Task<> doFetchUser(QString login);
@@ -85,6 +86,7 @@ private:
     int m_done = 0;
     int m_workers = 0;
     bool m_dirty = false;
+    int m_titlesRequest = 0;
     // profiles by lowercased login, for this session
     QHash<QString, QVariantMap> m_users;
     QString m_status;

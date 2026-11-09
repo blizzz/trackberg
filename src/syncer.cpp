@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "syncer.h"
 #include "inbox.h"
+#include "sync.h"
 
 #include <KLocalizedString>
 #include <QJsonArray>
@@ -29,11 +30,6 @@ QString connectionQuery(bool isPr)
                " repository(owner: $owner, name: $name) { issueTotal: issues { totalCount } prTotal: pullRequests { totalCount } %1, after: $cursor, orderBy: {field: $field, direction: $dir}) {"
                " pageInfo { hasNextPage endCursor } nodes { %2%3 } } } }")
         .arg(connection, itemFields, extra);
-}
-
-qint64 ts(const QJsonValue &v)
-{
-    return QDateTime::fromString(v.toString(), Qt::ISODate).toSecsSinceEpoch();
 }
 
 QVariantMap readRepoState(int repoId)
@@ -74,71 +70,6 @@ const auto detailFields = QStringLiteral(
     "title state url body createdAt closedAt author { login } assignees(first: 20) { nodes { login } }"
     " comments(first: 100) { totalCount nodes { author { login } createdAt body } }");
 
-QVariant tsOrNull(const QJsonValue &v)
-{
-    return v.isString() ? QVariant(ts(v)) : QVariant(QMetaType::fromType<qint64>());
-}
-
-bool isBot(const QJsonObject &actor)
-{
-    return actor.value(QStringLiteral("__typename")).toString() == QLatin1String("Bot")
-        || actor.value(QStringLiteral("login")).toString().endsWith(QLatin1String("[bot]"));
-}
-
-// earliest entry of `connection` by someone other than the author and not a bot
-QVariant firstByOther(const QJsonObject &node, const QString &connection, const QString &dateField, const QString &author)
-{
-    const auto entries = node.value(connection).toObject().value(QStringLiteral("nodes")).toArray();
-    for (const auto &e : entries) {
-        const auto entry = e.toObject();
-        const auto who = entry.value(QStringLiteral("author")).toObject();
-        if (entry.value(dateField).isString() && !isBot(who) && who.value(QStringLiteral("login")).toString() != author) {
-            return ts(entry.value(dateField));
-        }
-    }
-    return QVariant(QMetaType::fromType<qint64>());
-}
-
-bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, int repoId, bool isPr, const QJsonObject &n)
-{
-    const auto authorObj = n.value(QStringLiteral("author")).toObject();
-    const QString author = authorObj.isEmpty() ? QStringLiteral("ghost") : authorObj.value(QStringLiteral("login")).toString();
-    const bool open = n.value(QStringLiteral("state")).toString() == QLatin1String("OPEN");
-
-    const QVariant firstReview = firstByOther(n, QStringLiteral("reviews"), QStringLiteral("submittedAt"), author);
-    const QVariant firstReply = firstByOther(n, QStringLiteral("comments"), QStringLiteral("createdAt"), author);
-
-    const int number = n.value(QStringLiteral("number")).toInt();
-    item.addBindValue(repoId);
-    item.addBindValue(number);
-    item.addBindValue(isPr);
-    item.addBindValue(author);
-    item.addBindValue(!authorObj.isEmpty() && isBot(authorObj));
-    item.addBindValue(ts(n.value(QStringLiteral("createdAt"))));
-    item.addBindValue(open ? QVariant(QMetaType::fromType<qint64>()) : tsOrNull(n.value(QStringLiteral("closedAt"))));
-    item.addBindValue(tsOrNull(n.value(QStringLiteral("mergedAt"))));
-    item.addBindValue(ts(n.value(QStringLiteral("updatedAt"))));
-    item.addBindValue(firstReview);
-    item.addBindValue(firstReply);
-    item.addBindValue(n.value(QStringLiteral("title")).toString());
-    item.addBindValue(n.value(QStringLiteral("isDraft")).toBool());
-    if (!item.exec()) {
-        qWarning() << "Storing item failed:" << item.lastError().text();
-        return false;
-    }
-
-    delLabels.addBindValue(repoId);
-    delLabels.addBindValue(number);
-    delLabels.exec();
-    const auto labels = n.value(QStringLiteral("labels")).toObject().value(QStringLiteral("nodes")).toArray();
-    for (const auto &l : labels) {
-        label.addBindValue(repoId);
-        label.addBindValue(number);
-        label.addBindValue(l.toObject().value(QStringLiteral("name")).toString());
-        label.exec();
-    }
-    return true;
-}
 }
 
 Syncer::Syncer(QObject *parent)
@@ -366,29 +297,26 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
     state.addBindValue(repo.id);
     state.addBindValue(isPr);
     state.exec();
-    QString cursor;
-    bool fullDone = false;
-    qint64 watermark = 0;
+    Sync::State sync;
     if (state.next()) {
-        cursor = state.value(0).toString();
-        fullDone = state.value(1).toBool();
-        watermark = state.value(2).toLongLong();
+        sync.cursor = state.value(0).toString();
+        sync.fullDone = state.value(1).toBool();
+        sync.watermark = state.value(2).toLongLong();
     } else {
         // everything updated after the full sync started is picked up by the next incremental run
-        watermark = QDateTime::currentSecsSinceEpoch() - watermarkMargin;
+        sync.watermark = QDateTime::currentSecsSinceEpoch() - watermarkMargin;
         QSqlQuery ins(db);
         ins.prepare(QStringLiteral("INSERT INTO sync_state (repo_id, is_pr, watermark) VALUES (?, ?, ?)"));
         ins.addBindValue(repo.id);
         ins.addBindValue(isPr);
-        ins.addBindValue(watermark);
+        ins.addBindValue(sync.watermark);
         ins.exec();
     }
 
     const QString query = connectionQuery(isPr);
-    qint64 newest = 0;
     int pages = 0;
-    if (fullDone) {
-        cursor.clear();
+    if (sync.fullDone) {
+        sync.cursor.clear();
     }
 
     int pageSize = isPr ? 50 : 100;
@@ -397,9 +325,9 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
             {QStringLiteral("owner"), repo.owner},
             {QStringLiteral("name"), repo.name},
             {QStringLiteral("first"), pageSize},
-            {QStringLiteral("cursor"), cursor.isEmpty() ? QJsonValue() : QJsonValue(cursor)},
-            {QStringLiteral("field"), fullDone ? QStringLiteral("UPDATED_AT") : QStringLiteral("CREATED_AT")},
-            {QStringLiteral("dir"), fullDone ? QStringLiteral("DESC") : QStringLiteral("ASC")},
+            {QStringLiteral("cursor"), sync.cursor.isEmpty() ? QJsonValue() : QJsonValue(sync.cursor)},
+            {QStringLiteral("field"), sync.fullDone ? QStringLiteral("UPDATED_AT") : QStringLiteral("CREATED_AT")},
+            {QStringLiteral("dir"), sync.fullDone ? QStringLiteral("DESC") : QStringLiteral("ASC")},
         };
         const auto reply = co_await m_client.query(query, vars, pageSize <= minPageSize);
         if (reply.timedOut && pageSize > minPageSize) {
@@ -410,63 +338,20 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
         if (!reply.error.isEmpty()) {
             co_return reply.error;
         }
-        const auto repository = reply.data.value(QStringLiteral("repository"));
-        if (!repository.isObject()) {
+        const auto page = Sync::applyPage(db, repo.id, isPr, sync, reply.data);
+        if (page.result == Sync::Page::NotFound) {
             co_return i18n("Repository not found");
         }
-        const auto conn = repository.toObject().value(isPr ? QStringLiteral("pullRequests") : QStringLiteral("issues")).toObject();
-        const auto nodes = conn.value(QStringLiteral("nodes")).toArray();
-        const auto pageInfo = conn.value(QStringLiteral("pageInfo")).toObject();
-
-        db.transaction();
-        QSqlQuery item(db), delLabels(db), label(db);
-        item.prepare(QStringLiteral("INSERT OR REPLACE INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, first_reply_at, title, is_draft) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"));
-        delLabels.prepare(QStringLiteral("DELETE FROM item_labels WHERE repo_id = ? AND number = ?"));
-        label.prepare(QStringLiteral("INSERT OR IGNORE INTO item_labels VALUES (?,?,?)"));
-        bool reachedWatermark = false;
-        for (const auto &v : nodes) {
-            const auto n = v.toObject();
-            const qint64 updated = ts(n.value(QStringLiteral("updatedAt")));
-            if (fullDone && updated < watermark) {
-                reachedWatermark = true;
-                break;
-            }
-            newest = std::max(newest, updated);
-            storeNode(item, delLabels, label, repo.id, isPr, n);
-            m_dirty = true;
+        if (page.result == Sync::Page::StoreFailed) {
+            co_return i18n("Storing items failed");
         }
-
-        const bool hasNext = pageInfo.value(QStringLiteral("hasNextPage")).toBool() && !reachedWatermark;
-        cursor = pageInfo.value(QStringLiteral("endCursor")).toString();
-        QSqlQuery save(db);
-        if (!fullDone) {
-            save.prepare(QStringLiteral("UPDATE sync_state SET cursor = ?, full_done = ? WHERE repo_id = ? AND is_pr = ?"));
-            save.addBindValue(cursor);
-            save.addBindValue(!hasNext);
-        } else if (!hasNext && newest > 0) {
-            save.prepare(QStringLiteral("UPDATE sync_state SET watermark = ? WHERE repo_id = ? AND is_pr = ?"));
-            save.addBindValue(newest);
-        }
-        if (!save.lastQuery().isEmpty()) {
-            save.addBindValue(repo.id);
-            save.addBindValue(isPr);
-            save.exec();
-        }
-        QSqlQuery totals(db);
-        totals.prepare(QStringLiteral("UPDATE repos SET issue_total = ?, pr_total = ? WHERE id = ?"));
-        const auto repoObj = repository.toObject();
-        totals.addBindValue(repoObj.value(QStringLiteral("issueTotal")).toObject().value(QStringLiteral("totalCount")).toInt());
-        totals.addBindValue(repoObj.value(QStringLiteral("prTotal")).toObject().value(QStringLiteral("totalCount")).toInt());
-        totals.addBindValue(repo.id);
-        totals.exec();
-        db.commit();
-
+        m_dirty = m_dirty || page.stored;
         if (++pages % 10 == 0 && std::exchange(m_dirty, false)) {
             Q_EMIT dataChanged();
         }
         setRepoState(repo.id, QStringLiteral("syncing"));
         setStatus(i18n("Syncing… %1 of %2 repositories done", m_done, m_total));
-        if (!hasNext) {
+        if (!page.hasNext) {
             co_return QString();
         }
     }
@@ -541,15 +426,20 @@ QCoro::Task<> Syncer::doValidate(QString fullName)
     Q_EMIT repoValidated(fullName, !canonical.isEmpty(), canonical, reply.error);
 }
 
-void Syncer::fetchTitles(const QVariantList &items)
+int Syncer::fetchTitles(const QVariantList &items)
 {
-    doFetchTitles(items);
+    const int request = ++m_titlesRequest;
+    // deferred: an early result would arrive before the caller knows the request id
+    QTimer::singleShot(0, this, [this, request, items] {
+        doFetchTitles(request, items);
+    });
+    return request;
 }
 
-QCoro::Task<> Syncer::doFetchTitles(QVariantList items)
+QCoro::Task<> Syncer::doFetchTitles(int request, QVariantList items)
 {
     if (!hasToken()) {
-        Q_EMIT titlesFetched(i18n("Set a GitHub token first"));
+        Q_EMIT titlesFetched(request, i18n("Set a GitHub token first"));
         co_return;
     }
     QMap<int, QList<int>> byRepo;
@@ -586,7 +476,7 @@ QCoro::Task<> Syncer::doFetchTitles(QVariantList items)
             }
         }
     }
-    Q_EMIT titlesFetched(error);
+    Q_EMIT titlesFetched(request, error);
 }
 
 void Syncer::fetchDetails(int repoId, int number)
@@ -765,7 +655,7 @@ QCoro::Task<> Syncer::doFetchInboxItems(QVariantList items)
                         item.state = QStringLiteral("draft");
                     }
                     item.author = author.isEmpty() ? QStringLiteral("ghost") : author.value(QStringLiteral("login")).toString();
-                    item.isBot = !author.isEmpty() && isBot(author);
+                    item.isBot = !author.isEmpty() && Sync::isBot(author);
                     for (const auto &l : node.value(QStringLiteral("labels")).toObject().value(QStringLiteral("nodes")).toArray()) {
                         item.labels << l.toObject().value(QStringLiteral("name")).toString();
                     }
