@@ -9,6 +9,7 @@
 #include <QNetworkReply>
 #include <QTimeZone>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 
@@ -68,9 +69,14 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
             co_return Reply{{}, i18n("GitHub timed out (HTTP %1)", status), true};
         }
         const QByteArray data = reply->readAll();
+        const auto doc = QJsonDocument::fromJson(data).object();
+        const auto errors = doc.value(QStringLiteral("errors")).toArray();
         const bool exhausted = reply->rawHeader("x-ratelimit-remaining") == "0";
         const bool limited = status == 429
-            || (status == 403 && (reply->hasRawHeader("retry-after") || exhausted || data.contains("secondary rate limit")));
+            || (status == 403 && (reply->hasRawHeader("retry-after") || exhausted || data.contains("secondary rate limit")))
+            || std::any_of(errors.cbegin(), errors.cend(), [](const QJsonValue &e) {
+                   return e.toObject().value(QStringLiteral("type")).toString() == QLatin1String("RATE_LIMITED");
+               });
         const bool retryable = limited || status >= 500 || (status == 0 && reply->error() != QNetworkReply::NoError);
         if (retryable) {
             if (attempt >= maxAttempts) {
@@ -78,7 +84,7 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
             }
             auto wait = std::chrono::seconds(5 * attempt);
             if (reply->hasRawHeader("retry-after")) {
-                wait = std::chrono::seconds(reply->rawHeader("retry-after").toInt());
+                wait = std::chrono::seconds(std::max(5, reply->rawHeader("retry-after").toInt()));
             } else if (exhausted && m_reset.isValid()) {
                 wait = std::chrono::seconds(std::max<qint64>(QDateTime::currentDateTimeUtc().secsTo(m_reset) + 5, 5));
             } else if (limited) {
@@ -92,8 +98,6 @@ QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject 
         if (status != 200) {
             co_return Reply{{}, status == 0 ? reply->errorString() : i18n("Unexpected HTTP status %1", status)};
         }
-        const auto doc = QJsonDocument::fromJson(data).object();
-        const auto errors = doc.value(QStringLiteral("errors")).toArray();
         if (!errors.isEmpty()) {
             const QString message = errors.first().toObject().value(QStringLiteral("message")).toString();
             co_return Reply{doc.value(QStringLiteral("data")).toObject(), message, message.contains(QLatin1String("timeout"), Qt::CaseInsensitive)};

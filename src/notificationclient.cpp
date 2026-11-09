@@ -65,7 +65,7 @@ QCoro::Task<NotificationClient::Reply> NotificationClient::request(QByteArray ve
             // GitHub: honour retry-after, else wait for the reset, else at least a minute when rate limited
             qint64 wait = 5 * attempt;
             if (reply->hasRawHeader("retry-after")) {
-                wait = reply->rawHeader("retry-after").toInt();
+                wait = std::max(5, reply->rawHeader("retry-after").toInt());
             } else if (exhausted) {
                 wait = std::max<qint64>(reply->rawHeader("x-ratelimit-reset").toLongLong() - QDateTime::currentSecsSinceEpoch() + 5, 5);
             } else if (limited) {
