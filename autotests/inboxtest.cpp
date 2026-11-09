@@ -223,8 +223,10 @@ private Q_SLOTS:
         pr.updated = 200;
         QVERIFY(needsRemote(pr));
         // a remembered miss is not fetched again and stays unknown
-        remoteItems().insert(remoteKey(pr), RemoteItem{});
+        storeRemote(remoteKey(pr), RemoteItem{});
         QVERIFY(!needsRemote(pr));
+        // the entry for the older activity is dropped
+        QCOMPARE(remoteItems().size(), 1);
         threads = {pr};
         enrich(threads);
         QVERIFY(!threads[0].known);

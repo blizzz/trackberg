@@ -661,7 +661,7 @@ QCoro::Task<> Syncer::doFetchInboxItems(QVariantList items)
                     }
                 }
                 // not found or no access (e.g. private repository): remembered, so it is not asked for again
-                Inbox::remoteItems().insert(map.value(QStringLiteral("key")).toString(), item);
+                Inbox::storeRemote(map.value(QStringLiteral("key")).toString(), item);
             }
         }
     }

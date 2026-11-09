@@ -308,6 +308,15 @@ QString Inbox::remoteKey(const Thread &t)
     return QStringLiteral("%1/%2#%3@%4").arg(t.owner, t.repo).arg(t.number).arg(t.updated).toLower();
 }
 
+void Inbox::storeRemote(const QString &key, const RemoteItem &item)
+{
+    const QString prefix = key.left(key.lastIndexOf(QLatin1Char('@')) + 1);
+    remoteItems().removeIf([&prefix](const auto &entry) {
+        return entry.key().startsWith(prefix);
+    });
+    remoteItems().insert(key, item);
+}
+
 bool Inbox::needsRemote(const Thread &t)
 {
     return !t.known && t.number > 0 && (t.type == QLatin1String("PullRequest") || t.type == QLatin1String("Issue")) && !remoteItems().contains(remoteKey(t));
