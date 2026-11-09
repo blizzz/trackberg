@@ -324,7 +324,12 @@ QJsonObject analyse(const Request &r)
     if (claude.isEmpty()) {
         return fail(QStringLiteral("claude not found"));
     }
-    QTemporaryDir tmp;
+    // not in the shared /tmp: claude reads CLAUDE.md files of parent directories, and every local user can write /tmp
+    const QString runtime = qEnvironmentVariableIsEmpty("XDG_RUNTIME_DIR") ? QString() : QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (runtime.isEmpty()) {
+        return fail(QStringLiteral("no runtime directory (XDG_RUNTIME_DIR)"));
+    }
+    QTemporaryDir tmp(runtime + QStringLiteral("/trackberg-claude-XXXXXX"));
     if (!tmp.isValid()) {
         return fail(QStringLiteral("cannot create a temporary directory"));
     }
@@ -334,7 +339,7 @@ QJsonObject analyse(const Request &r)
         p = preparePrivate(r, tmp.path());
     } else {
         const QString lockPath = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
-            + QStringLiteral("/trackberg-claude/%1-%2.lock").arg(r.owner.toLower(), r.repo.toLower());
+            + QStringLiteral("/trackberg-claude/%1/%2.lock").arg(r.owner.toLower(), r.repo.toLower());
         QDir().mkpath(QFileInfo(lockPath).absolutePath());
         lock = std::make_unique<QLockFile>(lockPath);
         lock->setStaleLockTime(0);
