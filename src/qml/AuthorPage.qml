@@ -115,6 +115,7 @@ ItemListPage {
         Kirigami.Action {
             icon.name: "window-new"
             text: i18n("Open in New Window")
+            visible: Qt.platform.os !== "android"
             tooltip: i18n("Move this page into its own window (Ctrl+Shift+N)")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             onTriggered: page.QQC2.ApplicationWindow.window.detachPage(page)
