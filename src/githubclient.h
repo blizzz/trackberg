@@ -23,7 +23,8 @@ public:
     bool hasToken() const;
 
     // retryTimeouts = false hands 502/504 straight back (timedOut) so the caller can ask for less
-    QCoro::Task<Reply> query(QString query, QJsonObject variables, bool retryTimeouts = true);
+    // interactive requests (a page waiting for them) skip the wait that keeps a budget for other tools when the limit is nearly used up
+    QCoro::Task<Reply> query(QString query, QJsonObject variables, bool retryTimeouts = true, bool interactive = false);
 
 Q_SIGNALS:
     void waiting(const QString &reason);

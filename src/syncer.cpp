@@ -421,7 +421,7 @@ QCoro::Task<> Syncer::doValidate(QString fullName)
         co_return;
     }
     const auto reply = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { nameWithOwner } }"),
-                                               {{QStringLiteral("owner"), parts[0]}, {QStringLiteral("name"), parts[1]}});
+                                               {{QStringLiteral("owner"), parts[0]}, {QStringLiteral("name"), parts[1]}}, true, true);
     const auto canonical = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("nameWithOwner")).toString();
     Q_EMIT repoValidated(fullName, !canonical.isEmpty(), canonical, reply.error);
 }
@@ -457,7 +457,7 @@ QCoro::Task<> Syncer::doFetchTitles(int request, QVariantList items)
             }
             const auto reply = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { %1 } }")
                                                            .arg(aliases.join(QLatin1Char(' '))),
-                                                       {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}});
+                                                       {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}}, true, true);
             if (!reply.error.isEmpty()) {
                 error = reply.error;
             }
@@ -496,7 +496,7 @@ QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)
                        " issueOrPullRequest(number: $number) { ... on Issue { %1 }"
                        " ... on PullRequest { %1 mergedAt isDraft baseRefName baseRefOid headRefOid reviews(first: 50) { nodes { author { login } state submittedAt body } } } } } }")
             .arg(detailFields),
-        {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("number"), number}});
+        {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("number"), number}}, true, true);
     const auto repository = reply.data.value(QStringLiteral("repository")).toObject();
     const auto details = repository.value(QStringLiteral("issueOrPullRequest")).toObject();
     auto map = details.toVariantMap();
@@ -522,7 +522,7 @@ QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QS
     const auto list = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {"
                                                              " pullRequest(number: $number) { files(first: %1) { totalCount nodes { path changeType } } } } }")
                                                   .arg(maxFiles),
-                                              vars);
+                                              vars, true, true);
     const auto files = list.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("pullRequest")).toObject().value(QStringLiteral("files")).toObject();
     if (!list.error.isEmpty() || files.isEmpty()) {
         Q_EMIT prFilesLoaded(owner, name, number, {}, false, list.error.isEmpty() ? i18n("Not found on GitHub") : list.error);
@@ -546,7 +546,7 @@ QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QS
             blobVars.insert(QStringLiteral("h%1").arg(i), QString(headOid + QLatin1Char(':') + path));
         }
         const auto reply = co_await m_client.query(QStringLiteral("query(%1) { repository(owner: $owner, name: $name) { %2 } }").arg(declarations.join(QStringLiteral(", ")), aliases.join(QLatin1Char(' '))),
-                                                   blobVars);
+                                                   blobVars, true, true);
         if (!reply.error.isEmpty()) {
             Q_EMIT prFilesLoaded(owner, name, number, {}, false, reply.error);
             co_return;
@@ -600,7 +600,7 @@ QCoro::Task<> Syncer::doFetchUser(QString login)
         co_return;
     }
     const auto reply = co_await m_client.query(QStringLiteral("query($login: String!) { user(login: $login) { name company location bio createdAt avatarUrl(size: 160) } }"),
-                                               {{QStringLiteral("login"), login}});
+                                               {{QStringLiteral("login"), login}}, true, true);
     const auto user = reply.data.value(QStringLiteral("user")).toObject();
     if (!user.isEmpty() && reply.error.isEmpty()) {
         m_users.insert(login.toLower(), user.toVariantMap());

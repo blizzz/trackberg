@@ -31,13 +31,13 @@ bool GithubClient::hasToken() const
     return !m_token.isEmpty();
 }
 
-QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject variables, bool retryTimeouts)
+QCoro::Task<GithubClient::Reply> GithubClient::query(QString query, QJsonObject variables, bool retryTimeouts, bool interactive)
 {
     const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("query"), query}, {QStringLiteral("variables"), variables}}).toJson(QJsonDocument::Compact);
 
     for (int attempt = 1;; ++attempt) {
         const auto now = QDateTime::currentDateTimeUtc();
-        if (m_remaining >= 0 && m_remaining < minRateBudget && m_reset > now) {
+        if (!interactive && m_remaining >= 0 && m_remaining < minRateBudget && m_reset > now) {
             Q_EMIT waiting(i18n("Rate limit nearly exhausted, waiting until %1", QLocale().toString(m_reset.toLocalTime().time(), QLocale::ShortFormat)));
             co_await QCoro::sleepFor(std::chrono::seconds(now.secsTo(m_reset) + 5));
             m_remaining = -1;
