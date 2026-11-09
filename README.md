@@ -62,7 +62,7 @@ Trackberg (desktop user)                              Claude account
   - the service only answers users listed in `AllowedUsers`;
   - Trackberg only sends to a socket owned by the account configured in its settings. If someone else took the name first, Trackberg sends nothing.
 - **One connection per request.** `Accept=yes` starts a fresh service process for every connection; it ends after the reply. `RuntimeMaxSec=30min` stops runaway runs.
-- **No GitHub credentials on the Claude account.** For public repositories the service clones anonymously into `~/.cache/trackberg-claude/` (partial clone) and checks out the pull request into a temporary directory (only readable by that account, removed after the run). For private repositories Trackberg fetches the changed files (base and head) with its own read-only token and sends them along; the service rebuilds the diff from them. Claude then sees only the changed files, not the rest of the private repository.
+- **No GitHub credentials on the Claude account.** For public repositories the service clones anonymously into `~/.cache/trackberg-claude/` (partial clone) and checks out the pull request into a temporary directory under `$XDG_RUNTIME_DIR` (only readable by that account, removed after the run). The clone cache is never pruned; `rm -rf ~/.cache/trackberg-claude` on the Claude account frees the space, repositories are cloned again when needed. For private repositories Trackberg fetches the changed files (base and head) with its own read-only token and sends them along; the service rebuilds the diff from them. Claude then sees only the changed files, not the rest of the private repository.
 
 ### Trust model
 
