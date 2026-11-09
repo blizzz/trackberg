@@ -93,6 +93,17 @@ Kirigami.ScrollablePage {
 
     title: details.title || itemTitle || "#" + number
 
+    function reviewState(state) {
+        switch (state) {
+        case "APPROVED": return i18nc("review state", "approved");
+        case "CHANGES_REQUESTED": return i18nc("review state", "changes requested");
+        case "COMMENTED": return i18nc("review state", "commented");
+        case "DISMISSED": return i18nc("review state", "dismissed");
+        case "PENDING": return i18nc("review state", "pending");
+        }
+        return state;
+    }
+
     function dateTime(iso) {
         return iso ? new Date(iso).toLocaleString(Qt.locale(), Locale.ShortFormat) : "";
     }
@@ -560,7 +571,7 @@ Kirigami.ScrollablePage {
                 required property var modelData
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: `${modelData.author?.login ?? "ghost"} · ${modelData.state} · ${page.dateTime(modelData.submittedAt)}`
+                text: `${modelData.author?.login ?? "ghost"} · ${page.reviewState(modelData.state)} · ${page.dateTime(modelData.submittedAt)}`
             }
         }
 

@@ -245,7 +245,7 @@ Kirigami.Page {
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
                     visible: Syncer.status !== ""
-                    type: Kirigami.MessageType.Information
+                    type: Syncer.failed ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
                     text: Syncer.status
                 }
 

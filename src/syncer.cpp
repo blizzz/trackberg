@@ -185,6 +185,11 @@ QString Syncer::repoStatusText(int repoId) const
     return parts.join(QStringLiteral(" · "));
 }
 
+bool Syncer::failed() const
+{
+    return !m_errors.isEmpty();
+}
+
 void Syncer::setStatus(const QString &status)
 {
     m_status = status;

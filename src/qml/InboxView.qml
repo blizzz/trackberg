@@ -534,6 +534,7 @@ ColumnLayout {
                                         - (badge.visible ? badge.width + titleRow.spacing : 0)
                                         - (typeChip.visible ? typeChip.width + titleRow.spacing : 0)
                                     text: row.model.title
+                                    color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                     font.bold: row.model.unread
                                     elide: Text.ElideRight
                                 }

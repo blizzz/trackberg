@@ -13,6 +13,7 @@ class Syncer : public QObject
     QML_SINGLETON
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool failed READ failed NOTIFY statusChanged)
     Q_PROPERTY(bool hasToken READ hasToken NOTIFY hasTokenChanged)
     Q_PROPERTY(QString keychainError READ keychainError NOTIFY keychainErrorChanged)
     Q_PROPERTY(int intervalMinutes READ intervalMinutes WRITE setIntervalMinutes NOTIFY intervalMinutesChanged)
@@ -23,6 +24,8 @@ public:
 
     bool running() const;
     QString status() const;
+    // some repository failed in the current or last run
+    bool failed() const;
     bool hasToken() const;
     QString keychainError() const;
     int intervalMinutes() const;
