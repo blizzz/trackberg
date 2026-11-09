@@ -3,6 +3,7 @@
 #include "claudecore.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -214,6 +215,7 @@ Prepared preparePublic(const Request &r, const QString &tmp)
     }
     p.headOid = QString::fromLatin1(git({QStringLiteral("rev-parse"), prefix + QStringLiteral("/head")}, p.cache).out).trimmed();
     p.worktree = tmp + QStringLiteral("/src");
+    git({QStringLiteral("worktree"), QStringLiteral("prune")}, p.cache);
     const auto add = git({QStringLiteral("worktree"), QStringLiteral("add"), QStringLiteral("--quiet"), QStringLiteral("--detach"), p.worktree, prefix + QStringLiteral("/head")}, p.cache);
     if (!add.ok) {
         p.error = add.error;
@@ -328,6 +330,12 @@ QJsonObject analyse(const Request &r)
     const QString runtime = qEnvironmentVariableIsEmpty("XDG_RUNTIME_DIR") ? QString() : QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (runtime.isEmpty()) {
         return fail(QStringLiteral("no runtime directory (XDG_RUNTIME_DIR)"));
+    }
+    // a run killed by RuntimeMaxSec (30 min) leaves its workspace behind
+    for (const QFileInfo &stale : QDir(runtime).entryInfoList({QStringLiteral("trackberg-claude-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (stale.lastModified().secsTo(QDateTime::currentDateTime()) > 3600) {
+            QDir(stale.absoluteFilePath()).removeRecursively();
+        }
     }
     QTemporaryDir tmp(runtime + QStringLiteral("/trackberg-claude-XXXXXX"));
     if (!tmp.isValid()) {
