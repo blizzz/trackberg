@@ -66,9 +66,9 @@ void InboxModel::apply()
         endInsertRows();
     }
     if (d.reordered) {
-        Q_EMIT layoutAboutToBeChanged();
+        Q_EMIT layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
         m_threads = filtered;
-        Q_EMIT layoutChanged();
+        Q_EMIT layoutChanged({}, QAbstractItemModel::VerticalSortHint);
     } else {
         m_threads = filtered;
     }
