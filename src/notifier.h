@@ -12,6 +12,7 @@ class Notifier : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(bool hasToken READ hasToken NOTIFY hasTokenChanged)
+    Q_PROPERTY(QString keychainError READ keychainError NOTIFY keychainErrorChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
@@ -27,6 +28,7 @@ public:
     explicit Notifier(QObject *parent = nullptr);
 
     bool hasToken() const;
+    QString keychainError() const;
     bool running() const;
     QString status() const;
     QString error() const;
@@ -47,6 +49,7 @@ public:
 
 Q_SIGNALS:
     void hasTokenChanged();
+    void keychainErrorChanged();
     void runningChanged();
     void statusChanged();
     void threadsChanged();
@@ -64,6 +67,7 @@ private:
     void enqueue(Action action, const QStringList &threadIds);
     QCoro::Task<> worker();
     void setStatus(const QString &status, const QString &error = {});
+    void setKeychainError(const QString &error);
 
     NotificationClient m_client;
     QTimer m_timer;
@@ -79,6 +83,7 @@ private:
     bool m_repollAfterActions = false;
     QString m_status;
     QString m_error;
+    QString m_keychainError;
     int m_total = 0;
     QVariantMap m_repoCounts;
 };

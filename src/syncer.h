@@ -14,6 +14,7 @@ class Syncer : public QObject
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool hasToken READ hasToken NOTIFY hasTokenChanged)
+    Q_PROPERTY(QString keychainError READ keychainError NOTIFY keychainErrorChanged)
     Q_PROPERTY(int intervalMinutes READ intervalMinutes WRITE setIntervalMinutes NOTIFY intervalMinutesChanged)
     Q_PROPERTY(QVariantMap repoStates READ repoStates NOTIFY repoStatesChanged)
 
@@ -23,6 +24,7 @@ public:
     bool running() const;
     QString status() const;
     bool hasToken() const;
+    QString keychainError() const;
     int intervalMinutes() const;
     void setIntervalMinutes(int minutes);
     QVariantMap repoStates() const;
@@ -42,6 +44,7 @@ Q_SIGNALS:
     void runningChanged();
     void statusChanged();
     void hasTokenChanged();
+    void keychainErrorChanged();
     void intervalMinutesChanged();
     void repoStatesChanged();
     void dataChanged();
@@ -70,6 +73,7 @@ private:
     QCoro::Task<> doFetchUser(QString login);
     QCoro::Task<> doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid);
     void setStatus(const QString &status);
+    void setKeychainError(const QString &error);
     void loadRepoStates();
     void setRepoState(int repoId, const QString &state = {});
 
@@ -86,4 +90,5 @@ private:
     QString m_status;
     QVariantMap m_repoStates;
     bool m_fetchingInboxItems = false;
+    QString m_keychainError;
 };

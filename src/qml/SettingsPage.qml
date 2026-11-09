@@ -20,7 +20,9 @@ FormCard.FormCardPage {
         FormCard.FormPasswordFieldDelegate {
             id: tokenField
             label: i18n("Personal access token")
-            placeholderText: Syncer.hasToken ? i18n("Stored in the keychain") : "ghp_…"
+            placeholderText: Syncer.hasToken && !Syncer.keychainError ? i18n("Stored in the keychain") : "ghp_…"
+            status: Kirigami.MessageType.Error
+            statusMessage: Syncer.keychainError
         }
         FormCard.FormTextDelegate {
             text: i18n("A fine-grained token with read-only access to public repositories is enough.")
@@ -53,7 +55,9 @@ FormCard.FormCardPage {
         FormCard.FormPasswordFieldDelegate {
             id: notificationsTokenField
             label: i18n("Classic personal access token")
-            placeholderText: Notifier.hasToken ? i18n("Stored in the keychain") : "ghp_…"
+            placeholderText: Notifier.hasToken && !Notifier.keychainError ? i18n("Stored in the keychain") : "ghp_…"
+            status: Kirigami.MessageType.Error
+            statusMessage: Notifier.keychainError
         }
         FormCard.FormTextDelegate {
             text: i18n("GitHub only accepts classic tokens for notifications. Give it only the \"notifications\" scope. It is used for nothing but the notifications API; marking notifications read or done, muting and unsubscribing are the only changes Trackberg makes on GitHub.")

@@ -39,10 +39,24 @@ Notifier::Notifier(QObject *parent)
             Q_EMIT hasTokenChanged();
             refresh();
         } else if (job->error() != QKeychain::EntryNotFound) {
-            setStatus({}, i18n("Cannot read the notifications token from the keychain: %1", job->errorString()));
+            setKeychainError(i18n("Cannot read the notifications token from the keychain: %1", job->errorString()));
+            setStatus({}, m_keychainError);
         }
     });
     job->start();
+}
+
+QString Notifier::keychainError() const
+{
+    return m_keychainError;
+}
+
+void Notifier::setKeychainError(const QString &error)
+{
+    if (m_keychainError != error) {
+        m_keychainError = error;
+        Q_EMIT keychainErrorChanged();
+    }
 }
 
 bool Notifier::hasToken() const
@@ -138,7 +152,10 @@ void Notifier::setToken(const QString &token)
     job->setTextData(token.trimmed());
     connect(job, &QKeychain::Job::finished, this, [this, job] {
         if (job->error() != QKeychain::NoError) {
-            setStatus({}, i18n("Cannot store the notifications token in the keychain: %1", job->errorString()));
+            setKeychainError(i18n("Cannot store the notifications token in the keychain: %1", job->errorString()));
+            setStatus({}, m_keychainError);
+        } else {
+            setKeychainError({});
         }
     });
     job->start();

@@ -156,7 +156,8 @@ Syncer::Syncer(QObject *parent)
             Q_EMIT hasTokenChanged();
             syncNow();
         } else if (job->error() != QKeychain::EntryNotFound) {
-            setStatus(i18n("Cannot read token from the keychain: %1", job->errorString()));
+            setKeychainError(i18n("Cannot read token from the keychain: %1", job->errorString()));
+            setStatus(m_keychainError);
         }
     });
     job->start();
@@ -170,6 +171,19 @@ bool Syncer::running() const
 QString Syncer::status() const
 {
     return m_status;
+}
+
+QString Syncer::keychainError() const
+{
+    return m_keychainError;
+}
+
+void Syncer::setKeychainError(const QString &error)
+{
+    if (m_keychainError != error) {
+        m_keychainError = error;
+        Q_EMIT keychainErrorChanged();
+    }
 }
 
 bool Syncer::hasToken() const
@@ -256,7 +270,10 @@ void Syncer::setToken(const QString &token)
     job->setTextData(token.trimmed());
     connect(job, &QKeychain::Job::finished, this, [this, job] {
         if (job->error() != QKeychain::NoError) {
-            setStatus(i18n("Cannot store token in the keychain: %1", job->errorString()));
+            setKeychainError(i18n("Cannot store token in the keychain: %1", job->errorString()));
+            setStatus(m_keychainError);
+        } else {
+            setKeychainError({});
         }
     });
     job->start();
