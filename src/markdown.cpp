@@ -69,3 +69,20 @@ QString Markdown::openableUrl(const QString &link, const QString &base)
     }
     return scheme == QLatin1String("mailto") ? resolved.toString() : QString();
 }
+
+QByteArray Markdown::imageFormat(const QByteArray &data)
+{
+    if (data.startsWith("\x89PNG\r\n\x1a\n")) {
+        return QByteArrayLiteral("png");
+    }
+    if (data.startsWith("\xff\xd8\xff")) {
+        return QByteArrayLiteral("jpeg");
+    }
+    if (data.startsWith("GIF87a") || data.startsWith("GIF89a")) {
+        return QByteArrayLiteral("gif");
+    }
+    if (data.startsWith("RIFF") && data.mid(8, 4) == "WEBP") {
+        return QByteArrayLiteral("webp");
+    }
+    return {};
+}

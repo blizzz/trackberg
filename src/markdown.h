@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QByteArray>
 #include <QHash>
 #include <QString>
 
@@ -13,4 +14,7 @@ QString withoutRemoteImages(const QString &markdown, const QHash<QString, QStrin
 
 // links from untrusted texts: http(s) and mailto only, relative ones resolved against base; empty if refused
 QString openableUrl(const QString &link, const QString &base);
+
+// png, jpeg, gif or webp by magic bytes, empty otherwise; downloaded images are only decoded with these
+QByteArray imageFormat(const QByteArray &data);
 }

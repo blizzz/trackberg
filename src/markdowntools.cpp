@@ -3,11 +3,13 @@
 #include "markdown.h"
 
 #include <KLocalizedString>
+#include <QBuffer>
 #include <QCoroNetworkReply>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QImageReader>
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -93,8 +95,15 @@ QCoro::Task<> MarkdownTools::doFetchImage(QString url, int maxWidth)
         co_return;
     }
 
+    const QByteArray data = reply->readAll();
+    const QByteArray format = Markdown::imageFormat(data);
+    QBuffer buffer;
+    buffer.setData(data);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer, format);
+    reader.setAutoDetectImageFormat(false);
     QImage image;
-    if (!image.loadFromData(reply->readAll())) {
+    if (format.isEmpty() || !reader.read(&image)) {
         Q_EMIT imageFailed(url, i18n("Not a supported image"));
         co_return;
     }

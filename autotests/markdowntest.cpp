@@ -61,6 +61,19 @@ private Q_SLOTS:
             QVERIFY2(Markdown::openableUrl(QString::fromLatin1(bad), base).isEmpty(), bad);
         }
     }
+
+    void testImageFormat()
+    {
+        QCOMPARE(Markdown::imageFormat(QByteArray("\x89PNG\r\n\x1a\nrest", 12)), QByteArray("png"));
+        QCOMPARE(Markdown::imageFormat(QByteArray("\xff\xd8\xff\xe0")), QByteArray("jpeg"));
+        QCOMPARE(Markdown::imageFormat(QByteArray("GIF89a...")), QByteArray("gif"));
+        QCOMPARE(Markdown::imageFormat(QByteArray("RIFF\x10\0\0\0WEBPVP8 ", 16)), QByteArray("webp"));
+        QVERIFY(Markdown::imageFormat(QByteArray("8BPS\0\x01")).isEmpty());
+        QVERIFY(Markdown::imageFormat(QByteArray("gimp xcf v011")).isEmpty());
+        QVERIFY(Markdown::imageFormat(QByteArray("RIFF\x10\0\0\0AVI ", 12)).isEmpty());
+        QVERIFY(Markdown::imageFormat(QByteArray("%!PS-Adobe-3.0 EPSF")).isEmpty());
+        QVERIFY(Markdown::imageFormat({}).isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(MarkdownTest)
