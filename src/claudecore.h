@@ -64,9 +64,9 @@ std::optional<uid_t> peerUid(int fd);
 std::optional<uid_t> resolveUid(const QString &user);
 
 // starts a new thread: earlier follow-ups of the item are removed
-void store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings,
+bool store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings,
            const QString &instructions = {}, bool custom = false);
-void storeFollowUp(const QString &owner, const QString &repo, int number, const QString &headOid, const QString &question, const QString &answer, const QStringList &warnings);
+bool storeFollowUp(const QString &owner, const QString &repo, int number, const QString &headOid, const QString &question, const QString &answer, const QStringList &warnings);
 // kind, createdAt (unix seconds), headOid, text, warnings, instructions (empty: not recorded), custom, followUps (question, answer, createdAt, headOid, warnings); empty when there is none
 QVariantMap load(const QString &owner, const QString &repo, int number);
 }

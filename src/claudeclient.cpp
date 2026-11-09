@@ -203,14 +203,19 @@ QCoro::Task<> ClaudeClient::work()
             setJob(k, QStringLiteral("error"), i18n("The Claude account runs an older trackberg-claude that ignores custom prompts. Update it there."));
             continue;
         }
+        bool stored = false;
         if (question.isEmpty()) {
-            ClaudeCore::store(owner, repo, number, kind, headOid, text, warnings, reply.data.value(QStringLiteral("instructions")).toString(),
-                              !sent.isEmpty() && sent.trimmed() != ClaudeCore::defaultInstructions(kind).trimmed());
+            stored = ClaudeCore::store(owner, repo, number, kind, headOid, text, warnings, reply.data.value(QStringLiteral("instructions")).toString(),
+                                       !sent.isEmpty() && sent.trimmed() != ClaudeCore::defaultInstructions(kind).trimmed());
         } else if (reply.data.value(QStringLiteral("followUp")).toBool()) {
-            ClaudeCore::storeFollowUp(owner, repo, number, headOid, question, text, warnings);
+            stored = ClaudeCore::storeFollowUp(owner, repo, number, headOid, question, text, warnings);
         } else {
             // an older service ignores the question and reviews again
             setJob(k, QStringLiteral("error"), i18n("The Claude account runs an older trackberg-claude that cannot answer questions. Update it there."));
+            continue;
+        }
+        if (!stored) {
+            setJob(k, QStringLiteral("error"), i18n("Claude answered, but storing the result failed. See the log for details."));
             continue;
         }
         setJob(k, {});

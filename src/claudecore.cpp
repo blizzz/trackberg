@@ -5,6 +5,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QDebug>
+#include <QSqlError>
 #include <QSqlQuery>
 
 #include <pwd.h>
@@ -241,10 +243,12 @@ std::optional<uid_t> resolveUid(const QString &user)
     return pw ? std::optional<uid_t>(pw->pw_uid) : std::nullopt;
 }
 
-void store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings,
+bool store(const QString &owner, const QString &repo, int number, const QString &kind, const QString &headOid, const QString &text, const QStringList &warnings,
            const QString &instructions, bool custom)
 {
-    QSqlQuery q;
+    auto db = QSqlDatabase::database();
+    db.transaction();
+    QSqlQuery q(db);
     q.prepare(QStringLiteral("INSERT OR REPLACE INTO analyses (repo_owner, repo_name, number, kind, created_at, head_oid, text, warnings, instructions, custom)"
                              " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
     q.addBindValue(owner);
@@ -257,15 +261,21 @@ void store(const QString &owner, const QString &repo, int number, const QString 
     q.addBindValue(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(warnings)).toJson(QJsonDocument::Compact)));
     q.addBindValue(instructions);
     q.addBindValue(custom);
-    q.exec();
+    bool ok = q.exec();
     q.prepare(QStringLiteral("DELETE FROM analysis_followups WHERE repo_owner = ? AND repo_name = ? AND number = ?"));
     q.addBindValue(owner);
     q.addBindValue(repo);
     q.addBindValue(number);
-    q.exec();
+    ok = ok && q.exec();
+    if (!ok) {
+        qWarning() << "Storing the Claude result failed:" << q.lastError().text();
+        db.rollback();
+        return false;
+    }
+    return db.commit();
 }
 
-void storeFollowUp(const QString &owner, const QString &repo, int number, const QString &headOid, const QString &question, const QString &answer, const QStringList &warnings)
+bool storeFollowUp(const QString &owner, const QString &repo, int number, const QString &headOid, const QString &question, const QString &answer, const QStringList &warnings)
 {
     QSqlQuery q;
     q.prepare(QStringLiteral("INSERT INTO analysis_followups (repo_owner, repo_name, number, seq, created_at, head_oid, question, answer, warnings)"
@@ -275,7 +285,11 @@ void storeFollowUp(const QString &owner, const QString &repo, int number, const 
                               QVariant(owner), QVariant(repo), QVariant(number)}) {
         q.addBindValue(v);
     }
-    q.exec();
+    if (!q.exec()) {
+        qWarning() << "Storing the Claude follow-up failed:" << q.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 QVariantMap load(const QString &owner, const QString &repo, int number)

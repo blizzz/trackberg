@@ -166,7 +166,7 @@ private Q_SLOTS:
         QVERIFY(db.open());
         QVERIFY(Database::migrate(db));
         QVERIFY(load(QStringLiteral("o"), QStringLiteral("r"), 1).isEmpty());
-        store(QStringLiteral("Nextcloud"), QStringLiteral("Server"), 1, QStringLiteral("review"), QStringLiteral("abc"), QStringLiteral("first"), {});
+        QVERIFY(store(QStringLiteral("Nextcloud"), QStringLiteral("Server"), 1, QStringLiteral("review"), QStringLiteral("abc"), QStringLiteral("first"), {}));
         store(QStringLiteral("nextcloud"), QStringLiteral("server"), 1, QStringLiteral("review"), QStringLiteral("def"), QStringLiteral("second"), {QStringLiteral("HTML comments")});
         const auto result = load(QStringLiteral("NEXTCLOUD"), QStringLiteral("server"), 1);
         QCOMPARE(result.value(QStringLiteral("text")).toString(), QStringLiteral("second"));
@@ -175,7 +175,7 @@ private Q_SLOTS:
         QVERIFY(result.value(QStringLiteral("createdAt")).toLongLong() > 0);
         QVERIFY(result.value(QStringLiteral("followUps")).toList().isEmpty());
 
-        storeFollowUp(QStringLiteral("nextcloud"), QStringLiteral("server"), 1, QStringLiteral("def"), QStringLiteral("q1"), QStringLiteral("a1"), {});
+        QVERIFY(storeFollowUp(QStringLiteral("nextcloud"), QStringLiteral("server"), 1, QStringLiteral("def"), QStringLiteral("q1"), QStringLiteral("a1"), {}));
         storeFollowUp(QStringLiteral("Nextcloud"), QStringLiteral("Server"), 1, QStringLiteral("ghi"), QStringLiteral("q2"), QStringLiteral("a2"), {QStringLiteral("x")});
         storeFollowUp(QStringLiteral("nextcloud"), QStringLiteral("server"), 2, QStringLiteral("def"), QStringLiteral("other"), QStringLiteral("item"), {});
         const auto thread = load(QStringLiteral("nextcloud"), QStringLiteral("server"), 1).value(QStringLiteral("followUps")).toList();
