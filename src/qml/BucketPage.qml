@@ -16,7 +16,14 @@ FormCard.FormCardPage {
     function reload() {
         bucket = BucketModel.get(BucketModel.indexOfId(bucketId));
     }
-    Component.onCompleted: reload()
+    Component.onCompleted: {
+        reload();
+        initialName = bucket.name ?? "";
+    }
+    // added by "Add bucket": removed again if left without a name or repositories
+    property bool isNew
+    property string initialName
+    Component.onDestruction: if (isNew && (bucket.repos ?? []).length === 0 && bucket.name === initialName) BucketModel.removeBucket(bucketId)
     property string error
     property bool validating: false
 

@@ -184,7 +184,7 @@ FormCard.FormCardPage {
             icon.name: "list-add"
             onClicked: {
                 const newId = InboxFilterModel.addFilter(i18n("New filter"));
-                page.stack.push(Qt.createComponent("org.kde.trackberg", "InboxFilterPage"), { filterId: newId });
+                page.stack.push(Qt.createComponent("org.kde.trackberg", "InboxFilterPage"), { filterId: newId, isNew: true });
             }
         }
     }
@@ -209,7 +209,7 @@ FormCard.FormCardPage {
             icon.name: "list-add"
             onClicked: {
                 const newId = BucketModel.addBucket(i18n("New bucket"));
-                page.stack.push(Qt.createComponent("org.kde.trackberg", "BucketPage"), { bucketId: newId });
+                page.stack.push(Qt.createComponent("org.kde.trackberg", "BucketPage"), { bucketId: newId, isNew: true });
             }
         }
     }
@@ -232,7 +232,7 @@ FormCard.FormCardPage {
             icon.name: "list-add"
             onClicked: {
                 const newId = ViewModel.addView(i18n("New view"));
-                page.stack.push(Qt.createComponent("org.kde.trackberg", "ViewPage"), { viewId: newId });
+                page.stack.push(Qt.createComponent("org.kde.trackberg", "ViewPage"), { viewId: newId, isNew: true });
             }
         }
     }

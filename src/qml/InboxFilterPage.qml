@@ -12,6 +12,10 @@ FormCard.FormCardPage {
     readonly property QQC2.StackView stack: QQC2.StackView.view
 
     required property int filterId
+    // added by "Add inbox filter": removed again unless saved
+    property bool isNew
+    property bool kept
+    Component.onDestruction: if (isNew && !kept) InboxFilterModel.removeFilter(filterId)
     readonly property var inboxFilter: InboxFilterModel.get(InboxFilterModel.indexOfId(filterId))
     readonly property string error: InboxFilterModel.errorText(queryField.text)
 
@@ -46,6 +50,7 @@ FormCard.FormCardPage {
             enabled: page.error === ""
             onClicked: {
                 InboxFilterModel.saveFilter(page.filterId, nameField.text.trim() || page.inboxFilter.name, queryField.text);
+                page.kept = true;
                 page.stack.pop();
             }
         }
@@ -53,6 +58,7 @@ FormCard.FormCardPage {
             text: i18n("Delete filter")
             icon.name: "edit-delete"
             onClicked: {
+                page.kept = true;
                 InboxFilterModel.removeFilter(page.filterId);
                 page.stack.pop();
             }

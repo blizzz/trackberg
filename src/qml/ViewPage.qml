@@ -12,6 +12,10 @@ FormCard.FormCardPage {
     readonly property QQC2.StackView stack: QQC2.StackView.view
 
     required property int viewId
+    // added by "Add view": removed again unless saved
+    property bool isNew
+    property bool kept
+    Component.onDestruction: if (isNew && !kept) ViewModel.removeView(viewId)
     readonly property var view: ViewModel.get(ViewModel.indexOfId(viewId))
 
     title: view.name ?? ""
@@ -32,6 +36,7 @@ FormCard.FormCardPage {
             excludeLabels: excludeField.text.split(",").map(s => s.trim()).filter(s => s.length > 0),
             hiddenCategories: page.categories.filter((c, i) => categorySwitches.itemAt(i).checked),
         });
+        page.kept = true;
         page.stack.pop();
     }
 
@@ -96,6 +101,7 @@ FormCard.FormCardPage {
             text: i18n("Delete view")
             icon.name: "edit-delete"
             onClicked: {
+                page.kept = true;
                 ViewModel.removeView(page.viewId);
                 page.stack.pop();
             }
