@@ -66,7 +66,7 @@ Trackberg (desktop user)                              Claude account
 
 ### Trust model
 
-Issue text, comments and pull request code are written by strangers and may try to instruct Claude (prompt injection). Claude runs with `--tools Read,Grep,Glob` (no shell, no web, no file writes), `--setting-sources ""` and `--strict-mcp-config` (no hooks, settings or MCP servers from the Claude account or from the repository), and in a working directory from which `.claude/`, `.mcp.json` and `CLAUDE.md` files have been removed. Files outside that directory are not readable for it. Symlinks in checked out code become plain files.
+Issue text, comments and pull request code are written by strangers and may try to instruct Claude (prompt injection). Claude runs with `--tools Read,Grep,Glob` (no shell, no web, no file writes), `--setting-sources ""` and `--strict-mcp-config` (no hooks, settings or MCP servers from the Claude account or from the repository), and in a working directory from which `.claude/`, `.mcp.json` and `CLAUDE.md` files have been removed. Files outside that directory are not readable for it, except the reference directories you list in `ReferenceDirs` (read-only). Symlinks in checked out code become plain files.
 
 What this does not prevent: the text of the answer can still be steered, for example a hidden instruction making a review miss a backdoor. Treat results as advisory. Trackberg warns when the content contains HTML comments, bidirectional or zero-width characters that GitHub does not show, does not load remote images from the answer, and only opens github.com links from it.
 
@@ -96,6 +96,15 @@ Replace `claude-user` with the account that runs Claude Code and `desktop-user` 
 | `Claude` | Path to the `claude` binary. Default: `~/.local/bin/claude`, then `PATH`. |
 | `Model` | Passed as `--model`. Default: Claude Code's default. |
 | `MaxBudgetUsd` | Passed as `--max-budget-usd`. |
+| `ReferenceDirs` | Comma-separated absolute paths of local checkouts Claude may read for context (e.g. a framework the reviewed app builds on), passed as `--add-dir`. *Check setup* lists each one. |
+
+Reference directories are read as they are on disk: whatever branch is checked out there, which may not match the reviewed item, and every file in them, untracked ones included, so don't list directories holding secrets. `CLAUDE.md` files and `.claude/` settings or hooks in them are not loaded (`--setting-sources ""`). The Claude account needs read access, e.g. with ACLs (as root; `x` on the parents only allows passing through, not listing them):
+
+```sh
+setfacl -m u:claude-user:x /home/desktop-user /home/desktop-user/repos
+setfacl -R -m u:claude-user:rX /home/desktop-user/repos/server
+setfacl -R -d -m u:claude-user:rX /home/desktop-user/repos/server
+```
 
 A different socket name needs a drop-in for the socket unit (`ListenStream=@name`) and the same name in Trackberg's settings. Logs: `journalctl --user -u 'trackberg-claude@*'` on the Claude account.
 
