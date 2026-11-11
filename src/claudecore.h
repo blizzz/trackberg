@@ -15,11 +15,28 @@ namespace ClaudeCore
 inline constexpr qsizetype maxRequestSize = 20 * 1024 * 1024;
 inline constexpr qsizetype maxResponseSize = 4 * 1024 * 1024;
 inline constexpr qsizetype maxInstructionsSize = 20000;
+inline constexpr qsizetype maxChecks = 100;
+inline constexpr qsizetype maxAnnotations = 20;
+inline constexpr qsizetype maxCheckText = 2000;
 
 struct File {
     QString path;
     std::optional<QString> base;
     std::optional<QString> head;
+};
+
+struct Annotation {
+    QString path;
+    int line = 0;
+    QString level;
+    QString message;
+};
+
+struct Check {
+    QString name;
+    QString result;
+    QString details;
+    QList<Annotation> annotations;
 };
 
 struct Request {
@@ -37,6 +54,9 @@ struct Request {
     QList<QVariantMap> reviews;
     QList<File> files;
     bool filesTruncated = false;
+    // CI results for headOid; unset when not fetched (issues, older clients), checksError when the fetch failed
+    std::optional<QList<Check>> checks;
+    QString checksError;
     // a follow-up question about the earlier result `previous`, after the questions and answers in `thread`
     QString question;
     QString previous;
@@ -55,6 +75,9 @@ bool validOid(const QString &oid);
 // kind "check" needs nothing else; "analyze" and "review" need a valid owner, repo and number
 std::optional<Request> parse(const QByteArray &line, QString *error);
 QJsonObject toJson(const Request &request);
+
+// the CI section of request.md; empty when the request carries no CI information
+QString checksMarkdown(const Request &request);
 
 // invisible content a human reader of GitHub would not see but Claude does
 QStringList hiddenContent(const QString &text);

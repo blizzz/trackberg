@@ -588,6 +588,49 @@ QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QS
     Q_EMIT prFilesLoaded(owner, name, number, result, truncated, {});
 }
 
+void Syncer::fetchChecks(const QString &owner, const QString &name, int number, const QString &headOid)
+{
+    doFetchChecks(owner, name, number, headOid);
+}
+
+QCoro::Task<> Syncer::doFetchChecks(QString owner, QString name, int number, QString headOid)
+{
+    const auto reply = co_await m_client.query(
+        QStringLiteral("query($owner: String!, $name: String!, $head: GitObjectID!) { repository(owner: $owner, name: $name) { object(oid: $head) { ... on Commit {"
+                       " statusCheckRollup { contexts(first: 100) { nodes {"
+                       " ... on CheckRun { name status conclusion annotations(first: 20) { nodes { path location { start { line } } annotationLevel message } } }"
+                       " ... on StatusContext { context state description } } } } } } } }"),
+        {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("head"), headOid}}, true, true);
+    if (!reply.error.isEmpty()) {
+        Q_EMIT checksLoaded(owner, name, number, {}, reply.error);
+        co_return;
+    }
+    const auto commit = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("object")).toObject();
+    QVariantList checks;
+    for (const auto &v : commit.value(QStringLiteral("statusCheckRollup")).toObject().value(QStringLiteral("contexts")).toObject().value(QStringLiteral("nodes")).toArray()) {
+        const auto node = v.toObject();
+        if (node.contains(QStringLiteral("context"))) {
+            checks << QVariantMap{{QStringLiteral("name"), node.value(QStringLiteral("context")).toString()},
+                                  {QStringLiteral("result"), node.value(QStringLiteral("state")).toString()},
+                                  {QStringLiteral("details"), node.value(QStringLiteral("description")).toString()}};
+            continue;
+        }
+        QVariantList annotations;
+        for (const auto &a : node.value(QStringLiteral("annotations")).toObject().value(QStringLiteral("nodes")).toArray()) {
+            const auto annotation = a.toObject();
+            annotations << QVariantMap{{QStringLiteral("path"), annotation.value(QStringLiteral("path")).toString()},
+                                       {QStringLiteral("line"), annotation.value(QStringLiteral("location")).toObject().value(QStringLiteral("start")).toObject().value(QStringLiteral("line")).toInt()},
+                                       {QStringLiteral("level"), annotation.value(QStringLiteral("annotationLevel")).toString()},
+                                       {QStringLiteral("message"), annotation.value(QStringLiteral("message")).toString()}};
+        }
+        const auto conclusion = node.value(QStringLiteral("conclusion")).toString();
+        checks << QVariantMap{{QStringLiteral("name"), node.value(QStringLiteral("name")).toString()},
+                              {QStringLiteral("result"), conclusion.isEmpty() ? node.value(QStringLiteral("status")).toString() : conclusion},
+                              {QStringLiteral("annotations"), annotations}};
+    }
+    Q_EMIT checksLoaded(owner, name, number, checks, {});
+}
+
 void Syncer::fetchUser(const QString &login)
 {
     doFetchUser(login);

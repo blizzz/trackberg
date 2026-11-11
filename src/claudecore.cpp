@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QTextStream>
 
 #include <pwd.h>
 #include <sys/socket.h>
@@ -137,6 +138,23 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
         }
         r.files << file;
     }
+    if (o.value(QLatin1String("checks")).isArray()) {
+        QList<Check> checks;
+        const auto checkArray = o.value(QLatin1String("checks")).toArray();
+        for (qsizetype i = 0; i < std::min(checkArray.size(), maxChecks); ++i) {
+            const auto c = checkArray.at(i).toObject();
+            Check check{str(c, "name").left(maxCheckText), str(c, "result").left(maxCheckText), str(c, "details").left(maxCheckText), {}};
+            const auto annotationArray = c.value(QLatin1String("annotations")).toArray();
+            for (qsizetype j = 0; j < std::min(annotationArray.size(), maxAnnotations); ++j) {
+                const auto n = annotationArray.at(j).toObject();
+                check.annotations << Annotation{str(n, "path").left(maxCheckText), n.value(QLatin1String("line")).toInt(), str(n, "level").left(maxCheckText),
+                                                str(n, "message").left(maxCheckText)};
+            }
+            checks << check;
+        }
+        r.checks = checks;
+    }
+    r.checksError = str(o, "checksError").left(maxCheckText);
     r.instructions = str(o, "instructions");
     if (r.instructions.size() > maxInstructionsSize) {
         return fail(QStringLiteral("instructions too long"));
@@ -186,6 +204,20 @@ QJsonObject toJson(const Request &r)
         files << file;
     }
     o.insert(QStringLiteral("files"), files);
+    if (r.checks) {
+        QJsonArray checks;
+        for (const auto &c : *r.checks) {
+            QJsonArray annotations;
+            for (const auto &a : c.annotations) {
+                annotations << QJsonObject{{QStringLiteral("path"), a.path}, {QStringLiteral("line"), a.line}, {QStringLiteral("level"), a.level}, {QStringLiteral("message"), a.message}};
+            }
+            checks << QJsonObject{{QStringLiteral("name"), c.name}, {QStringLiteral("result"), c.result}, {QStringLiteral("details"), c.details}, {QStringLiteral("annotations"), annotations}};
+        }
+        o.insert(QStringLiteral("checks"), checks);
+    }
+    if (!r.checksError.isEmpty()) {
+        o.insert(QStringLiteral("checksError"), r.checksError);
+    }
     if (!r.instructions.isEmpty()) {
         o.insert(QStringLiteral("instructions"), r.instructions);
     }
@@ -195,6 +227,39 @@ QJsonObject toJson(const Request &r)
         o.insert(QStringLiteral("thread"), toArray(r.thread));
     }
     return o;
+}
+
+QString checksMarkdown(const Request &r)
+{
+    if (!r.checks && r.checksError.isEmpty()) {
+        return {};
+    }
+    QString md;
+    QTextStream s(&md);
+    s << "\n## CI checks for " << (r.headOid.isEmpty() ? QStringLiteral("the head commit") : r.headOid) << "\n\n";
+    if (!r.checksError.isEmpty()) {
+        s << "Not available: " << r.checksError << "\n";
+        return md;
+    }
+    if (r.checks->isEmpty()) {
+        s << "No checks reported.\n";
+        return md;
+    }
+    for (const auto &c : *r.checks) {
+        s << "- " << c.name << ": " << c.result;
+        if (!c.details.isEmpty()) {
+            s << " (" << c.details << ")";
+        }
+        s << "\n";
+        for (const auto &a : c.annotations) {
+            s << "  - " << a.level << " " << a.path;
+            if (a.line > 0) {
+                s << ":" << a.line;
+            }
+            s << ": " << QString(a.message).replace(QLatin1Char('\n'), QStringLiteral("\n    ")) << "\n";
+        }
+    }
+    return md;
 }
 
 QStringList hiddenContent(const QString &text)

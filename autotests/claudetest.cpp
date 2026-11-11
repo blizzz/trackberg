@@ -89,6 +89,50 @@ private Q_SLOTS:
         QVERIFY(!parse(QByteArray(maxRequestSize + 1, ' '), &error));
     }
 
+    void testChecks()
+    {
+        QString error;
+        auto r = parse(json(review()), &error);
+        QVERIFY2(r, qPrintable(error));
+        QVERIFY(!r->checks);
+        QVERIFY(checksMarkdown(*r).isEmpty());
+        QVERIFY(!toJson(*r).contains(QStringLiteral("checks")));
+
+        QJsonArray many;
+        for (int i = 0; i < maxChecks + 5; ++i) {
+            QJsonArray annotations;
+            for (int j = 0; j < maxAnnotations + 5; ++j) {
+                annotations << QJsonObject{{QStringLiteral("path"), QStringLiteral("lib/A.php")}, {QStringLiteral("line"), 12}, {QStringLiteral("level"), QStringLiteral("FAILURE")},
+                                           {QStringLiteral("message"), QString(maxCheckText + 10, QLatin1Char('m'))}};
+            }
+            many << QJsonObject{{QStringLiteral("name"), QStringLiteral("phpunit %1").arg(i)}, {QStringLiteral("result"), QStringLiteral("FAILURE")}, {QStringLiteral("annotations"), annotations}};
+        }
+        auto o = review();
+        o.insert(QStringLiteral("checks"), many);
+        r = parse(json(o), &error);
+        QVERIFY2(r, qPrintable(error));
+        QCOMPARE(r->checks->size(), maxChecks);
+        QCOMPARE(r->checks->first().annotations.size(), maxAnnotations);
+        QCOMPARE(r->checks->first().annotations.first().message.size(), maxCheckText);
+        const auto again = parse(json(toJson(*r)), &error);
+        QVERIFY(again);
+        QCOMPARE(again->checks->size(), maxChecks);
+        QCOMPARE(again->checks->first().annotations.first().line, 12);
+        QVERIFY(checksMarkdown(*r).contains(QStringLiteral("- phpunit 0: FAILURE\n  - FAILURE lib/A.php:12: mmm")));
+
+        o.insert(QStringLiteral("checks"), QJsonArray{});
+        r = parse(json(o), &error);
+        QVERIFY(r->checks && r->checks->isEmpty());
+        QVERIFY(checksMarkdown(*r).contains(QStringLiteral("No checks reported.")));
+
+        o.remove(QStringLiteral("checks"));
+        o.insert(QStringLiteral("checksError"), QStringLiteral("Resource not accessible"));
+        r = parse(json(o), &error);
+        QVERIFY(!r->checks);
+        QVERIFY(checksMarkdown(*r).contains(QStringLiteral("Not available: Resource not accessible")));
+        QCOMPARE(parse(json(toJson(*r)), &error)->checksError, QStringLiteral("Resource not accessible"));
+    }
+
     void testFollowUpParse()
     {
         QString error;

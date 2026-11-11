@@ -28,6 +28,7 @@ Kirigami.ScrollablePage {
     property var claudeResult: ({})
     property var claudeRequest: null
     property bool preparingClaude: false
+    property string preparingText
     property string claudeError
     property string claudeQuestion
     readonly property var followUps: claudeResult.followUps ?? []
@@ -121,6 +122,20 @@ Kirigami.ScrollablePage {
             page.loading = false;
             page.loadClaudeResult();
         }
+        function onChecksLoaded(owner, name, number, checks, error) {
+            if (!page.claudeRequest || Claude.key(owner, name, number) !== page.claudeKey) {
+                return;
+            }
+            const request = page.claudeRequest;
+            if (error) {
+                request.checksError = error;
+            } else {
+                request.checks = checks;
+            }
+            page.claudeRequest = null;
+            page.preparingClaude = false;
+            page.continueClaude(request);
+        }
         function onPrFilesLoaded(owner, name, number, files, truncated, error) {
             if (!page.claudeRequest || Claude.key(owner, name, number) !== page.claudeKey) {
                 return;
@@ -202,11 +217,23 @@ Kirigami.ScrollablePage {
             request.previous = page.claudeResult.text;
             request.thread = page.followUps.map(f => ({ question: f.question, answer: f.answer }));
         }
-        // the Claude account cannot clone private repositories, so the changed files travel with the request
-        if (page.isPr && d.isPrivate) {
+        if (page.isPr && request.headOid) {
             page.claudeRequest = request;
+            page.preparingText = i18n("Fetching the CI results…");
             page.preparingClaude = true;
-            Syncer.fetchPrFiles(d.owner, d.name, page.number, request.baseOid, request.headOid);
+            Syncer.fetchChecks(d.owner, d.name, page.number, request.headOid);
+            return;
+        }
+        page.continueClaude(request);
+    }
+
+    function continueClaude(request) {
+        // the Claude account cannot clone private repositories, so the changed files travel with the request
+        if (page.isPr && request.isPrivate) {
+            page.claudeRequest = request;
+            page.preparingText = i18n("Fetching the changed files…");
+            page.preparingClaude = true;
+            Syncer.fetchPrFiles(request.owner, request.repo, page.number, request.baseOid, request.headOid);
             return;
         }
         page.claudeError = Claude.run(request);
@@ -415,7 +442,7 @@ Kirigami.ScrollablePage {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: page.preparingClaude ? i18n("Fetching the changed files…")
+                text: page.preparingClaude ? page.preparingText
                     : page.claudeJob?.state === "queued" ? i18n("Waiting for Claude…")
                     : page.claudeQuestion ? i18n("Claude is answering. This can take several minutes.")
                     : page.isPr ? i18n("Claude is reviewing. This can take several minutes; you can leave this page.")
