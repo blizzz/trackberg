@@ -97,9 +97,10 @@ Replace `claude-user` with the account that runs Claude Code and `desktop-user` 
 | `Claude` | Path to the `claude` binary. Default: `~/.local/bin/claude`, then `PATH`. |
 | `Model` | Passed as `--model`. Default: Claude Code's default. |
 | `MaxBudgetUsd` | Passed as `--max-budget-usd`. |
+| `ReferenceRepos` | Comma-separated public `owner/repo` (e.g. `nextcloud/server`) cloned anonymously like reviewed repositories and checked out under `ref/<owner>/<repo>/` at the reviewed pull request's base branch (e.g. `stable32`), or at the default branch if the repository has no such branch (always for issues). Skipped for the repository being reviewed. A failing fetch does not fail the review; Claude is told the reference is missing. |
 | `ReferenceDirs` | Comma-separated absolute paths of local checkouts Claude may read for context (e.g. a framework the reviewed app builds on), passed as `--add-dir`. *Check setup* lists each one. |
 
-Reference directories are read as they are on disk: whatever branch is checked out there, which may not match the reviewed item, and every file in them, untracked ones included, so don't list directories holding secrets. `CLAUDE.md` files and `.claude/` settings or hooks in them are not loaded (`--setting-sources ""`). The Claude account needs read access, e.g. with ACLs (as root; `x` on the parents only allows passing through, not listing them):
+Reference directories are read as they are on disk: whatever branch is checked out there, which may not match the reviewed item, and every file in them, untracked ones included, so don't list directories holding secrets. `CLAUDE.md` files and `.claude/` settings or hooks in them are not loaded (`--setting-sources ""`). Prefer `ReferenceRepos` for public code. If the Claude account is not the owner, it needs read access, e.g. with ACLs (as root; `x` on the parents only allows passing through, not listing them):
 
 ```sh
 setfacl -m u:claude-user:x /home/desktop-user /home/desktop-user/repos

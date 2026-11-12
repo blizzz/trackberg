@@ -135,6 +135,26 @@ QJsonObject check(const QString &title, bool ok, const QString &detail)
     return {{QStringLiteral("title"), title}, {QStringLiteral("ok"), ok}, {QStringLiteral("detail"), detail}};
 }
 
+std::optional<QPair<QString, QString>> repoSpec(const QString &spec)
+{
+    const auto parts = spec.trimmed().split(QLatin1Char('/'));
+    if (parts.size() != 2 || !validName(parts[0]) || !validName(parts[1])) {
+        return std::nullopt;
+    }
+    return qMakePair(parts[0], parts[1]);
+}
+
+QList<QPair<QString, QString>> referenceRepos()
+{
+    QList<QPair<QString, QString>> repos;
+    for (const auto &spec : config().value(QStringLiteral("ReferenceRepos")).toStringList()) {
+        if (const auto repo = repoSpec(spec)) {
+            repos << *repo;
+        }
+    }
+    return repos;
+}
+
 QJsonArray checks()
 {
     QJsonArray result;
@@ -153,6 +173,10 @@ QJsonArray checks()
     const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/trackberg-claude");
     const bool cacheOk = QDir().mkpath(cache) && QFileInfo(cache).isWritable();
     result << check(QStringLiteral("Repository cache"), cacheOk, cache);
+    for (const auto &spec : config().value(QStringLiteral("ReferenceRepos")).toStringList()) {
+        const bool valid = repoSpec(spec).has_value();
+        result << check(QStringLiteral("Reference repository"), valid, valid ? spec.trimmed() : QStringLiteral("%1 is not owner/repo").arg(spec));
+    }
     for (const auto &dir : configuredReferenceDirs()) {
         const bool usable = referenceDirUsable(dir);
         result << check(QStringLiteral("Reference directory"), usable,
@@ -212,6 +236,7 @@ struct Prepared {
     QString cache;
     QString worktree;
     QStringList references;
+    QStringList referenceRepoLines;
 };
 
 QString referenceLine(const Prepared &p)
@@ -220,19 +245,44 @@ QString referenceLine(const Prepared &p)
         .arg(p.references.join(QStringLiteral(", ")));
 }
 
+QString cacheBase(const QString &owner, const QString &repo)
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/trackberg-claude/%1/%2").arg(owner.toLower(), repo.toLower());
+}
+
+std::unique_ptr<QLockFile> lockCache(const QString &owner, const QString &repo)
+{
+    const QString path = cacheBase(owner, repo) + QStringLiteral(".lock");
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    auto lock = std::make_unique<QLockFile>(path);
+    lock->setStaleLockTime(0);
+    lock->lock();
+    return lock;
+}
+
+// anonymous partial clone, public repositories only
+QString ensureCache(const QString &owner, const QString &repo, QString *error)
+{
+    const QString cache = cacheBase(owner, repo) + QStringLiteral(".git");
+    if (!QFileInfo::exists(cache + QStringLiteral("/HEAD"))) {
+        QDir().mkpath(QFileInfo(cache).absolutePath());
+        const auto clone = git({QStringLiteral("clone"), QStringLiteral("--bare"), QStringLiteral("--filter=blob:none"), QStringLiteral("--quiet"),
+                                QStringLiteral("https://github.com/%1/%2.git").arg(owner, repo), cache});
+        if (!clone.ok) {
+            QDir(cache).removeRecursively();
+            *error = clone.error;
+            return {};
+        }
+    }
+    return cache;
+}
+
 Prepared preparePublic(const Request &r, const QString &tmp)
 {
     Prepared p;
-    p.cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/trackberg-claude/%1/%2.git").arg(r.owner.toLower(), r.repo.toLower());
-    if (!QFileInfo::exists(p.cache + QStringLiteral("/HEAD"))) {
-        QDir().mkpath(QFileInfo(p.cache).absolutePath());
-        const auto clone = git({QStringLiteral("clone"), QStringLiteral("--bare"), QStringLiteral("--filter=blob:none"), QStringLiteral("--quiet"),
-                                QStringLiteral("https://github.com/%1/%2.git").arg(r.owner, r.repo), p.cache});
-        if (!clone.ok) {
-            QDir(p.cache).removeRecursively();
-            p.error = clone.error;
-            return p;
-        }
+    p.cache = ensureCache(r.owner, r.repo, &p.error);
+    if (p.cache.isEmpty()) {
+        return p;
     }
     const bool pr = r.kind == QLatin1String("review");
     const QString prefix = QStringLiteral("refs/trackberg/%1").arg(r.number);
@@ -267,6 +317,65 @@ Prepared preparePublic(const Request &r, const QString &tmp)
         p.diff = QString::fromUtf8(git({QStringLiteral("diff"), prefix + QStringLiteral("/base...") + prefix + QStringLiteral("/head")}, p.cache).out);
     }
     return p;
+}
+
+struct Reference {
+    std::unique_ptr<QLockFile> lock;
+    QString cache;
+    QString worktree;
+    QString line;
+};
+
+
+// the reviewed pull request's base branch if the reference repository has it, else its default branch
+Reference prepareReference(const QString &owner, const QString &repo, const Request &r, const QString &tmp)
+{
+    Reference ref;
+    const QString name = QStringLiteral("%1/%2").arg(owner, repo);
+    const QString dir = QStringLiteral("ref/%1/%2").arg(owner.toLower(), repo.toLower());
+    ref.lock = lockCache(owner, repo);
+    QString error;
+    const QString cache = ensureCache(owner, repo, &error);
+    if (cache.isEmpty()) {
+        ref.line = QStringLiteral("%1 could not be provided as reference: %2").arg(name, error);
+        return ref;
+    }
+    const QString target = QStringLiteral("refs/trackberg/reference");
+    QStringList candidates;
+    if (!r.baseRef.isEmpty()) {
+        candidates << r.baseRef;
+    }
+    candidates << QString();
+    QString branch;
+    for (const auto &candidate : std::as_const(candidates)) {
+        const QString source = candidate.isEmpty() ? QStringLiteral("HEAD") : QStringLiteral("refs/heads/") + candidate;
+        const auto fetch = git({QStringLiteral("fetch"), QStringLiteral("--quiet"), QStringLiteral("--filter=blob:none"), QStringLiteral("origin"),
+                                QStringLiteral("+%1:%2").arg(source, target)},
+                               cache);
+        if (fetch.ok) {
+            branch = candidate.isEmpty() ? QStringLiteral("its default branch") : QStringLiteral("branch ") + candidate;
+            break;
+        }
+        error = fetch.error;
+    }
+    if (branch.isEmpty()) {
+        ref.line = QStringLiteral("%1 could not be provided as reference: %2").arg(name, error);
+        return ref;
+    }
+    const QString oid = QString::fromLatin1(git({QStringLiteral("rev-parse"), target}, cache).out).trimmed();
+    git({QStringLiteral("worktree"), QStringLiteral("prune")}, cache);
+    const QString worktree = tmp + QLatin1Char('/') + dir;
+    QDir().mkpath(QFileInfo(worktree).absolutePath());
+    const auto add = git({QStringLiteral("worktree"), QStringLiteral("add"), QStringLiteral("--quiet"), QStringLiteral("--detach"), worktree, target}, cache);
+    if (!add.ok) {
+        ref.line = QStringLiteral("%1 could not be provided as reference: %2").arg(name, add.error);
+        return ref;
+    }
+    stripAgentFiles(worktree);
+    ref.cache = cache;
+    ref.worktree = worktree;
+    ref.line = QStringLiteral("%1/ holds %2 at %3 (commit %4), for context.").arg(dir, name, branch, oid.left(12));
+    return ref;
 }
 
 // the client sent the changed files at base and head; nothing here touches the network
@@ -334,6 +443,7 @@ QString prompt(const Request &r, const Prepared &p)
         if (!p.references.isEmpty()) {
             lines << referenceLine(p);
         }
+        lines << p.referenceRepoLines;
         if (r.checks || !r.checksError.isEmpty()) {
             lines << ciLine;
         }
@@ -365,6 +475,7 @@ QString prompt(const Request &r, const Prepared &p)
     if (!p.references.isEmpty()) {
         lines << referenceLine(p);
     }
+    lines << p.referenceRepoLines;
     lines << instructions(r) << untrustedNote;
     return lines.join(QLatin1Char('\n'));
 }
@@ -398,12 +509,7 @@ QJsonObject analyse(const Request &r)
     if (r.isPrivate) {
         p = preparePrivate(r, tmp.path());
     } else {
-        const QString lockPath = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
-            + QStringLiteral("/trackberg-claude/%1/%2.lock").arg(r.owner.toLower(), r.repo.toLower());
-        QDir().mkpath(QFileInfo(lockPath).absolutePath());
-        lock = std::make_unique<QLockFile>(lockPath);
-        lock->setStaleLockTime(0);
-        lock->lock();
+        lock = lockCache(r.owner, r.repo);
         p = preparePublic(r, tmp.path());
     }
     const auto cleanup = qScopeGuard([&p] {
@@ -419,6 +525,22 @@ QJsonObject analyse(const Request &r)
         stripAgentFiles(tmp.path() + QStringLiteral("/src"));
     }
     p.references = referenceDirs();
+    std::vector<Reference> refs;
+    const auto removeRefs = qScopeGuard([&refs] {
+        for (const auto &ref : refs) {
+            if (!ref.worktree.isEmpty()) {
+                git({QStringLiteral("worktree"), QStringLiteral("remove"), QStringLiteral("--force"), ref.worktree}, ref.cache);
+                git({QStringLiteral("worktree"), QStringLiteral("prune")}, ref.cache);
+            }
+        }
+    });
+    for (const auto &[owner, repo] : referenceRepos()) {
+        if (owner.compare(r.owner, Qt::CaseInsensitive) == 0 && repo.compare(r.repo, Qt::CaseInsensitive) == 0) {
+            continue;
+        }
+        refs.push_back(prepareReference(owner, repo, r, tmp.path()));
+        p.referenceRepoLines << refs.back().line;
+    }
     const QString request = describe(r);
     writeFile(tmp.path() + QStringLiteral("/request.md"), request);
     if (!p.diff.isEmpty()) {
