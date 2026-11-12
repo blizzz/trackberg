@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <functional>
 #include <optional>
 #include <sys/types.h>
 
@@ -78,6 +79,14 @@ QJsonObject toJson(const Request &request);
 
 // the CI section of request.md; empty when the request carries no CI information
 QString checksMarkdown(const Request &request);
+
+// TestImages entries "owner/repo=image" or "*=image"; the exact repository wins; empty when none matches
+QString testImage(const QStringList &entries, const QString &owner, const QString &repo);
+// systemd-run starts podman outside the service's NoNewPrivileges; no network, no home, writes discarded
+// mounts: host directory -> container path, both overlay mounted
+QStringList containerArgs(const QString &image, const QList<QPair<QString, QString>> &mounts, const QString &command, int timeoutSeconds);
+// one JSON-RPC message of the MCP stdio server offering the tool "run"; nothing for notifications
+std::optional<QJsonObject> mcpReply(const QJsonObject &message, const std::function<QString(const QString &command, bool *failed)> &run);
 
 // invisible content a human reader of GitHub would not see but Claude does
 QStringList hiddenContent(const QString &text);

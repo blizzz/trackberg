@@ -133,6 +133,50 @@ private Q_SLOTS:
         QCOMPARE(parse(json(toJson(*r)), &error)->checksError, QStringLiteral("Resource not accessible"));
     }
 
+    void testContainer()
+    {
+        const QStringList entries{QStringLiteral("*=generic"), QStringLiteral("nextcloud/text = text-image"), QStringLiteral("x/y=--privileged")};
+        QCOMPARE(testImage(entries, QStringLiteral("Nextcloud"), QStringLiteral("Text")), QStringLiteral("text-image"));
+        QCOMPARE(testImage(entries, QStringLiteral("nextcloud"), QStringLiteral("deck")), QStringLiteral("generic"));
+        QCOMPARE(testImage(entries, QStringLiteral("x"), QStringLiteral("y")), QStringLiteral("generic"));
+        QVERIFY(testImage({}, QStringLiteral("a"), QStringLiteral("b")).isEmpty());
+
+        const auto args = containerArgs(QStringLiteral("img"), {{QStringLiteral("/w/src"), QStringLiteral("/src")}}, QStringLiteral("--privileged; id"), 600);
+        for (const auto &flag : {"--network=none", "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never", "--volume=/w/src:/src:O"}) {
+            QVERIFY2(args.contains(QLatin1String(flag)), flag);
+        }
+        QCOMPARE(args.mid(args.size() - 5), (QStringList{QStringLiteral("--"), QStringLiteral("img"), QStringLiteral("sh"), QStringLiteral("-c"), QStringLiteral("--privileged; id")}));
+        QCOMPARE(args.filter(QStringLiteral("--volume")).size(), 1);
+    }
+
+    void testMcp()
+    {
+        QStringList ran;
+        const auto run = [&ran](const QString &command, bool *failed) {
+            ran << command;
+            *failed = true;
+            return QStringLiteral("exit code 1\nboom");
+        };
+        const auto msg = [](const char *method, const QJsonObject &params = {}) {
+            return QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), 7}, {QStringLiteral("method"), QLatin1String(method)}, {QStringLiteral("params"), params}};
+        };
+        auto r = mcpReply(msg("initialize", {{QStringLiteral("protocolVersion"), QStringLiteral("2099-01-01")}}), run);
+        QCOMPARE(r->value(QStringLiteral("id")).toInt(), 7);
+        QCOMPARE(r->value(QStringLiteral("result")).toObject().value(QStringLiteral("protocolVersion")).toString(), QStringLiteral("2099-01-01"));
+        QVERIFY(!mcpReply(QJsonObject{{QStringLiteral("method"), QStringLiteral("notifications/initialized")}}, run));
+        r = mcpReply(msg("tools/list"), run);
+        QCOMPARE(r->value(QStringLiteral("result")).toObject().value(QStringLiteral("tools")).toArray().first().toObject().value(QStringLiteral("name")).toString(), QStringLiteral("run"));
+        r = mcpReply(msg("tools/call", {{QStringLiteral("name"), QStringLiteral("run")}, {QStringLiteral("arguments"), QJsonObject{{QStringLiteral("command"), QStringLiteral("phpunit")}}}}), run);
+        QCOMPARE(ran, QStringList{QStringLiteral("phpunit")});
+        const auto result = r->value(QStringLiteral("result")).toObject();
+        QVERIFY(result.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(result.value(QStringLiteral("content")).toArray().first().toObject().value(QStringLiteral("text")).toString(), QStringLiteral("exit code 1\nboom"));
+        QVERIFY(mcpReply(msg("tools/call", {{QStringLiteral("name"), QStringLiteral("other")}}), run)->contains(QStringLiteral("error")));
+        QVERIFY(mcpReply(msg("tools/call", {{QStringLiteral("name"), QStringLiteral("run")}, {QStringLiteral("arguments"), QJsonObject{}}}), run)->contains(QStringLiteral("error")));
+        QVERIFY(mcpReply(msg("resources/list"), run)->contains(QStringLiteral("error")));
+        QCOMPARE(ran.size(), 1);
+    }
+
     void testFollowUpParse()
     {
         QString error;

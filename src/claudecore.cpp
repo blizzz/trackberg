@@ -262,6 +262,84 @@ QString checksMarkdown(const Request &r)
     return md;
 }
 
+QString testImage(const QStringList &entries, const QString &owner, const QString &repo)
+{
+    QString fallback;
+    for (const auto &entry : entries) {
+        const auto key = entry.section(QLatin1Char('='), 0, 0).trimmed();
+        const auto image = entry.section(QLatin1Char('='), 1).trimmed();
+        if (image.isEmpty() || image.startsWith(QLatin1Char('-'))) {
+            continue;
+        }
+        if (key.compare(QStringLiteral("%1/%2").arg(owner, repo), Qt::CaseInsensitive) == 0) {
+            return image;
+        }
+        if (key == QLatin1String("*")) {
+            fallback = image;
+        }
+    }
+    return fallback;
+}
+
+QStringList containerArgs(const QString &image, const QList<QPair<QString, QString>> &mounts, const QString &command, int timeoutSeconds)
+{
+    QStringList args{QStringLiteral("--user"), QStringLiteral("--wait"), QStringLiteral("--pipe"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
+                     QStringLiteral("podman"), QStringLiteral("run"), QStringLiteral("--rm"), QStringLiteral("--pull=never"), QStringLiteral("--network=none"),
+                     QStringLiteral("--read-only"), QStringLiteral("--tmpfs=/tmp:rw,exec,size=2g"), QStringLiteral("--userns=keep-id"), QStringLiteral("--cap-drop=all"),
+                     QStringLiteral("--security-opt=no-new-privileges"), QStringLiteral("--pids-limit=512"), QStringLiteral("--memory=4g"), QStringLiteral("--cpus=2"),
+                     QStringLiteral("--timeout=%1").arg(timeoutSeconds), QStringLiteral("--env=HOME=/tmp"), QStringLiteral("--workdir=/src")};
+    for (const auto &[host, container] : mounts) {
+        args << QStringLiteral("--volume=%1:%2:O").arg(host, container);
+    }
+    args << QStringLiteral("--") << image << QStringLiteral("sh") << QStringLiteral("-c") << command;
+    return args;
+}
+
+std::optional<QJsonObject> mcpReply(const QJsonObject &message, const std::function<QString(const QString &command, bool *failed)> &run)
+{
+    if (!message.contains(QLatin1String("id"))) {
+        return std::nullopt;
+    }
+    QJsonObject reply{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), message.value(QLatin1String("id"))}};
+    const auto method = str(message, "method");
+    const auto params = message.value(QLatin1String("params")).toObject();
+    if (method == QLatin1String("initialize")) {
+        const auto version = str(params, "protocolVersion");
+        reply.insert(QStringLiteral("result"),
+                     QJsonObject{{QStringLiteral("protocolVersion"), version.isEmpty() ? QStringLiteral("2025-06-18") : version},
+                                 {QStringLiteral("capabilities"), QJsonObject{{QStringLiteral("tools"), QJsonObject{}}}},
+                                 {QStringLiteral("serverInfo"), QJsonObject{{QStringLiteral("name"), QStringLiteral("trackberg")}, {QStringLiteral("version"), QStringLiteral("1")}}}});
+    } else if (method == QLatin1String("ping")) {
+        reply.insert(QStringLiteral("result"), QJsonObject{});
+    } else if (method == QLatin1String("tools/list")) {
+        const QJsonObject schema{{QStringLiteral("type"), QStringLiteral("object")},
+                                 {QStringLiteral("properties"), QJsonObject{{QStringLiteral("command"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")}}}}},
+                                 {QStringLiteral("required"), QJsonArray{QStringLiteral("command")}}};
+        reply.insert(QStringLiteral("result"),
+                     QJsonObject{{QStringLiteral("tools"),
+                                  QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("run")},
+                                                         {QStringLiteral("description"),
+                                                          QStringLiteral("Runs a shell command (sh -c) in a container without network. /src is the repository, reference "
+                                                                         "repositories are below /ref; writes are discarded after each call, /tmp is writable. "
+                                                                         "Returns the exit code and the end of the combined output.")},
+                                                         {QStringLiteral("inputSchema"), schema}}}}});
+    } else if (method == QLatin1String("tools/call")) {
+        const auto args = params.value(QLatin1String("arguments")).toObject();
+        if (str(params, "name") != QLatin1String("run") || !args.value(QLatin1String("command")).isString() || str(args, "command").trimmed().isEmpty()) {
+            reply.insert(QStringLiteral("error"), QJsonObject{{QStringLiteral("code"), -32602}, {QStringLiteral("message"), QStringLiteral("unknown tool or missing command")}});
+            return reply;
+        }
+        bool failed = false;
+        const auto output = run(str(args, "command"), &failed);
+        reply.insert(QStringLiteral("result"),
+                     QJsonObject{{QStringLiteral("content"), QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}, {QStringLiteral("text"), output}}}},
+                                 {QStringLiteral("isError"), failed}});
+    } else {
+        reply.insert(QStringLiteral("error"), QJsonObject{{QStringLiteral("code"), -32601}, {QStringLiteral("message"), QStringLiteral("method not found")}});
+    }
+    return reply;
+}
+
 QStringList hiddenContent(const QString &text)
 {
     QStringList found;
