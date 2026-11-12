@@ -393,7 +393,8 @@ Reference prepareReference(const QString &owner, const QString &repo, const Requ
     stripAgentFiles(worktree);
     ref.cache = cache;
     ref.worktree = worktree;
-    ref.line = QStringLiteral("%1/ holds %2 at %3 (commit %4), for context.").arg(dir, name, branch, oid.left(12));
+    ref.line = QStringLiteral("%1/ holds %2 at %3 (commit %4), for context. Use this path: other copies of it on this machine (e.g. under /home) are not readable for you.")
+                   .arg(dir, name, branch, oid.left(12));
     return ref;
 }
 
@@ -568,6 +569,7 @@ QJsonObject analyse(const Request &r)
         }
         refs.push_back(prepareReference(owner, repo, r, tmp.path()));
         p.referenceRepoLines << refs.back().line;
+        QTextStream(stderr) << refs.back().line << Qt::endl;
     }
     const QString request = describe(r);
     writeFile(tmp.path() + QStringLiteral("/request.md"), request);
