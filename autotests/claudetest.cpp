@@ -149,6 +149,23 @@ private Q_SLOTS:
         QCOMPARE(args.filter(QStringLiteral("--volume")).size(), 1);
     }
 
+    void testClaudeArgs()
+    {
+        for (const bool full : {false, true}) {
+            const auto args = claudeArgs(full, QStringLiteral("note"));
+            const auto sources = args.indexOf(QStringLiteral("--setting-sources"));
+            QVERIFY(sources >= 0);
+            QCOMPARE(args.at(sources + 1), QString());
+            QVERIFY(args.contains(QStringLiteral("--strict-mcp-config")));
+            QCOMPARE(args.last(), QStringLiteral("note"));
+            QCOMPARE(args.contains(QStringLiteral("--dangerously-skip-permissions")), full);
+            QCOMPARE(args.contains(QStringLiteral("--tools")), !full);
+        }
+        const auto cmd = fullAccessCommand(QStringLiteral("/bin/claude"));
+        QVERIFY(cmd.contains(QStringLiteral("RuntimeMaxSec=%1").arg(claudeTimeoutSeconds - 60)));
+        QCOMPARE(cmd.mid(cmd.size() - 2), (QStringList{QStringLiteral("--"), QStringLiteral("/bin/claude")}));
+    }
+
     void testMcp()
     {
         QStringList ran;

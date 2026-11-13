@@ -19,6 +19,7 @@ inline constexpr qsizetype maxInstructionsSize = 20000;
 inline constexpr qsizetype maxChecks = 100;
 inline constexpr qsizetype maxAnnotations = 20;
 inline constexpr qsizetype maxCheckText = 2000;
+inline constexpr int claudeTimeoutSeconds = 25 * 60;
 
 struct File {
     QString path;
@@ -85,6 +86,8 @@ QString testImage(const QStringList &entries, const QString &owner, const QStrin
 // systemd-run starts podman outside the service's NoNewPrivileges; no network, no home, writes discarded
 // mounts: host directory -> container path, both overlay mounted
 QStringList containerArgs(const QString &image, const QList<QPair<QString, QString>> &mounts, const QString &command, int timeoutSeconds);
+QStringList claudeArgs(bool fullAccess, const QString &systemPrompt);
+QStringList fullAccessCommand(const QString &claude);
 // one JSON-RPC message of the MCP stdio server offering the tool "run"; nothing for notifications
 std::optional<QJsonObject> mcpReply(const QJsonObject &message, const std::function<QString(const QString &command, bool *failed)> &run);
 

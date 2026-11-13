@@ -295,6 +295,26 @@ QStringList containerArgs(const QString &image, const QList<QPair<QString, QStri
     return args;
 }
 
+QStringList claudeArgs(bool fullAccess, const QString &systemPrompt)
+{
+    QStringList args{QStringLiteral("-p")};
+    if (fullAccess) {
+        args << QStringLiteral("--dangerously-skip-permissions");
+    } else {
+        args << QStringLiteral("--tools") << QStringLiteral("Read,Grep,Glob");
+    }
+    args << QStringLiteral("--setting-sources") << QString() << QStringLiteral("--strict-mcp-config") << QStringLiteral("--no-session-persistence")
+         << QStringLiteral("--output-format") << QStringLiteral("text") << QStringLiteral("--append-system-prompt") << systemPrompt;
+    return args;
+}
+
+QStringList fullAccessCommand(const QString &claude)
+{
+    return {QStringLiteral("--user"), QStringLiteral("--pipe"), QStringLiteral("--wait"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
+            QStringLiteral("--same-dir"), QStringLiteral("-p"), QStringLiteral("RuntimeMaxSec=%1").arg(claudeTimeoutSeconds - 60),
+            QStringLiteral("-E"), QStringLiteral("PATH"), QStringLiteral("-E"), QStringLiteral("HOME"), QStringLiteral("--"), claude};
+}
+
 std::optional<QJsonObject> mcpReply(const QJsonObject &message, const std::function<QString(const QString &command, bool *failed)> &run)
 {
     if (!message.contains(QLatin1String("id"))) {
