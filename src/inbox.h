@@ -22,6 +22,7 @@ struct Thread {
     QString title;
     QString reason;
     qint64 updated = 0;
+    qint64 activity = 0;
     bool unread = true;
     // from the synced items, only when the repo is in a bucket
     int repoId = 0;

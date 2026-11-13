@@ -216,7 +216,7 @@ QVariant InboxModel::data(const QModelIndex &index, int role) const
     case ReasonRole:
         return t.reason;
     case UpdatedRole:
-        return QDateTime::fromSecsSinceEpoch(t.updated);
+        return QDateTime::fromSecsSinceEpoch(t.activity);
     case KnownRole:
         return t.known;
     case ItemStateRole:

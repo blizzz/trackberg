@@ -352,6 +352,18 @@ private Q_SLOTS:
         b.unread = false;
         QVERIFY(replaceAll(db, {b}));
         QCOMPARE(load(db).size(), 1);
+        // own activity on a listed thread keeps its place and time
+        auto e = thread("nextcloud", "server", "Issue", "mention");
+        e.id = QStringLiteral("5");
+        e.updated = 40;
+        QVERIFY(replaceAll(db, {b, e}));
+        b.updated = 45;
+        QVERIFY(replaceAll(db, {b, e}));
+        all = load(db);
+        QCOMPARE(all.size(), 2);
+        QCOMPARE(all[0].id, QStringLiteral("5"));
+        QCOMPARE(all[1].activity, qint64(30));
+        QCOMPARE(all[1].updated, qint64(45));
 
         // a thread never seen unread (created by own activity) is not listed until it is
         auto d = thread("nextcloud", "server", "Issue", "author");

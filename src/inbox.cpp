@@ -430,14 +430,14 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
     if (!q.exec(QStringLiteral("SELECT n.thread_id, n.repo_owner, n.repo_name, n.subject_type, n.number, n.title, n.reason, n.updated_at,"
                                " r.id, i.number IS NOT NULL, i.closed_at IS NULL, i.merged_at IS NOT NULL, i.author, i.author_is_bot, i.is_draft,"
                                " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number),"
-                               " n.unread"
+                               " n.unread, s.updated_at"
                                " FROM notifications n"
                                " JOIN notifications_seen s ON s.thread_id = n.thread_id"
                                " LEFT JOIN repos r ON r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
                                " AND r.id IN (SELECT repo_id FROM bucket_repos)"
                                " LEFT JOIN items i ON i.repo_id = r.id AND i.number = n.number"
                                " WHERE NOT EXISTS (SELECT 1 FROM notifications_done d WHERE d.thread_id = n.thread_id AND d.updated_at >= s.updated_at)"
-                               " ORDER BY n.updated_at DESC"))) {
+                               " ORDER BY s.updated_at DESC, n.updated_at DESC, n.thread_id DESC"))) {
         qWarning() << "Loading notifications failed:" << q.lastError().text();
         return result;
     }
@@ -452,6 +452,7 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
         t.reason = q.value(6).toString();
         t.updated = q.value(7).toLongLong();
         t.unread = q.value(16).toBool();
+        t.activity = q.value(17).toLongLong();
         t.repoId = q.value(8).toInt();
         t.known = q.value(9).toBool();
         if (t.known) {
