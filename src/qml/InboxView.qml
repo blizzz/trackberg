@@ -445,6 +445,7 @@ ColumnLayout {
                     focusPolicy: Qt.NoFocus
                     highlighted: isSelected || (ListView.isCurrentItem && view.selectedCount === 0)
                     opacity: pending ? 0.5 : 1
+                    Accessible.name: model.unread ? i18nc("@info:accessible inbox row", "Unread: %1", model.title) : model.title
                     leftPadding: Kirigami.Units.largeSpacing * 2
 
                     // the current row gets focus from the ListView; as a button it would turn Space/Return into a click
@@ -517,6 +518,14 @@ ColumnLayout {
                             RowLayout {
                                 id: titleRow
                                 Layout.fillWidth: true
+                                Rectangle {
+                                    id: unreadDot
+                                    implicitWidth: Kirigami.Units.smallSpacing * 3
+                                    implicitHeight: implicitWidth
+                                    radius: width / 2
+                                    color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.linkColor
+                                    opacity: row.model.unread ? 1 : 0
+                                }
                                 StateBadge {
                                     id: badge
                                     visible: row.model.known
@@ -531,6 +540,7 @@ ColumnLayout {
                                 // as wide as the title, at most what is left, so the icon follows the text
                                 QQC2.Label {
                                     Layout.maximumWidth: titleRow.width - opensIcon.width - titleRow.spacing
+                                        - unreadDot.width - titleRow.spacing
                                         - (badge.visible ? badge.width + titleRow.spacing : 0)
                                         - (typeChip.visible ? typeChip.width + titleRow.spacing : 0)
                                     text: row.model.title
