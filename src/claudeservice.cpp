@@ -630,8 +630,13 @@ QJsonObject analyse(const Request &r)
     if (!result.ok) {
         return fail(result.error);
     }
+    QString error;
+    const QString text = claudeResult(result.out, &error);
+    if (!error.isEmpty()) {
+        return fail(error);
+    }
     return {{QStringLiteral("ok"), true},
-            {QStringLiteral("text"), QString::fromUtf8(result.out).trimmed()},
+            {QStringLiteral("text"), text},
             {QStringLiteral("headOid"), p.headOid},
             {QStringLiteral("warnings"), QJsonArray::fromStringList(hidden)},
             {QStringLiteral("followUp"), !r.question.isEmpty()},

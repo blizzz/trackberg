@@ -304,8 +304,19 @@ QStringList claudeArgs(bool fullAccess, const QString &systemPrompt)
         args << QStringLiteral("--tools") << QStringLiteral("Read,Grep,Glob");
     }
     args << QStringLiteral("--setting-sources") << QString() << QStringLiteral("--strict-mcp-config") << QStringLiteral("--no-session-persistence")
-         << QStringLiteral("--output-format") << QStringLiteral("text") << QStringLiteral("--append-system-prompt") << systemPrompt;
+         << QStringLiteral("--output-format") << QStringLiteral("json") << QStringLiteral("--append-system-prompt") << systemPrompt;
     return args;
+}
+
+QString claudeResult(const QByteArray &out, QString *error)
+{
+    const auto o = QJsonDocument::fromJson(out).object();
+    const auto result = o.value(QStringLiteral("result"));
+    if (!result.isString() || o.value(QStringLiteral("is_error")).toBool()) {
+        *error = QStringLiteral("claude failed: %1").arg(result.isString() ? result.toString().right(500) : QStringLiteral("no result"));
+        return {};
+    }
+    return result.toString().trimmed();
 }
 
 QStringList fullAccessCommand(const QString &claude)

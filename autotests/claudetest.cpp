@@ -160,10 +160,26 @@ private Q_SLOTS:
             QCOMPARE(args.last(), QStringLiteral("note"));
             QCOMPARE(args.contains(QStringLiteral("--dangerously-skip-permissions")), full);
             QCOMPARE(args.contains(QStringLiteral("--tools")), !full);
+            QCOMPARE(args.at(args.indexOf(QStringLiteral("--output-format")) + 1), QStringLiteral("json"));
         }
         const auto cmd = fullAccessCommand(QStringLiteral("/bin/claude"));
         QVERIFY(cmd.contains(QStringLiteral("RuntimeMaxSec=%1").arg(claudeTimeoutSeconds - 60)));
         QCOMPARE(cmd.mid(cmd.size() - 2), (QStringList{QStringLiteral("--"), QStringLiteral("/bin/claude")}));
+    }
+
+    void testClaudeResult()
+    {
+        QString error;
+        QCOMPARE(claudeResult(R"({"type":"result","is_error":false,"result":" final\n"})", &error), QStringLiteral("final"));
+        QVERIFY(error.isEmpty());
+        QVERIFY(claudeResult(R"({"is_error":true,"result":"limit reached"})", &error).isEmpty());
+        QVERIFY(error.contains(QStringLiteral("limit reached")));
+        error.clear();
+        claudeResult("LAUNCHED\n", &error);
+        QVERIFY(!error.isEmpty());
+        error.clear();
+        claudeResult(R"({"is_error":false})", &error);
+        QVERIFY(!error.isEmpty());
     }
 
     void testMcp()
