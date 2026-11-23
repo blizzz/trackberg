@@ -28,11 +28,21 @@ class SyncTest : public QObject
                 {QStringLiteral("comments"), QJsonObject{{QStringLiteral("nodes"), comments}}}};
     }
 
-    static QJsonObject data(const QJsonArray &nodes, bool hasNext, const char *cursor)
+    static QJsonObject data(const QJsonArray &nodes, bool hasNext, const char *cursor, bool isPr = false)
     {
         const QJsonObject conn{{QStringLiteral("nodes"), nodes},
                                {QStringLiteral("pageInfo"), QJsonObject{{QStringLiteral("hasNextPage"), hasNext}, {QStringLiteral("endCursor"), QString::fromLatin1(cursor)}}}};
-        return {{QStringLiteral("repository"), QJsonObject{{QStringLiteral("issues"), conn}}}};
+        return {{QStringLiteral("repository"), QJsonObject{{isPr ? QStringLiteral("pullRequests") : QStringLiteral("issues"), conn}}}};
+    }
+
+    static QJsonObject comment(const QJsonObject &who, const char *at)
+    {
+        return {{QStringLiteral("author"), who}, {QStringLiteral("createdAt"), QString::fromLatin1(at)}};
+    }
+
+    static QJsonObject nodes(const QJsonArray &entries)
+    {
+        return {{QStringLiteral("nodes"), entries}};
     }
 
     static QVariantList syncState()
@@ -112,14 +122,40 @@ private Q_SLOTS:
 
     void testFirstReplyIgnoresAuthorAndBots()
     {
-        const auto comment = [](QJsonObject who, const char *at) {
-            return QJsonObject{{QStringLiteral("author"), who}, {QStringLiteral("createdAt"), QString::fromLatin1(at)}};
-        };
         const QJsonArray comments{comment(actor("alice"), "2026-01-02T00:00:00Z"), comment(actor("renovate[bot]"), "2026-01-03T00:00:00Z"),
                                   comment(actor("github-actions", true), "2026-01-04T00:00:00Z"), comment(actor("bob"), "2026-01-05T00:00:00Z")};
         Sync::State state;
         Sync::applyPage(QSqlDatabase::database(), 1, false, state, data({issue(1, "2026-01-06T00:00:00Z", comments)}, false, "c"));
         QCOMPARE(count("SELECT first_reply_at FROM items WHERE number = 1"), Sync::ts(QStringLiteral("2026-01-05T00:00:00Z")));
+    }
+
+    void testParticipation()
+    {
+        QJsonObject n = issue(1, "2026-01-06T00:00:00Z",
+                              {comment(actor("alice"), "2026-01-02T00:00:00Z"), comment(actor("renovate[bot]"), "2026-01-03T00:00:00Z"),
+                               comment(QJsonObject{}, "2026-01-03T00:00:00Z"), comment(actor("bob"), "2026-01-04T00:00:00Z")});
+        n.insert(QStringLiteral("lastComments"), nodes({comment(actor("bob"), "2026-01-04T00:00:00Z"), comment(actor("carol"), "2026-01-05T00:00:00Z")}));
+        Sync::State state;
+        for (int i = 0; i < 2; ++i) {
+            QCOMPARE(Sync::applyPage(QSqlDatabase::database(), 1, false, state, data({n}, false, "c")).result, Sync::Page::Ok);
+        }
+        QCOMPARE(count("SELECT COUNT(*) FROM participation"), 2);
+        QCOMPARE(count("SELECT COUNT(*) FROM participation WHERE number = 1 AND kind = 'comment' AND login IN ('bob', 'carol')"), 2);
+
+        const auto review = [](const char *login, const char *state, QJsonValue at) {
+            return QJsonObject{{QStringLiteral("author"), actor(login)}, {QStringLiteral("state"), QString::fromLatin1(state)}, {QStringLiteral("submittedAt"), at}};
+        };
+        QJsonObject pr = issue(2, "2026-01-06T00:00:00Z");
+        pr.insert(QStringLiteral("reviews"), nodes({review("alice", "COMMENTED", QStringLiteral("2026-01-02T00:00:00Z")),
+                                                    review("dave", "CHANGES_REQUESTED", QStringLiteral("2026-01-03T00:00:00Z")),
+                                                    review("erin", "PENDING", QJsonValue::Null)}));
+        pr.insert(QStringLiteral("lastReviews"), nodes({review("dave", "APPROVED", QStringLiteral("2026-01-04T00:00:00Z"))}));
+        QSqlQuery q;
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO sync_state (repo_id, is_pr) VALUES (1, 1)")));
+        Sync::State prState;
+        QCOMPARE(Sync::applyPage(QSqlDatabase::database(), 1, true, prState, data({pr}, false, "c", true)).result, Sync::Page::Ok);
+        QCOMPARE(count("SELECT COUNT(*) FROM participation WHERE number = 2"), 2);
+        QCOMPARE(count("SELECT COUNT(*) FROM participation WHERE number = 2 AND login = 'DAVE' AND kind IN ('CHANGES_REQUESTED', 'APPROVED')"), 2);
     }
 };
 

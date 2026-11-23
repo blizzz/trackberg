@@ -39,7 +39,40 @@ QVariant firstByOther(const QJsonObject &node, const QString &connection, const 
     return QVariant(QMetaType::fromType<qint64>());
 }
 
-bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, int repoId, bool isPr, const QJsonObject &n)
+// comments and reviews by others than the author, bots and ghosts
+bool storeParticipation(QSqlQuery &part, int repoId, int number, const QString &author, const QJsonObject &n)
+{
+    const QList<std::pair<QString, bool>> connections{
+        {QStringLiteral("comments"), false},
+        {QStringLiteral("lastComments"), false},
+        {QStringLiteral("reviews"), true},
+        {QStringLiteral("lastReviews"), true},
+    };
+    for (const auto &[connection, review] : connections) {
+        const auto entries = n.value(connection).toObject().value(QStringLiteral("nodes")).toArray();
+        for (const auto &e : entries) {
+            const auto entry = e.toObject();
+            const auto who = entry.value(QStringLiteral("author")).toObject();
+            const QString login = who.value(QStringLiteral("login")).toString();
+            const auto at = entry.value(review ? QStringLiteral("submittedAt") : QStringLiteral("createdAt"));
+            if (login.isEmpty() || Sync::isBot(who) || login.compare(author, Qt::CaseInsensitive) == 0 || !at.isString()) {
+                continue;
+            }
+            part.addBindValue(repoId);
+            part.addBindValue(number);
+            part.addBindValue(login);
+            part.addBindValue(review ? entry.value(QStringLiteral("state")).toString() : QStringLiteral("comment"));
+            part.addBindValue(Sync::ts(at));
+            if (!part.exec()) {
+                qWarning() << "Storing participation failed:" << part.lastError().text();
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, QSqlQuery &part, int repoId, bool isPr, const QJsonObject &n)
 {
     const auto authorObj = n.value(QStringLiteral("author")).toObject();
     const QString author = authorObj.isEmpty() ? QStringLiteral("ghost") : authorObj.value(QStringLiteral("login")).toString();
@@ -67,6 +100,9 @@ bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, int repo
         return false;
     }
 
+    if (!storeParticipation(part, repoId, number, author, n)) {
+        return false;
+    }
     delLabels.addBindValue(repoId);
     delLabels.addBindValue(number);
     if (!delLabels.exec()) {
@@ -99,10 +135,11 @@ Sync::Page Sync::applyPage(QSqlDatabase db, int repoId, bool isPr, State &state,
     const auto pageInfo = conn.value(QStringLiteral("pageInfo")).toObject();
 
     db.transaction();
-    QSqlQuery item(db), delLabels(db), label(db);
+    QSqlQuery item(db), delLabels(db), label(db), part(db);
     item.prepare(QStringLiteral("INSERT OR REPLACE INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, first_reply_at, title, is_draft) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"));
     delLabels.prepare(QStringLiteral("DELETE FROM item_labels WHERE repo_id = ? AND number = ?"));
     label.prepare(QStringLiteral("INSERT OR IGNORE INTO item_labels (repo_id, number, label) VALUES (?,?,?)"));
+    part.prepare(QStringLiteral("INSERT OR IGNORE INTO participation (repo_id, number, login, kind, at) VALUES (?,?,?,?,?)"));
     bool reachedWatermark = false;
     qint64 newest = state.newest;
     for (const auto &v : nodes) {
@@ -113,7 +150,7 @@ Sync::Page Sync::applyPage(QSqlDatabase db, int repoId, bool isPr, State &state,
             break;
         }
         newest = std::max(newest, updated);
-        if (!storeNode(item, delLabels, label, repoId, isPr, n)) {
+        if (!storeNode(item, delLabels, label, part, repoId, isPr, n)) {
             db.rollback();
             page.result = Page::StoreFailed;
             return page;

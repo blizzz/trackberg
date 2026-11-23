@@ -85,6 +85,12 @@ bool Database::migrate(QSqlDatabase db)
             "CREATE TABLE notifications_seen (thread_id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL)",
             "INSERT INTO notifications_seen (thread_id, updated_at) SELECT thread_id, updated_at FROM notifications",
         },
+        {
+            "CREATE TABLE participation (repo_id INTEGER NOT NULL, number INTEGER NOT NULL, login TEXT NOT NULL COLLATE NOCASE,"
+            " kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(repo_id, number, kind, login, at)) WITHOUT ROWID",
+            "CREATE INDEX participation_login ON participation(login, at)",
+            "UPDATE sync_state SET full_done = 0, cursor = NULL, watermark = CAST(strftime('%s', 'now') AS INTEGER) - 600",
+        },
     };
 
     QSqlQuery q(db);
