@@ -24,7 +24,8 @@ ItemListPage {
     property string initialCustomFrom
     property string initialCustomTo
     property bool initialMonthly
-    readonly property var authorFilter: Object.assign({}, filter, { author: login })
+    readonly property var authorFilter: Object.assign({}, filter, { author: login, participant: login })
+    readonly property var participantFilter: Object.assign({}, filter, { participant: login })
 
     title: login
     kind: ItemListModel.AuthorActivity
@@ -54,7 +55,7 @@ ItemListPage {
         Nav.open(page.stack, "ItemListPage", {
             title: i18nc("author: series · period", "%1: %2 · %3", page.login, card.series[series].name, range.monthly ? row.label : i18n("Week of %1", row.label)),
             repoIds: page.repoIds,
-            filter: page.authorFilter,
+            filter: card.participation ? page.participantFilter : page.authorFilter,
             start: row.start,
             end: row.end,
             kind: card.series[series].kind,
@@ -223,6 +224,47 @@ ItemListPage {
                     { role: "prsOpened", name: i18n("PRs opened"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.PrsOpened },
                     { role: "prsMerged", name: i18n("PRs merged"), color: Kirigami.Theme.highlightColor, kind: ItemListModel.PrsMerged },
                 ]
+            }
+            ChartCard {
+                id: discussionCard
+                readonly property bool participation: true
+                Layout.margins: Kirigami.Units.largeSpacing
+                title: i18n("Discussion (items commented on)")
+                model: authorStats
+                clickable: true
+                onBarClicked: (period, series) => page.openPeriod(discussionCard, period, series)
+                series: [
+                    { role: "issuesCommented", name: i18n("Issues commented on"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.IssuesCommented },
+                    { role: "prsCommented", name: i18n("PRs commented on"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.PrsCommented },
+                ]
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                    text: i18n("On others' issues and pull requests. Only the first and last 20 comments and reviews per item are synced.")
+                }
+            }
+            ChartCard {
+                id: reviewsCard
+                readonly property bool participation: true
+                Layout.margins: Kirigami.Units.largeSpacing
+                title: i18n("Reviews (PRs by strongest review in the period)")
+                model: authorStats
+                clickable: true
+                onBarClicked: (period, series) => page.openPeriod(reviewsCard, period, series)
+                series: [
+                    { role: "prsApproved", name: i18n("Approved"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.PrsApproved },
+                    { role: "prsChangesRequested", name: i18n("Changes requested"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.PrsChangesRequested },
+                    { role: "prsReviewComment", name: i18n("Comment only"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.PrsReviewComment },
+                ]
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                    text: i18n("On others' issues and pull requests. Only the first and last 20 comments and reviews per item are synced.")
+                }
             }
         }
     }

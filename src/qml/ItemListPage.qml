@@ -287,6 +287,8 @@ Kirigami.ScrollablePage {
                 number: model.number,
                 url: model.url,
                 itemTitle: model.title,
+                repoIds: page.repoIds,
+                filter: page.filter,
             })
             onClicked: Nav.open(page.stack, "ItemDetailPage", detailProps)
             TapHandler {

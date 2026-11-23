@@ -76,6 +76,8 @@ ColumnLayout {
             number: row.number,
             url: row.url,
             itemTitle: row.title,
+            repoIds: view.repoIds,
+            filter: view.filter,
         };
     }
 

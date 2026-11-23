@@ -381,6 +381,25 @@ Kirigami.Page {
                             { role: "unansweredPrsAt", name: i18n("Open without review or comment"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.PrsUnansweredAt, line: true },
                         ]
                     }
+                    ChartCard {
+                        id: reviewsCard
+                        title: i18n("Reviews (PRs by strongest review in the period)")
+                        model: stats
+                        clickable: true
+                        onBarClicked: (period, series) => page.openItems(reviewsCard, period, series)
+                        series: [
+                            { role: "prsApproved", name: i18n("Approved"), color: Kirigami.Theme.positiveTextColor, kind: ItemListModel.PrsApproved },
+                            { role: "prsChangesRequested", name: i18n("Changes requested"), color: Kirigami.Theme.negativeTextColor, kind: ItemListModel.PrsChangesRequested },
+                            { role: "prsReviewComment", name: i18n("Comment only"), color: Kirigami.Theme.neutralTextColor, kind: ItemListModel.PrsReviewComment },
+                        ]
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.disabledTextColor
+                            text: i18n("Reviews by others than the author, bots excluded. Only the first and last 20 reviews per PR are synced.")
+                        }
+                    }
                 }
 
                 ColumnLayout {

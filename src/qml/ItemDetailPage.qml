@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import QtCore
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
+import "Nav.js" as Nav
 
 Kirigami.ScrollablePage {
     id: page
@@ -12,6 +14,9 @@ Kirigami.ScrollablePage {
 
     required property int repoId
     required property int number
+    // scope for author pages opened from logins; empty = all repositories in buckets
+    property var repoIds: []
+    property var filter: ({})
     // set when opened from a notification: offers "Done" (button and E), then goes back
     property string threadId
     required property string url
@@ -38,6 +43,53 @@ Kirigami.ScrollablePage {
         textFormat: TextEdit.RichText
         wrapMode: Text.Wrap
         onLinkActivated: link => page.openClaudeLink(link)
+    }
+
+    // logins become links (`login()`) that open the author page
+    component LoginLabel: QQC2.Label {
+        textFormat: Text.StyledText
+        onLinkActivated: link => page.openAuthor(link.slice("trackberg-author:".length))
+        HoverHandler {
+            cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+        }
+    }
+
+    Settings {
+        id: dashboardSettings
+        category: "Dashboard"
+        property bool monthly: false
+        property int rangeIndex: 3
+        property string customFrom
+        property string customTo
+    }
+
+    function escaped(text) {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function login(actor) {
+        const name = actor?.login;
+        return name ? `<a href="trackberg-author:${escaped(name)}">${escaped(name)}</a>` : "ghost";
+    }
+
+    function openAuthor(login) {
+        let repoIds = page.repoIds;
+        if (repoIds.length === 0) {
+            const all = new Set();
+            for (let i = 0; i < BucketModel.rowCount(); ++i) {
+                (BucketModel.get(i).repoIds ?? []).forEach(id => all.add(id));
+            }
+            repoIds = Array.from(all);
+        }
+        Nav.open(page.stack, "AuthorPage", {
+            login: login,
+            repoIds: repoIds,
+            filter: page.filter,
+            initialRangeIndex: dashboardSettings.rangeIndex,
+            initialCustomFrom: dashboardSettings.customFrom,
+            initialCustomTo: dashboardSettings.customTo,
+            initialMonthly: dashboardSettings.monthly,
+        });
     }
 
     component CopyMarkdownButton: QQC2.ToolButton {
@@ -412,18 +464,18 @@ Kirigami.ScrollablePage {
                 itemState: page.details.isDraft && page.details.state === "OPEN" ? "draft" : (page.details.state ?? "").toLowerCase()
                 isPr: page.isPr
             }
-            QQC2.Label {
+            LoginLabel {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.disabledTextColor
                 text: {
-                    const parts = [i18n("by %1", page.details.author?.login ?? "ghost"), i18n("opened %1", page.dateTime(page.details.createdAt))];
+                    const parts = [i18n("by %1", page.login(page.details.author)), i18n("opened %1", page.dateTime(page.details.createdAt))];
                     if (page.details.mergedAt) {
                         parts.push(i18n("merged %1", page.dateTime(page.details.mergedAt)));
                     } else if (page.details.closedAt) {
                         parts.push(i18n("closed %1", page.dateTime(page.details.closedAt)));
                     }
-                    const assignees = (page.details.assignees?.nodes ?? []).map(a => a.login);
+                    const assignees = (page.details.assignees?.nodes ?? []).map(a => page.login(a));
                     if (assignees.length > 0) {
                         parts.push(i18n("assigned to %1", assignees.join(", ")));
                     }
@@ -594,11 +646,11 @@ Kirigami.ScrollablePage {
         }
         Repeater {
             model: page.details.reviews?.nodes ?? []
-            delegate: QQC2.Label {
+            delegate: LoginLabel {
                 required property var modelData
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: `${modelData.author?.login ?? "ghost"} · ${page.reviewState(modelData.state)} · ${page.dateTime(modelData.submittedAt)}`
+                text: `${page.login(modelData.author)} · ${page.reviewState(modelData.state)} · ${page.dateTime(modelData.submittedAt)}`
             }
         }
 
@@ -617,10 +669,10 @@ Kirigami.ScrollablePage {
                 required property var modelData
                 Layout.fillWidth: true
                 contentItem: ColumnLayout {
-                    QQC2.Label {
+                    LoginLabel {
                         Layout.fillWidth: true
                         font.bold: true
-                        text: `${modelData.author?.login ?? "ghost"} · ${page.dateTime(modelData.createdAt)}`
+                        text: `${page.login(modelData.author)} · ${page.dateTime(modelData.createdAt)}`
                     }
                     LinkLabel {
                         font: Kirigami.Theme.defaultFont
