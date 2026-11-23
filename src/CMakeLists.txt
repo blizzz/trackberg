@@ -10,6 +10,8 @@ else()
     add_executable(trackberg ${trackberg_SRCS})
 endif()
 
+target_compile_definitions(trackberg PRIVATE TRACKBERG_VERSION="${PROJECT_VERSION}")
+
 qt_add_qml_module(trackberg
     URI org.kde.trackberg
     VERSION 1.0

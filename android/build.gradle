@@ -89,10 +89,9 @@ android {
         resConfig "en"
         minSdkVersion qtMinSdkVersion
         targetSdkVersion qtTargetSdkVersion
-        def buildName = ecmVersionName + "+" + java.time.Instant.ofEpochSecond(ecmVersionCode).atZone(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd.HHmm"))
-        versionName buildName
+        versionName ecmVersionName
         versionCode ecmVersionCode
-        manifestPlaceholders = [versionName: buildName, versionCode: ecmVersionCode]
+        manifestPlaceholders = [versionName: ecmVersionName, versionCode: ecmVersionCode]
         ndk.abiFilters = qtTargetAbiList.split(",")
     }
 }

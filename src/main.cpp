@@ -60,7 +60,7 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("trackberg"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Trackberg"));
     QGuiApplication::setOrganizationName(QStringLiteral("trackberg"));
-    QGuiApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+    QGuiApplication::setApplicationVersion(QStringLiteral(TRACKBERG_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral("org.kde.trackberg"));
     QGuiApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("org.kde.trackberg")));
     KLocalizedString::setApplicationDomain("trackberg");
