@@ -84,7 +84,7 @@ Kirigami.ScrollablePage {
         Nav.open(page.stack, "AuthorPage", {
             login: login,
             repoIds: repoIds,
-            filter: page.filter,
+            filter: Object.assign({}, page.filter, { author: "", participant: "" }),
             initialRangeIndex: dashboardSettings.rangeIndex,
             initialCustomFrom: dashboardSettings.customFrom,
             initialCustomTo: dashboardSettings.customTo,
