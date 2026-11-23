@@ -92,6 +92,14 @@ bool Database::migrate(QSqlDatabase db)
             "CREATE INDEX participation_at ON participation(at)",
             "UPDATE sync_state SET full_done = 0, cursor = NULL, watermark = CAST(strftime('%s', 'now') AS INTEGER) - 600",
         },
+        {
+            "CREATE TRIGGER participation_dismissed AFTER INSERT ON participation WHEN NEW.kind = 'DISMISSED' BEGIN"
+            " DELETE FROM participation WHERE repo_id = NEW.repo_id AND number = NEW.number AND login = NEW.login AND at = NEW.at"
+            " AND kind IN ('APPROVED', 'CHANGES_REQUESTED'); END",
+            "DELETE FROM participation WHERE kind IN ('APPROVED', 'CHANGES_REQUESTED') AND EXISTS (SELECT 1 FROM participation d"
+            " WHERE d.repo_id = participation.repo_id AND d.number = participation.number AND d.login = participation.login"
+            " AND d.at = participation.at AND d.kind = 'DISMISSED')",
+        },
     };
 
     QSqlQuery q(db);

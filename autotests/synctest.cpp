@@ -156,6 +156,11 @@ private Q_SLOTS:
         QCOMPARE(Sync::applyPage(QSqlDatabase::database(), 1, true, prState, data({pr}, false, "c", true)).result, Sync::Page::Ok);
         QCOMPARE(count("SELECT COUNT(*) FROM participation WHERE number = 2"), 2);
         QCOMPARE(count("SELECT COUNT(*) FROM participation WHERE number = 2 AND login = 'DAVE' AND kind IN ('CHANGES_REQUESTED', 'APPROVED')"), 2);
+
+        pr.insert(QStringLiteral("lastReviews"), nodes({review("dave", "DISMISSED", QStringLiteral("2026-01-04T00:00:00Z"))}));
+        QCOMPARE(Sync::applyPage(QSqlDatabase::database(), 1, true, prState, data({pr}, false, "c", true)).result, Sync::Page::Ok);
+        QCOMPARE(count("SELECT COUNT(*) FROM participation WHERE number = 2 AND login = 'dave' AND kind = 'APPROVED'"), 0);
+        QCOMPARE(count("SELECT COUNT(*) FROM participation WHERE number = 2 AND login = 'dave' AND kind = 'DISMISSED'"), 1);
     }
 };
 
