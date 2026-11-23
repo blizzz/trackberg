@@ -313,7 +313,7 @@ QString claudeResult(const QByteArray &out, QString *error)
     const auto o = QJsonDocument::fromJson(out).object();
     const auto result = o.value(QStringLiteral("result"));
     if (!result.isString() || o.value(QStringLiteral("is_error")).toBool()) {
-        *error = QStringLiteral("claude failed: %1").arg(result.isString() ? result.toString().right(500) : QStringLiteral("no result"));
+        *error = QStringLiteral("claude failed: %1").arg(result.isString() ? result.toString().right(500) : o.value(QStringLiteral("subtype")).toString(QStringLiteral("no result")));
         return {};
     }
     return result.toString().trimmed();

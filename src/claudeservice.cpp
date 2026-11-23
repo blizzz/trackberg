@@ -627,11 +627,11 @@ QJsonObject analyse(const Request &r)
     }
     const auto result = fullAccess() ? run(QStringLiteral("systemd-run"), fullAccessCommand(claude) + args, tmp.path(), prompt(r, p).toUtf8(), claudeTimeoutMs)
                                      : run(claude, args, tmp.path(), prompt(r, p).toUtf8(), claudeTimeoutMs);
-    if (!result.ok) {
-        return fail(result.error);
-    }
     QString error;
     const QString text = claudeResult(result.out, &error);
+    if (!result.ok) {
+        return fail(error.isEmpty() || !QJsonDocument::fromJson(result.out).isObject() ? result.error : error);
+    }
     if (!error.isEmpty()) {
         return fail(error);
     }

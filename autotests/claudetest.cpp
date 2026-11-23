@@ -180,6 +180,8 @@ private Q_SLOTS:
         error.clear();
         claudeResult(R"({"is_error":false})", &error);
         QVERIFY(!error.isEmpty());
+        claudeResult(R"({"is_error":true,"subtype":"error_max_turns"})", &error);
+        QVERIFY(error.contains(QStringLiteral("error_max_turns")));
     }
 
     void testMcp()
