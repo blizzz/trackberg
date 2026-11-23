@@ -44,6 +44,18 @@ class StatsTest : public QObject
         }
     }
 
+    void participation(int repo, int number, const char *login, const char *kind, const char *at)
+    {
+        QSqlQuery q;
+        q.prepare(QStringLiteral("INSERT INTO participation (repo_id, number, login, kind, at) VALUES (?,?,?,?,?)"));
+        q.addBindValue(repo);
+        q.addBindValue(number);
+        q.addBindValue(QString::fromLatin1(login));
+        q.addBindValue(QString::fromLatin1(kind));
+        q.addBindValue(ts(at));
+        QVERIFY(q.exec());
+    }
+
     Filter all() const
     {
         Filter f;
@@ -108,6 +120,20 @@ private Q_SLOTS:
         item(4, 22, false, "judy", false, "2026-01-05T00:00:00Z", nullptr, nullptr, nullptr, {}, "2026-03-02T00:00:00Z");
         item(4, 23, false, "judy", false, "2026-02-03T00:00:00Z");
         item(4, 24, false, "judy", false, "2026-01-07T00:00:00Z", "2026-02-20T00:00:00Z");
+
+        // two comments on one issue in one week, a different-case login, approval wins over changes requested
+        participation(1, 4, "bob", "comment", "2026-01-06T00:00:00Z");
+        participation(1, 4, "bob", "comment", "2026-01-07T00:00:00Z");
+        participation(2, 5, "Bob", "comment", "2026-02-04T00:00:00Z");
+        participation(1, 10, "bob", "CHANGES_REQUESTED", "2026-01-02T00:00:00Z");
+        participation(1, 10, "bob", "APPROVED", "2026-01-03T00:00:00Z");
+        participation(2, 11, "bob", "COMMENTED", "2026-02-01T00:00:00Z");
+        // on a bot's PR, on another repo
+        participation(1, 13, "bob", "COMMENTED", "2026-02-15T00:00:00Z");
+        participation(3, 16, "bob", "comment", "2026-01-06T00:00:00Z");
+        participation(2, 12, "carol", "CHANGES_REQUESTED", "2026-02-10T00:00:00Z");
+        participation(2, 12, "carol", "comment", "2026-02-10T00:00:00Z");
+        participation(1, 14, "dave", "DISMISSED", "2026-03-04T00:00:00Z");
     }
 
     void testMonthlyCounts()
@@ -196,6 +222,33 @@ private Q_SLOTS:
         QVERIFY(!r.newContributors.contains(QStringLiteral("henry")));
     }
 
+    void testParticipation()
+    {
+        const auto db = QSqlDatabase::database();
+        const auto counts = [](const Period &p) {
+            return QList<int>{p.issuesCommented, p.prsCommented, p.prsApproved, p.prsChangesRequested, p.prsReviewComment};
+        };
+        auto bob = all();
+        bob.participant = QStringLiteral("bob");
+        auto r = compute(db, bob, QDate(2026, 1, 1), QDate(2026, 3, 31), Granularity::Month);
+        QCOMPARE(counts(r.periods[0]), (QList<int>{1, 0, 1, 0, 0}));
+        QCOMPARE(counts(r.periods[1]), (QList<int>{1, 0, 0, 0, 2}));
+        QCOMPARE(counts(r.periods[2]), (QList<int>{0, 0, 0, 0, 0}));
+
+        bob.hideBots = true;
+        r = compute(db, bob, QDate(2026, 2, 1), QDate(2026, 2, 28), Granularity::Month);
+        QCOMPARE(counts(r.periods[0]), (QList<int>{1, 0, 0, 0, 1}));
+
+        r = compute(db, all(), QDate(2026, 1, 1), QDate(2026, 3, 31), Granularity::Month);
+        QCOMPARE(counts(r.periods[0]), (QList<int>{1, 0, 1, 0, 0}));
+        QCOMPARE(counts(r.periods[1]), (QList<int>{1, 1, 0, 1, 2}));
+        QCOMPARE(counts(r.periods[2]), (QList<int>{0, 0, 0, 0, 1}));
+
+        // same week: the approval wins
+        r = compute(db, bob, QDate(2025, 12, 29), QDate(2026, 1, 4), Granularity::Week);
+        QCOMPARE(counts(r.periods[0]), (QList<int>{0, 0, 1, 0, 0}));
+    }
+
     void testItemsMatchCounts()
     {
         auto bots = all();
@@ -212,11 +265,17 @@ private Q_SLOTS:
         author.author = QStringLiteral("alice");
         auto withResponses = all();
         withResponses.repoIds = {1, 2, 4};
+        auto participant = all();
+        participant.participant = QStringLiteral("bob");
+        auto participantFiltered = bots;
+        participantFiltered.participant = QStringLiteral("BOB");
+        participantFiltered.author = QStringLiteral("alice");
+        participantFiltered.excludeLabels = {QStringLiteral("bug")};
         const auto db = QSqlDatabase::database();
         const auto utc = [](QDate d) {
             return QDateTime(d, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch();
         };
-        for (const auto &f : {all(), bots, authors, excluded, included, categories, author, withResponses}) {
+        for (const auto &f : {all(), bots, authors, excluded, included, categories, author, withResponses, participant, participantFiltered}) {
             for (auto g : {Granularity::Week, Granularity::Month}) {
                 const auto r = compute(db, f, QDate(2025, 12, 1), QDate(2026, 3, 31), g);
                 for (qsizetype k = 0; k < r.periods.size(); ++k) {
@@ -235,6 +294,11 @@ private Q_SLOTS:
                     QCOMPARE(items(db, f, start, end, Kind::PrsUnanswered).size(), p.prsUnanswered);
                     QCOMPARE(items(db, f, start, end, Kind::IssuesUnansweredAt).size(), p.unansweredIssuesAt);
                     QCOMPARE(items(db, f, start, end, Kind::PrsUnansweredAt).size(), p.unansweredPrsAt);
+                    QCOMPARE(items(db, f, start, end, Kind::IssuesCommented).size(), p.issuesCommented);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsCommented).size(), p.prsCommented);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsApproved).size(), p.prsApproved);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsChangesRequested).size(), p.prsChangesRequested);
+                    QCOMPARE(items(db, f, start, end, Kind::PrsReviewComment).size(), p.prsReviewComment);
                 }
             }
         }

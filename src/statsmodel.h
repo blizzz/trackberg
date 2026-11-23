@@ -42,6 +42,11 @@ public:
         ReviewMedianRole,
         MergeMedianRole,
         ReplyMedianRole,
+        IssuesCommentedRole,
+        PrsCommentedRole,
+        PrsApprovedRole,
+        PrsChangesRequestedRole,
+        PrsReviewCommentRole,
     };
 
     explicit StatsModel(QObject *parent = nullptr);

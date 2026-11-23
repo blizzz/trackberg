@@ -127,6 +127,16 @@ QVariant StatsModel::data(const QModelIndex &index, int role) const
         return hours(p.mergeHours);
     case ReplyMedianRole:
         return hours(p.replyHours);
+    case IssuesCommentedRole:
+        return p.issuesCommented;
+    case PrsCommentedRole:
+        return p.prsCommented;
+    case PrsApprovedRole:
+        return p.prsApproved;
+    case PrsChangesRequestedRole:
+        return p.prsChangesRequested;
+    case PrsReviewCommentRole:
+        return p.prsReviewComment;
     }
     return {};
 }
@@ -150,6 +160,11 @@ QHash<int, QByteArray> StatsModel::roleNames() const
         {ReviewMedianRole, "reviewMedian"},
         {MergeMedianRole, "mergeMedian"},
         {ReplyMedianRole, "replyMedian"},
+        {IssuesCommentedRole, "issuesCommented"},
+        {PrsCommentedRole, "prsCommented"},
+        {PrsApprovedRole, "prsApproved"},
+        {PrsChangesRequestedRole, "prsChangesRequested"},
+        {PrsReviewCommentRole, "prsReviewComment"},
     };
 }
 

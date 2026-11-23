@@ -28,7 +28,8 @@ class ItemListModel : public QAbstractListModel
 
 public:
     enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity, ItemsOpenAt,
-                      IssuesUnanswered, PrsUnanswered, IssuesUnansweredAt, PrsUnansweredAt };
+                      IssuesUnanswered, PrsUnanswered, IssuesUnansweredAt, PrsUnansweredAt,
+                      IssuesCommented, PrsCommented, PrsApproved, PrsChangesRequested, PrsReviewComment };
     Q_ENUM(Kind)
 
     enum Role {

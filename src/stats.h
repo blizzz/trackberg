@@ -23,6 +23,8 @@ struct Filter {
     QStringList excludeLabels;
     QStringList hiddenCategories;
     QString author;
+    // comments and reviews on items in scope by this login; empty = by anyone (never by the item's author or a bot)
+    QString participant;
 };
 
 struct Durations {
@@ -46,6 +48,13 @@ struct Period {
     // open at the end of the period without a response by then
     int unansweredIssuesAt = 0;
     int unansweredPrsAt = 0;
+    // distinct items with a comment (participant filter) in the period
+    int issuesCommented = 0;
+    int prsCommented = 0;
+    // distinct reviewed PRs by the strongest review in the period: approved > changes requested > comment only
+    int prsApproved = 0;
+    int prsChangesRequested = 0;
+    int prsReviewComment = 0;
     Durations reviewHours;
     Durations mergeHours;
     Durations replyHours;
@@ -90,9 +99,11 @@ struct Where {
 // *Unanswered: opened in the range, still open, no response; *UnansweredAt: open at `end` without a response by then
 // response = first reply for issues, first review or comment for PRs (by someone else, not a bot)
 // AuthorActivity: issues and PRs opened in the range plus PRs merged in it (what the contributor table counts)
+// *Commented, PrsApproved, PrsChangesRequested, PrsReviewComment: see Period; filter.author is ignored, filter.participant applies
 // append only: the values are mirrored in ItemListModel::Kind
 enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, IssuesOpenAt, PrsOpenAt, AuthorActivity, ItemsOpenAt,
-                  IssuesUnanswered, PrsUnanswered, IssuesUnansweredAt, PrsUnansweredAt };
+                  IssuesUnanswered, PrsUnanswered, IssuesUnansweredAt, PrsUnansweredAt,
+                  IssuesCommented, PrsCommented, PrsApproved, PrsChangesRequested, PrsReviewComment };
 
 struct Item {
     int repoId = 0;

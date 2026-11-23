@@ -89,6 +89,7 @@ bool Database::migrate(QSqlDatabase db)
             "CREATE TABLE participation (repo_id INTEGER NOT NULL, number INTEGER NOT NULL, login TEXT NOT NULL COLLATE NOCASE,"
             " kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(repo_id, number, kind, login, at)) WITHOUT ROWID",
             "CREATE INDEX participation_login ON participation(login, at)",
+            "CREATE INDEX participation_at ON participation(at)",
             "UPDATE sync_state SET full_done = 0, cursor = NULL, watermark = CAST(strftime('%s', 'now') AS INTEGER) - 600",
         },
     };

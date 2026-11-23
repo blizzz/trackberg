@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTimeZone>
@@ -140,6 +141,7 @@ Stats::Filter Stats::filterFromVariant(const QVariantList &repoIds, const QVaria
     f.excludeLabels = view.value(QStringLiteral("excludeLabels")).toStringList();
     f.hiddenCategories = view.value(QStringLiteral("hiddenCategories")).toStringList();
     f.author = view.value(QStringLiteral("author")).toString();
+    f.participant = view.value(QStringLiteral("participant")).toString();
     return f;
 }
 
@@ -172,6 +174,19 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
     }
     QString condition;
     QString order = QStringLiteral("i.closed_at");
+    QVariantList binds;
+    Filter scope = filter;
+    const auto participated = [&](const char *kinds) {
+        scope.author.clear();
+        order = QStringLiteral("i.updated_at");
+        if (!filter.participant.isEmpty()) {
+            binds << filter.participant;
+        }
+        binds << start << end;
+        return QStringLiteral("EXISTS (SELECT 1 FROM participation p WHERE p.repo_id = i.repo_id AND p.number = i.number AND p.kind IN (%1)%2"
+                              " AND p.at >= ? AND p.at < ?)")
+            .arg(QLatin1String(kinds), filter.participant.isEmpty() ? QString() : QStringLiteral(" AND p.login = ?"));
+    };
     switch (kind) {
     case Kind::IssuesOpened:
         condition = QStringLiteral("i.is_pr = 0 AND i.created_at >= ? AND i.created_at < ?");
@@ -221,9 +236,30 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
         condition = QStringLiteral("((i.created_at >= ? AND i.created_at < ?) OR (i.is_pr = 1 AND i.merged_at IS NOT NULL AND i.closed_at >= ? AND i.closed_at < ?))");
         order = QStringLiteral("i.created_at");
         break;
+    case Kind::IssuesCommented:
+    case Kind::PrsCommented:
+        condition = QStringLiteral("i.is_pr = %1 AND ").arg(kind == Kind::PrsCommented ? 1 : 0) + participated("'comment'");
+        break;
+    case Kind::PrsApproved:
+        condition = QStringLiteral("i.is_pr = 1 AND ") + participated("'APPROVED'");
+        break;
+    case Kind::PrsChangesRequested:
+        condition = QStringLiteral("i.is_pr = 1 AND ") + participated("'CHANGES_REQUESTED'");
+        condition += QStringLiteral(" AND NOT ") + participated("'APPROVED'");
+        break;
+    case Kind::PrsReviewComment:
+        condition = QStringLiteral("i.is_pr = 1 AND ") + participated("'COMMENTED', 'DISMISSED'");
+        condition += QStringLiteral(" AND NOT ") + participated("'APPROVED', 'CHANGES_REQUESTED'");
+        break;
     }
 
-    const Where where = filterSql(filter);
+    if (binds.isEmpty()) {
+        for (int i = kind == Kind::AuthorActivity ? 2 : 1; i > 0; --i) {
+            binds << start << end;
+        }
+    }
+
+    const Where where = filterSql(scope);
     QSqlQuery q(db);
     q.prepare(QStringLiteral("SELECT i.repo_id, r.owner, r.name, i.number, i.is_pr, i.title, i.author, i.author_is_bot,"
                              " i.created_at, i.closed_at, i.merged_at, i.first_review_at, i.first_reply_at, i.is_draft,"
@@ -233,9 +269,8 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
     for (const auto &b : where.binds) {
         q.addBindValue(b);
     }
-    for (int i = kind == Kind::AuthorActivity ? 2 : 1; i > 0; --i) {
-        q.addBindValue(start);
-        q.addBindValue(end);
+    for (const auto &b : binds) {
+        q.addBindValue(b);
     }
     if (!q.exec()) {
         qWarning() << "Item query failed:" << q.lastError().text();
@@ -416,6 +451,49 @@ Stats::Result Stats::compute(const QSqlDatabase &db, const Filter &filter, QDate
             ++unanswered[first];
             --unanswered[lastUnanswered];
         }
+    }
+
+    Filter scope = filter;
+    scope.author.clear();
+    const Where scopeWhere = filterSql(scope);
+    QSqlQuery pq(db);
+    pq.prepare(QStringLiteral("SELECT i.repo_id, i.number, i.is_pr, p.kind, p.at FROM participation p JOIN items i ON i.repo_id = p.repo_id AND i.number = p.number"
+                              " WHERE %1%2 AND p.at >= ? AND p.at < ?")
+                   .arg(scopeWhere.sql, filter.participant.isEmpty() ? QString() : QStringLiteral(" AND p.login = ?")));
+    for (const auto &b : scopeWhere.binds) {
+        pq.addBindValue(b);
+    }
+    if (!filter.participant.isEmpty()) {
+        pq.addBindValue(filter.participant);
+    }
+    pq.addBindValue(rangeStart);
+    pq.addBindValue(rangeEnd);
+    if (pq.exec()) {
+        // per period: item -> comment flag, and PR -> strongest review (1 comment only, 2 changes requested, 3 approved)
+        QList<QSet<qint64>> commented(n);
+        QList<QHash<qint64, int>> verdicts(n);
+        while (pq.next()) {
+            const auto k = periodOf(pq.value(4).toLongLong());
+            const qint64 key = (pq.value(0).toLongLong() << 32) | pq.value(1).toLongLong();
+            const QString kind = pq.value(3).toString();
+            if (kind == QLatin1String("comment")) {
+                if (!commented[k].contains(key)) {
+                    commented[k].insert(key);
+                    ++(pq.value(2).toBool() ? r.periods[k].prsCommented : r.periods[k].issuesCommented);
+                }
+                continue;
+            }
+            const int verdict = kind == QLatin1String("APPROVED") ? 3 : kind == QLatin1String("CHANGES_REQUESTED") ? 2 : 1;
+            auto &v = verdicts[k][key];
+            v = std::max(v, verdict);
+        }
+        for (qsizetype k = 0; k < n; ++k) {
+            for (const int v : std::as_const(verdicts[k])) {
+                ++(v == 3 ? r.periods[k].prsApproved : v == 2 ? r.periods[k].prsChangesRequested : r.periods[k].prsReviewComment);
+            }
+        }
+    } else {
+        qWarning() << "Participation query failed:" << pq.lastError().text();
     }
 
     int openIssues = 0, openPrs = 0, unansweredIssues = 0, unansweredPrs = 0;
