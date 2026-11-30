@@ -164,6 +164,7 @@ private Q_SLOTS:
         }
         const auto cmd = fullAccessCommand(QStringLiteral("/bin/claude"));
         QVERIFY(cmd.contains(QStringLiteral("RuntimeMaxSec=%1").arg(claudeTimeoutSeconds - 60)));
+        QVERIFY(cmd.contains(QStringLiteral("TimeoutStopSec=5")));
         QCOMPARE(cmd.mid(cmd.size() - 2), (QStringList{QStringLiteral("--"), QStringLiteral("/bin/claude")}));
     }
 

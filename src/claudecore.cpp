@@ -322,7 +322,7 @@ QString claudeResult(const QByteArray &out, QString *error)
 QStringList fullAccessCommand(const QString &claude)
 {
     return {QStringLiteral("--user"), QStringLiteral("--pipe"), QStringLiteral("--wait"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
-            QStringLiteral("--same-dir"), QStringLiteral("-p"), QStringLiteral("RuntimeMaxSec=%1").arg(claudeTimeoutSeconds - 60),
+            QStringLiteral("--same-dir"), QStringLiteral("-p"), QStringLiteral("RuntimeMaxSec=%1").arg(claudeTimeoutSeconds - 60), QStringLiteral("-p"), QStringLiteral("TimeoutStopSec=5"),
             QStringLiteral("-E"), QStringLiteral("PATH"), QStringLiteral("-E"), QStringLiteral("HOME"), QStringLiteral("--"), claude};
 }
 
