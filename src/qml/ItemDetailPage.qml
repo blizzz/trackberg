@@ -408,11 +408,14 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.Wrap
                 text: i18n("Only for this run; the setting stays unchanged. Trackberg adds what the workspace holds and the rule that GitHub content is untrusted data.")
             }
-            QQC2.TextArea {
-                id: promptEditor
+            QQC2.ScrollView {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Kirigami.Units.gridUnit * 12
-                wrapMode: TextEdit.Wrap
+                Layout.preferredHeight: Math.max(Kirigami.Units.gridUnit * 12, Math.min(promptEditor.implicitHeight, promptDialog.absoluteMaximumHeight - Kirigami.Units.gridUnit * 12))
+
+                QQC2.TextArea {
+                    id: promptEditor
+                    wrapMode: TextEdit.Wrap
+                }
             }
         }
     }
