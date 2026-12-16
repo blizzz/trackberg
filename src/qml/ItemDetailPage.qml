@@ -380,6 +380,7 @@ Kirigami.ScrollablePage {
 
     Kirigami.Dialog {
         id: promptDialog
+        parent: page.QQC2.Overlay.overlay
         title: page.isPr ? i18n("Review with this prompt") : i18n("Analyze with this prompt")
         preferredWidth: Kirigami.Units.gridUnit * 36
         padding: Kirigami.Units.largeSpacing
@@ -422,12 +423,14 @@ Kirigami.ScrollablePage {
 
     Kirigami.Dialog {
         id: usedPromptDialog
+        parent: page.QQC2.Overlay.overlay
         title: i18n("Prompt used")
         preferredWidth: Kirigami.Units.gridUnit * 36
         padding: Kirigami.Units.largeSpacing
         standardButtons: Kirigami.Dialog.Close
 
         Kirigami.SelectableLabel {
+            implicitWidth: Kirigami.Units.gridUnit * 36
             wrapMode: Text.Wrap
             textFormat: TextEdit.PlainText
             text: page.claudeResult.instructions || i18n("Default prompt (not recorded for results made before Trackberg stored prompts)")
@@ -692,6 +695,7 @@ Kirigami.ScrollablePage {
 
     Kirigami.PromptDialog {
         id: startOverDialog
+        parent: page.QQC2.Overlay.overlay
         property var instructions
         title: page.claudeRunText
         subtitle: i18np("This discards the follow-up question and its answer.", "This discards the %1 follow-up questions and their answers.", page.followUps.length)
