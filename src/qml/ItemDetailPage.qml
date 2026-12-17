@@ -369,6 +369,15 @@ Kirigami.ScrollablePage {
             onTriggered: Qt.openUrlExternally(page.url)
         },
         Kirigami.Action {
+            icon.name: "edit-copy"
+            text: i18n("Copy Link")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            onTriggered: {
+                Clipboard.copy(page.url);
+                page.QQC2.ApplicationWindow.window.showPassiveNotification(i18n("Link copied"));
+            }
+        },
+        Kirigami.Action {
             icon.name: "window-new"
             text: i18n("Open in New Window")
             visible: Qt.platform.os !== "android"
@@ -476,6 +485,9 @@ Kirigami.ScrollablePage {
                 color: Kirigami.Theme.disabledTextColor
                 text: {
                     const parts = [i18n("by %1", page.login(page.details.author)), i18n("opened %1", page.dateTime(page.details.createdAt))];
+                    if (page.details.baseRefName) {
+                        parts.push(i18nc("%1 is the base branch of a pull request", "into %1", `<tt>${page.escaped(page.details.baseRefName)}</tt>`));
+                    }
                     if (page.details.mergedAt) {
                         parts.push(i18n("merged %1", page.dateTime(page.details.mergedAt)));
                     } else if (page.details.closedAt) {
