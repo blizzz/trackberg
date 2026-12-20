@@ -100,10 +100,12 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
     const auto o = doc.object();
     Request r;
     r.kind = str(o, "kind");
-    if (r.kind == QLatin1String("check")) {
+    if (r.kind == QLatin1String("check") || r.kind == QLatin1String("status")) {
         return r;
     }
-    if (r.kind != QLatin1String("analyze") && r.kind != QLatin1String("review")) {
+    static const QStringList kinds{QStringLiteral("analyze"), QStringLiteral("review"), QStringLiteral("implement"), QStringLiteral("answer"), QStringLiteral("cancel"),
+                                   QStringLiteral("resume")};
+    if (!kinds.contains(r.kind)) {
         return fail(QStringLiteral("unknown kind"));
     }
     r.owner = str(o, "owner");
@@ -112,7 +114,35 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
     if (!validName(r.owner) || !validName(r.repo) || r.number <= 0) {
         return fail(QStringLiteral("invalid repository or number"));
     }
+    if (r.kind == QLatin1String("answer")) {
+        r.answer = str(o, "answer");
+        if (r.answer.trimmed().isEmpty() || r.answer.size() > maxInstructionsSize) {
+            return fail(QStringLiteral("an answer needs a text of at most %1 characters").arg(maxInstructionsSize));
+        }
+        return r;
+    }
+    if (r.kind == QLatin1String("cancel") || r.kind == QLatin1String("resume")) {
+        return r;
+    }
     r.isPrivate = o.value(QLatin1String("isPrivate")).toBool();
+    if (r.kind == QLatin1String("implement")) {
+        if (r.isPrivate) {
+            return fail(QStringLiteral("private repositories cannot be implemented: the Claude account has no access to clone them"));
+        }
+        r.notes = str(o, "notes");
+        if (r.notes.size() > maxInstructionsSize) {
+            return fail(QStringLiteral("notes too long"));
+        }
+        const auto stages = Implement::stagesFromJson(o.value(QLatin1String("stages")), error);
+        if (!stages) {
+            return std::nullopt;
+        }
+        r.stages = *stages;
+        r.maxRounds = o.value(QLatin1String("maxRounds")).toInt(Implement::defaultMaxRounds);
+        if (r.maxRounds < 1 || r.maxRounds > Implement::maxMaxRounds) {
+            return fail(QStringLiteral("maxRounds must be between 1 and %1").arg(Implement::maxMaxRounds));
+        }
+    }
     r.title = str(o, "title");
     r.body = str(o, "body");
     r.baseRef = str(o, "baseRef");
@@ -177,12 +207,24 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
 QJsonObject toJson(const Request &r)
 {
     QJsonObject o{{QStringLiteral("kind"), r.kind}};
-    if (r.kind == QLatin1String("check")) {
+    if (r.kind == QLatin1String("check") || r.kind == QLatin1String("status")) {
         return o;
     }
     o.insert(QStringLiteral("owner"), r.owner);
     o.insert(QStringLiteral("repo"), r.repo);
     o.insert(QStringLiteral("number"), r.number);
+    if (r.kind == QLatin1String("answer")) {
+        o.insert(QStringLiteral("answer"), r.answer);
+        return o;
+    }
+    if (r.kind == QLatin1String("cancel") || r.kind == QLatin1String("resume")) {
+        return o;
+    }
+    if (r.kind == QLatin1String("implement")) {
+        o.insert(QStringLiteral("notes"), r.notes);
+        o.insert(QStringLiteral("stages"), Implement::toJson(r.stages));
+        o.insert(QStringLiteral("maxRounds"), r.maxRounds);
+    }
     o.insert(QStringLiteral("isPrivate"), r.isPrivate);
     o.insert(QStringLiteral("title"), r.title);
     o.insert(QStringLiteral("body"), r.body);
@@ -319,11 +361,15 @@ QString claudeResult(const QByteArray &out, QString *error)
     return result.toString().trimmed();
 }
 
-QStringList fullAccessCommand(const QString &claude)
+QStringList fullAccessCommand(const QString &claude, int timeoutSeconds, const QString &unit)
 {
-    return {QStringLiteral("--user"), QStringLiteral("--pipe"), QStringLiteral("--wait"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
-            QStringLiteral("--same-dir"), QStringLiteral("-p"), QStringLiteral("RuntimeMaxSec=%1").arg(claudeTimeoutSeconds - 60), QStringLiteral("-p"), QStringLiteral("TimeoutStopSec=5"),
-            QStringLiteral("-E"), QStringLiteral("PATH"), QStringLiteral("-E"), QStringLiteral("HOME"), QStringLiteral("--"), claude};
+    QStringList args{QStringLiteral("--user"), QStringLiteral("--pipe"), QStringLiteral("--wait"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
+                     QStringLiteral("--same-dir"), QStringLiteral("-p"), QStringLiteral("RuntimeMaxSec=%1").arg(timeoutSeconds - 60), QStringLiteral("-p"), QStringLiteral("TimeoutStopSec=5"),
+                     QStringLiteral("-E"), QStringLiteral("PATH"), QStringLiteral("-E"), QStringLiteral("HOME")};
+    if (!unit.isEmpty()) {
+        args << QStringLiteral("--unit=%1").arg(unit);
+    }
+    return args << QStringLiteral("--") << claude;
 }
 
 std::optional<QJsonObject> mcpReply(const QJsonObject &message, const std::function<QString(const QString &command, bool *failed)> &run)

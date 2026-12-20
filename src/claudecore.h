@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include "implement.h"
+
 #include <functional>
 #include <optional>
 #include <sys/types.h>
@@ -65,6 +67,11 @@ struct Request {
     QList<QVariantMap> thread;
     // replaces defaultInstructions(kind); on a follow-up, the instructions the earlier result was made with
     QString instructions;
+    // kind "implement": the user's extra information, the stages and the round limit; kind "answer": the answer to the job's question
+    QString notes;
+    QList<Implement::Stage> stages;
+    int maxRounds = Implement::defaultMaxRounds;
+    QString answer;
 };
 
 // the editable task part of the prompt; the service always adds the workspace description and the untrusted-data note
@@ -74,7 +81,7 @@ bool validName(const QString &name);
 bool validPath(const QString &path);
 bool validOid(const QString &oid);
 
-// kind "check" needs nothing else; "analyze" and "review" need a valid owner, repo and number
+// kinds "check" and "status" need nothing else; the others need a valid owner, repo and number
 std::optional<Request> parse(const QByteArray &line, QString *error);
 QJsonObject toJson(const Request &request);
 
@@ -87,7 +94,8 @@ QString testImage(const QStringList &entries, const QString &owner, const QStrin
 // mounts: host directory -> container path, both overlay mounted
 QStringList containerArgs(const QString &image, const QList<QPair<QString, QString>> &mounts, const QString &command, int timeoutSeconds);
 QStringList claudeArgs(bool fullAccess, const QString &systemPrompt);
-QStringList fullAccessCommand(const QString &claude);
+// unit: a fixed name, so a leftover run can be stopped
+QStringList fullAccessCommand(const QString &claude, int timeoutSeconds = claudeTimeoutSeconds, const QString &unit = {});
 // the final answer of claude -p --output-format json; text mode concatenates every turn when subagents run in the background
 QString claudeResult(const QByteArray &out, QString *error);
 // one JSON-RPC message of the MCP stdio server offering the tool "run"; nothing for notifications
