@@ -736,6 +736,8 @@ QString implementNote(const QString &label)
                "instead of relying on reading the code alone. Keep scripts, checkouts and other files you need for that in env/ of the working directory, never in /tmp. "
                "Give every container, pod, volume and network you create the label %1 (podman --label %1); they may keep running for later stages and are removed when "
                "the implementation ends. Never touch containers without that label. Other background processes end with this stage. "
+               "Run subagents in the foreground only: start those that can work in parallel in the same turn and wait for all their results; "
+               "never start one in the background, its result can get lost. "
                "Never push, never open pull requests or issues, never comment on GitHub.")
         .arg(label);
 }
