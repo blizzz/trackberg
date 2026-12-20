@@ -72,6 +72,19 @@ Kirigami.ApplicationWindow {
         resolveScope();
     }
     Connections {
+        target: Claude
+        enabled: root.primary
+        function onOpenRequested(owner, repo, number) {
+            const url = `https://github.com/${owner}/${repo}/issues/${number}`;
+            const id = Claude.repoId(owner, repo);
+            if (id < 0) {
+                Qt.openUrlExternally(url);
+                return;
+            }
+            Nav.open(root.pageStack.layers, "ItemDetailPage", { repoId: id, number: number, url: url });
+        }
+    }
+    Connections {
         target: PeopleModel
         enabled: root.primary
         function onRowsUpdated() { Notifier.reloadCounts(); }

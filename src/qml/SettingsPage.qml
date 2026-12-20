@@ -164,6 +164,152 @@ FormCard.FormCardPage {
         }
     }
 
+    // edited in place, so the delegates and their focus survive typing; reassigned only when stages are added, removed or moved
+    property var implementStages: []
+    Component.onCompleted: implementStages = Claude.implementStages
+    readonly property bool implementStagesValid: implementStages.length >= 2 && implementStages.every(st => st.name.trim() !== "" && st.prompt.trim() !== "")
+
+    function storeImplementStages(stages) {
+        page.implementStages = stages;
+        Claude.implementStages = stages;
+    }
+
+    FormCard.FormHeader {
+        title: i18n("Implementing issues with Claude Code")
+        visible: Qt.platform.os !== "android"
+    }
+    FormCard.FormCard {
+        visible: Qt.platform.os !== "android"
+        FormCard.FormTextDelegate {
+            text: i18n("\"Implement…\" on an issue needs FullAccess=true in the service's configuration. Every stage runs in a fresh Claude Code session. "
+                       + "The first stage implements; the last one forms the commits and takes before/after screenshots. The stages between review: "
+                       + "when one reports findings, the process goes back to the first stage with them.")
+            textItem.wrapMode: Text.Wrap
+        }
+        FormCard.FormSpinBoxDelegate {
+            label: i18n("Rounds back to the first stage before asking you")
+            from: 1
+            to: 50
+            value: Claude.implementMaxRounds
+            enabled: Claude.enabled
+            onValueChanged: if (value !== Claude.implementMaxRounds) Claude.implementMaxRounds = value
+        }
+        FormCard.FormDelegateSeparator {}
+        Repeater {
+            model: page.implementStages
+            delegate: ColumnLayout {
+                id: stageDelegate
+                required property var modelData
+                required property int index
+                readonly property int count: page.implementStages.length
+                Layout.fillWidth: true
+                spacing: 0
+
+                function update(field, value) {
+                    if (page.implementStages[index][field] === value) {
+                        return;
+                    }
+                    page.implementStages[index][field] = value;
+                    if (page.implementStagesValid) {
+                        Claude.implementStages = page.implementStages;
+                    }
+                }
+
+                FormCard.FormTextFieldDelegate {
+                    Layout.fillWidth: true
+                    label: index === 0 ? i18n("Stage %1: implementation", index + 1)
+                         : index === count - 1 ? i18n("Stage %1: commits", index + 1)
+                         : i18n("Stage %1: review", index + 1)
+                    text: stageDelegate.modelData.name
+                    enabled: Claude.enabled
+                    onTextChanged: stageDelegate.update("name", text)
+                }
+                FormCard.FormTextAreaDelegate {
+                    Layout.fillWidth: true
+                    label: i18n("Task of stage %1", index + 1)
+                    text: stageDelegate.modelData.prompt
+                    maximumLength: 20000
+                    enabled: Claude.enabled
+                    onTextChanged: stageDelegate.update("prompt", text)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "arrow-up"
+                        text: i18n("Move stage %1 up", stageDelegate.index + 1)
+                        display: QQC2.AbstractButton.IconOnly
+                        enabled: Claude.enabled && stageDelegate.index > 0
+                        QQC2.ToolTip.text: text
+                        QQC2.ToolTip.visible: hovered
+                        onClicked: {
+                            const stages = page.implementStages.slice();
+                            stages.splice(stageDelegate.index - 1, 0, stages.splice(stageDelegate.index, 1)[0]);
+                            page.storeImplementStages(stages);
+                        }
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "arrow-down"
+                        text: i18n("Move stage %1 down", stageDelegate.index + 1)
+                        display: QQC2.AbstractButton.IconOnly
+                        enabled: Claude.enabled && stageDelegate.index < stageDelegate.count - 1
+                        QQC2.ToolTip.text: text
+                        QQC2.ToolTip.visible: hovered
+                        onClicked: {
+                            const stages = page.implementStages.slice();
+                            stages.splice(stageDelegate.index + 1, 0, stages.splice(stageDelegate.index, 1)[0]);
+                            page.storeImplementStages(stages);
+                        }
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "list-add"
+                        text: i18n("Add a review stage after stage %1", stageDelegate.index + 1)
+                        display: QQC2.AbstractButton.IconOnly
+                        enabled: Claude.enabled && stageDelegate.count < 20 && stageDelegate.index < stageDelegate.count - 1
+                        QQC2.ToolTip.text: text
+                        QQC2.ToolTip.visible: hovered
+                        onClicked: {
+                            const stages = page.implementStages.slice();
+                            stages.splice(stageDelegate.index + 1, 0, { name: i18n("Review"), prompt: i18n("Review the changes for …") });
+                            page.storeImplementStages(stages);
+                        }
+                    }
+                    QQC2.ToolButton {
+                        icon.name: "edit-delete"
+                        text: i18n("Remove stage %1", stageDelegate.index + 1)
+                        display: QQC2.AbstractButton.IconOnly
+                        enabled: Claude.enabled && stageDelegate.count > 2
+                        QQC2.ToolTip.text: text
+                        QQC2.ToolTip.visible: hovered
+                        onClicked: {
+                            const stages = page.implementStages.slice();
+                            stages.splice(stageDelegate.index, 1);
+                            page.storeImplementStages(stages);
+                        }
+                    }
+                }
+                FormCard.FormDelegateSeparator {}
+            }
+        }
+        FormCard.FormTextDelegate {
+            visible: !page.implementStagesValid
+            text: i18n("Every stage needs a name and a task; changes are saved once they have one.")
+            textItem.wrapMode: Text.Wrap
+            textItem.color: Kirigami.Theme.negativeTextColor
+        }
+        FormCard.FormButtonDelegate {
+            visible: JSON.stringify(page.implementStages) !== JSON.stringify(Claude.defaultImplementStages())
+            enabled: Claude.enabled
+            icon.name: "edit-undo"
+            text: i18n("Reset stages to default")
+            onClicked: page.storeImplementStages(Claude.defaultImplementStages())
+        }
+    }
+
     FormCard.FormHeader {
         title: i18n("Inbox filters")
     }

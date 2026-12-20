@@ -35,6 +35,9 @@ Kirigami.ScrollablePage {
     property bool preparingClaude: false
     property string preparingText
     property string claudeError
+    readonly property var implementation: claudeKey ? (Claude.implementations[claudeKey] ?? null) : null
+    readonly property bool implementing: implementation !== null && !["done", "failed", "cancelled"].includes(implementation.status)
+    property string implementError
     property string claudeQuestion
     readonly property var followUps: claudeResult.followUps ?? []
 
@@ -207,6 +210,11 @@ Kirigami.ScrollablePage {
 
     Connections {
         target: Claude
+        function onImplementationError(key, error) {
+            if (key === page.claudeKey) {
+                page.implementError = error;
+            }
+        }
         function onFinished(owner, repo, number) {
             if (Claude.key(owner, repo, number) === page.claudeKey) {
                 page.claudeQuestion = "";
@@ -291,6 +299,39 @@ Kirigami.ScrollablePage {
         page.claudeError = Claude.run(request);
     }
 
+    function startImplement(notes) {
+        const d = page.details;
+        page.implementError = Claude.implement({
+            owner: d.owner,
+            repo: d.name,
+            number: page.number,
+            isPrivate: d.isPrivate,
+            title: d.title ?? "",
+            body: d.body ?? "",
+            comments: (d.comments?.nodes ?? []).map(c => ({ author: c.author?.login ?? "ghost", createdAt: c.createdAt, body: c.body })),
+            notes: notes
+        });
+    }
+
+    function implementationText(j) {
+        const stage = i18n("stage %1 of %2 (%3), round %4", j.stage + 1, j.stageCount, j.stageName, j.round + 1);
+        switch (j.status) {
+        case "running":
+            return i18n("Claude is implementing the issue, now in %1. This takes long; you get a notification when it is done or has a question.", stage);
+        case "waiting-user":
+            return i18n("Claude has a question in %1:", stage);
+        case "waiting-quota":
+            return i18n("The Claude usage limit is reached. The implementation continues in %1 after %2.", stage,
+                        new Date(j.retryAt * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat));
+        case "failed":
+            return i18n("The implementation failed in %1: %2", stage, j.error);
+        case "cancelled":
+            return i18n("The implementation was cancelled in %1.", stage);
+        default:
+            return i18n("The implementation is done. The patches, screenshots and the log of all prompts and replies are in %1.", j.outputDir);
+        }
+    }
+
     // links in Claude's answer could carry data out, so only GitHub links open
     function openClaudeLink(link) {
         if (!link || Markdown.imageUrl(link) || link.startsWith("https://github.com/")) {
@@ -364,6 +405,18 @@ Kirigami.ScrollablePage {
             }
         },
         Kirigami.Action {
+            visible: Claude.enabled && Claude.fullAccess && page.details.owner !== undefined && !page.isPr
+            enabled: !page.implementing && !page.details.isPrivate
+            icon.name: "run-build"
+            text: i18n("Implement…")
+            tooltip: page.details.isPrivate ? i18n("Not for private repositories: the Claude account cannot clone them")
+                                            : i18n("Let Claude Code implement the issue in stages that review each other")
+            onTriggered: {
+                notesEditor.text = "";
+                implementDialog.open();
+            }
+        },
+        Kirigami.Action {
             icon.name: "internet-services"
             text: i18n("Open on GitHub")
             onTriggered: Qt.openUrlExternally(page.url)
@@ -425,6 +478,51 @@ Kirigami.ScrollablePage {
                 QQC2.TextArea {
                     id: promptEditor
                     wrapMode: TextEdit.Wrap
+                }
+            }
+        }
+    }
+
+    Kirigami.Dialog {
+        id: implementDialog
+        parent: page.QQC2.Overlay.overlay
+        title: i18n("Implement with Claude")
+        preferredWidth: Kirigami.Units.gridUnit * 36
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                icon.name: "run-build"
+                text: i18n("Implement")
+                onTriggered: {
+                    implementDialog.close();
+                    page.startImplement(notesEditor.text);
+                }
+            }
+        ]
+
+        ColumnLayout {
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 34
+                wrapMode: Text.Wrap
+                text: i18n("Claude Code works through %1 stages (Settings → Claude Code), each in a fresh session, with live reproduction in containers. "
+                           + "While a review stage has findings, it goes back to the implementation; after %2 rounds it asks you. "
+                           + "Patches, screenshots and a log of all prompts and replies end up in the service's output directory (ImplDir, /impl by default). "
+                           + "Claude runs with all rights of its account and runs the repository's code.",
+                           Claude.implementStages.length, Claude.implementMaxRounds)
+            }
+            QQC2.Label {
+                text: i18n("Additional information (optional):")
+            }
+            QQC2.ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 10
+
+                QQC2.TextArea {
+                    id: notesEditor
+                    wrapMode: TextEdit.Wrap
+                    Accessible.name: i18n("Additional information")
                 }
             }
         }
@@ -525,6 +623,87 @@ Kirigami.ScrollablePage {
             visible: text !== ""
             type: Kirigami.MessageType.Error
             text: page.claudeError || (page.claudeJob?.state === "error" ? i18n("Claude failed: %1", page.claudeJob.error) : "")
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: text !== ""
+            type: Kirigami.MessageType.Error
+            text: page.implementError
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: page.implementation !== null
+            type: !page.implementation ? Kirigami.MessageType.Information
+                : page.implementation.status === "failed" ? Kirigami.MessageType.Error
+                : page.implementation.status === "waiting-user" || page.implementation.status === "waiting-quota" ? Kirigami.MessageType.Warning
+                : page.implementation.status === "done" ? Kirigami.MessageType.Positive
+                : Kirigami.MessageType.Information
+            text: page.implementation ? page.implementationText(page.implementation) : ""
+            actions: [
+                Kirigami.Action {
+                    visible: page.implementation?.status === "done"
+                    icon.name: "folder"
+                    text: i18n("Open Folder")
+                    onTriggered: Qt.openUrlExternally("file://" + encodeURI(page.implementation.outputDir))
+                },
+                Kirigami.Action {
+                    visible: ["failed", "cancelled", "waiting-quota"].includes(page.implementation?.status)
+                    icon.name: "view-refresh"
+                    text: page.implementation?.status === "waiting-quota" ? i18n("Retry Now") : i18n("Resume")
+                    onTriggered: {
+                        page.implementError = "";
+                        Claude.resumeImplementation(page.details.owner, page.details.name, page.number);
+                    }
+                },
+                Kirigami.Action {
+                    visible: page.implementing
+                    icon.name: "dialog-cancel"
+                    text: i18n("Cancel Implementation")
+                    onTriggered: Claude.cancelImplementation(page.details.owner, page.details.name, page.number)
+                }
+            ]
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: page.implementation?.status === "waiting-user"
+
+            Kirigami.SelectableLabel {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                textFormat: TextEdit.PlainText
+                text: page.implementation?.question ?? ""
+                onTextChanged: answerField.clear()
+            }
+            QQC2.TextArea {
+                id: answerField
+                Layout.fillWidth: true
+                wrapMode: TextEdit.Wrap
+                placeholderText: i18n("Your answer (Ctrl+Return sends)")
+                Accessible.name: i18n("Answer to Claude's question")
+                Keys.onPressed: event => {
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
+                        answerButton.clicked();
+                        event.accepted = true;
+                    }
+                }
+            }
+            QQC2.Button {
+                id: answerButton
+                Layout.alignment: Qt.AlignRight
+                icon.name: "document-send"
+                text: i18n("Answer")
+                enabled: answerField.text.trim() !== ""
+                onClicked: {
+                    if (!enabled) {
+                        return;
+                    }
+                    page.implementError = "";
+                    Claude.answerImplementation(page.details.owner, page.details.name, page.number, answerField.text.trim());
+                }
+            }
         }
 
         Kirigami.InlineMessage {

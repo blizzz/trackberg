@@ -61,7 +61,7 @@ if(ANDROID)
     return()
 endif()
 
-target_link_libraries(trackberg PRIVATE Qt6::Widgets KF6::DBusAddons KF6::WindowSystem)
+target_link_libraries(trackberg PRIVATE Qt6::Widgets KF6::DBusAddons KF6::WindowSystem KF6::Notifications)
 
 add_executable(trackberg-claude claudeservice.cpp)
 target_link_libraries(trackberg-claude PRIVATE trackbergcore)
@@ -73,4 +73,5 @@ install(TARGETS trackberg trackberg-claude ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES trackberg-claude.socket ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude@.service trackberg-claude-implement.timer
               ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude-implement.service DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})
 install(PROGRAMS org.kde.trackberg.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES trackberg.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
 install(FILES org.kde.trackberg.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)

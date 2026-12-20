@@ -8,6 +8,13 @@
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QSettings>
+#include <QSqlQuery>
+#ifndef Q_OS_ANDROID
+#include <KNotification>
+#include <KWindowSystem>
+#include <QGuiApplication>
+#include <QWindow>
+#endif
 
 #include <chrono>
 #include <pwd.h>
@@ -29,6 +36,18 @@ QString currentUser()
 ClaudeClient::ClaudeClient(QObject *parent)
     : QObject(parent)
 {
+    m_poll.setInterval(1min);
+    connect(&m_poll, &QTimer::timeout, this, [this] {
+        const bool active = std::any_of(m_implementations.cbegin(), m_implementations.cend(), [](const QVariant &job) {
+            const QString status = job.toMap().value(QStringLiteral("status")).toString();
+            return status != QLatin1String("done") && status != QLatin1String("failed") && status != QLatin1String("cancelled");
+        });
+        if (active || !m_refreshed) {
+            refreshImplementations();
+        }
+    });
+    m_poll.start();
+    QTimer::singleShot(0, this, &ClaudeClient::refreshImplementations);
 }
 
 bool ClaudeClient::enabled() const
@@ -268,4 +287,174 @@ QCoro::Task<> ClaudeClient::doCheck()
     }
     m_checking = false;
     Q_EMIT checksChanged();
+}
+
+QVariantMap ClaudeClient::implementations() const
+{
+    return m_implementations;
+}
+
+bool ClaudeClient::fullAccess() const
+{
+    return m_fullAccess;
+}
+
+QVariantList ClaudeClient::defaultImplementStages()
+{
+    return Implement::toJson(Implement::defaultStages()).toVariantList();
+}
+
+QVariantList ClaudeClient::implementStages() const
+{
+    QString error;
+    const auto stages = Implement::stagesFromJson(QJsonDocument::fromJson(QSettings().value(group + QStringLiteral("implementStages")).toByteArray()).array(), &error);
+    return stages ? Implement::toJson(*stages).toVariantList() : defaultImplementStages();
+}
+
+void ClaudeClient::setImplementStages(const QVariantList &stages)
+{
+    const auto json = QJsonArray::fromVariantList(stages);
+    QString error;
+    const auto parsed = Implement::stagesFromJson(json, &error);
+    if (!parsed) {
+        return;
+    }
+    QSettings().setValue(group + QStringLiteral("implementStages"), *parsed == Implement::defaultStages() ? QByteArray() : QJsonDocument(json).toJson(QJsonDocument::Compact));
+    Q_EMIT settingsChanged();
+}
+
+int ClaudeClient::implementMaxRounds() const
+{
+    return std::clamp(QSettings().value(group + QStringLiteral("implementMaxRounds"), Implement::defaultMaxRounds).toInt(), 1, Implement::maxMaxRounds);
+}
+
+void ClaudeClient::setImplementMaxRounds(int rounds)
+{
+    QSettings().setValue(group + QStringLiteral("implementMaxRounds"), std::clamp(rounds, 1, Implement::maxMaxRounds));
+    Q_EMIT settingsChanged();
+}
+
+int ClaudeClient::repoId(const QString &owner, const QString &repo)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("SELECT id FROM repos WHERE owner = ? COLLATE NOCASE AND name = ? COLLATE NOCASE"));
+    q.addBindValue(owner);
+    q.addBindValue(repo);
+    return q.exec() && q.next() ? q.value(0).toInt() : -1;
+}
+
+QString ClaudeClient::implement(QVariantMap request)
+{
+    request.insert(QStringLiteral("kind"), QStringLiteral("implement"));
+    request.insert(QStringLiteral("stages"), implementStages());
+    request.insert(QStringLiteral("maxRounds"), implementMaxRounds());
+    QString error;
+    const auto parsed = ClaudeCore::parse(QJsonDocument(QJsonObject::fromVariantMap(request)).toJson(QJsonDocument::Compact), &error);
+    if (!parsed) {
+        return error;
+    }
+    command(ClaudeCore::toJson(*parsed));
+    return {};
+}
+
+void ClaudeClient::answerImplementation(const QString &owner, const QString &repo, int number, const QString &answer)
+{
+    command({{QStringLiteral("kind"), QStringLiteral("answer")},
+             {QStringLiteral("owner"), owner},
+             {QStringLiteral("repo"), repo},
+             {QStringLiteral("number"), number},
+             {QStringLiteral("answer"), answer}});
+}
+
+void ClaudeClient::cancelImplementation(const QString &owner, const QString &repo, int number)
+{
+    command({{QStringLiteral("kind"), QStringLiteral("cancel")}, {QStringLiteral("owner"), owner}, {QStringLiteral("repo"), repo}, {QStringLiteral("number"), number}});
+}
+
+void ClaudeClient::resumeImplementation(const QString &owner, const QString &repo, int number)
+{
+    command({{QStringLiteral("kind"), QStringLiteral("resume")}, {QStringLiteral("owner"), owner}, {QStringLiteral("repo"), repo}, {QStringLiteral("number"), number}});
+}
+
+QCoro::Task<> ClaudeClient::command(QJsonObject request)
+{
+    const QString k = key(request.value(QStringLiteral("owner")).toString(), request.value(QStringLiteral("repo")).toString(), request.value(QStringLiteral("number")).toInt());
+    const auto reply = co_await send(request);
+    if (!reply.error.isEmpty()) {
+        Q_EMIT implementationError(k, reply.error);
+        co_return;
+    }
+    const auto job = reply.data.value(QStringLiteral("job")).toObject().toVariantMap();
+    if (job.isEmpty()) {
+        Q_EMIT implementationError(k, i18n("The Claude account runs an older trackberg-claude that cannot implement. Update it there."));
+        co_return;
+    }
+    m_implementations.insert(k, job);
+    Q_EMIT implementationsChanged();
+}
+
+void ClaudeClient::refreshImplementations()
+{
+    if (enabled() && !account().isEmpty() && !m_refreshing) {
+        doRefresh();
+    }
+}
+
+QCoro::Task<> ClaudeClient::doRefresh()
+{
+    m_refreshing = true;
+    const auto reply = co_await send({{QStringLiteral("kind"), QStringLiteral("status")}});
+    m_refreshing = false;
+    // an older service, or none: nothing to show
+    if (!reply.error.isEmpty()) {
+        co_return;
+    }
+    QVariantMap jobs;
+    for (const auto &v : reply.data.value(QStringLiteral("jobs")).toArray()) {
+        const auto job = v.toObject().toVariantMap();
+        const QString k = key(job.value(QStringLiteral("owner")).toString(), job.value(QStringLiteral("repo")).toString(), job.value(QStringLiteral("number")).toInt());
+        const auto before = m_implementations.value(k).toMap();
+        const QString status = job.value(QStringLiteral("status")).toString();
+        const bool changed = before.value(QStringLiteral("status")).toString() != status || before.value(QStringLiteral("question")) != job.value(QStringLiteral("question"));
+        if (changed && (status == QLatin1String("waiting-user") || (m_refreshed && (status == QLatin1String("done") || status == QLatin1String("failed"))))) {
+            notify(job);
+        }
+        jobs.insert(k, job);
+    }
+    m_implementations = jobs;
+    m_fullAccess = reply.data.value(QStringLiteral("fullAccess")).toBool();
+    m_refreshed = true;
+    Q_EMIT implementationsChanged();
+}
+
+void ClaudeClient::notify(const QVariantMap &job)
+{
+#ifndef Q_OS_ANDROID
+    const QString owner = job.value(QStringLiteral("owner")).toString();
+    const QString repo = job.value(QStringLiteral("repo")).toString();
+    const int number = job.value(QStringLiteral("number")).toInt();
+    const QString item = QStringLiteral("%1/%2#%3").arg(owner, repo).arg(number);
+    const QString status = job.value(QStringLiteral("status")).toString();
+    auto *n = new KNotification(QStringLiteral("implement"));
+    n->setTitle(status == QLatin1String("waiting-user") ? i18n("Claude has a question about %1", item)
+                    : status == QLatin1String("done")   ? i18n("Implementation of %1 is done", item)
+                                                        : i18n("Implementation of %1 failed", item));
+    n->setText(status == QLatin1String("waiting-user") ? job.value(QStringLiteral("question")).toString()
+                   : status == QLatin1String("done")   ? i18n("Patches, screenshots and the log are in %1", job.value(QStringLiteral("outputDir")).toString())
+                                                       : job.value(QStringLiteral("error")).toString());
+    auto *open = n->addDefaultAction(i18n("Open"));
+    connect(open, &KNotificationAction::activated, this, [this, n, owner, repo, number] {
+        KWindowSystem::setCurrentXdgActivationToken(n->xdgActivationToken());
+        for (QWindow *window : QGuiApplication::topLevelWindows()) {
+            if (window->property("primary").toBool()) {
+                window->show();
+                KWindowSystem::activateWindow(window);
+            }
+        }
+        Q_EMIT openRequested(owner, repo, number);
+    });
+    n->sendEvent();
+#else
+    Q_UNUSED(job)
+#endif
 }

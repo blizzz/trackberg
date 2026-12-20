@@ -112,6 +112,7 @@ Replace `claude-user` with the account that runs Claude Code and `desktop-user` 
 | `TestImages` | Comma-separated `owner/repo=image` or `*=image` (exact repository wins). Enables the `run` tool for reviews and analyses of matching repositories, see *Running code*. *Check setup* verifies each image exists locally. |
 | `ReferenceRepos` | Comma-separated public `owner/repo` (e.g. `nextcloud/server`) cloned anonymously like reviewed repositories and checked out under `ref/<owner>/<repo>/` at the reviewed pull request's base branch (e.g. `stable32`), or at the default branch if the repository has no such branch (always for issues). Skipped for the repository being reviewed. A failing fetch does not fail the review; Claude is told the reference is missing. |
 | `FullAccess` | `true` gives Claude every tool without permission checks, see *Full access*. Default: off (read-only tools). |
+| `ImplDir` | Where implementations deliver patches, screenshots and logs, see *Implementing issues*. Default: `/impl`. |
 | `ReferenceDirs` | Comma-separated absolute paths of local checkouts Claude may read for context (e.g. a framework the reviewed app builds on), passed as `--add-dir`. *Check setup* lists each one. |
 
 Reference directories are read as they are on disk: whatever branch is checked out there, which may not match the reviewed item, and every file in them, untracked ones included, so don't list directories holding secrets. `CLAUDE.md` files and `.claude/` settings or hooks in them are not loaded (`--setting-sources ""`). Prefer `ReferenceRepos` for public code. If the Claude account is not the owner, it needs read access, e.g. with ACLs (as root; `x` on the parents only allows passing through, not listing them):
@@ -121,6 +122,24 @@ setfacl -m u:claude-user:x /home/desktop-user /home/desktop-user/repos
 setfacl -R -m u:claude-user:rX /home/desktop-user/repos/server
 setfacl -R -d -m u:claude-user:rX /home/desktop-user/repos/server
 ```
+
+### Implementing issues (optional, needs `FullAccess=true`)
+
+"Implement…" on an issue hands it to Claude Code with optional extra information. It works through stages, each a fresh `claude -p` session: the first implements, the ones in between review (by default security, clean code, database, performance, UX and accessibility, tests), the last forms the commits and takes before/after screenshots or a screen recording. When a review stage reports findings, the process goes back to the first stage with them; after 5 such rounds (configurable) it asks you. Stages and their prompts are edited in Settings → Claude Code. Claude is asked to reproduce and verify live, e.g. with podman; containers, pods, volumes and networks it labels `trackberg.implement=<owner>/<repo>#<number>` may live across stages and are removed when the implementation is done, fails or is cancelled.
+
+- **Where things are.** The job (state, the clone, the snapshot commit of each round) is private to the Claude account under `~/.local/share/trackberg-claude/implement/`. The result goes to `<ImplDir>/<repo>-<number>/`: the `git format-patch` files, the screenshots/recordings and `log.md` with every prompt and reply. Nothing there is ever read back, since other accounts may write to `ImplDir`; the service refuses a directory or file there that is a link or not owned by the Claude account.
+- **Questions.** When a stage cannot go on without a decision, Trackberg shows a desktop notification; the question and an answer field are on the issue's page. Trackberg checks the jobs every minute while one is active, so notifications only appear while Trackberg runs.
+- **Interruptions.** `trackberg-claude-implement.service` works the jobs off one stage at a time; `trackberg-claude-implement.timer` starts it 2 minutes after boot and 10 minutes after it last stopped. An interrupted stage (reboot, crash, cancel) starts again from the commit it began with. When Claude's usage limit is reached the job waits until the limit resets (or 30 minutes) and continues; "Retry Now" on the issue page skips the wait.
+- **Trust.** The issue's text and the repository's code run with all rights of the Claude account (builds, tests, containers). Everything under *Full access* applies, for hours instead of minutes. Private repositories cannot be implemented: the Claude account has no access to clone them.
+
+Setup on the Claude account, in addition to the above: `FullAccess=true` in `trackberg-claude.conf`, an output directory the account can write (e.g. `/impl`, created by root; with ACLs for every account that should read the results), then
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now trackberg-claude-implement.timer
+```
+
+Logs of the runner: `journalctl --user -u trackberg-claude-implement`. The notification needs `trackberg.notifyrc` installed (`share/knotifications6/`).
 
 A different socket name needs a drop-in for the socket unit (`ListenStream=@name`) and the same name in Trackberg's settings. Logs: `journalctl --user -u 'trackberg-claude@*'` on the Claude account.
 

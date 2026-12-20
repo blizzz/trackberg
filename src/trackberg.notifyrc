@@ -1,0 +1,9 @@
+[Global]
+IconName=org.kde.trackberg
+Comment=Trackberg
+DesktopEntry=org.kde.trackberg
+
+[Event/implement]
+Name=Implementation by Claude Code
+Comment=An implementation has a question, is done or failed
+Action=Popup

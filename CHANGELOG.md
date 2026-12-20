@@ -6,6 +6,10 @@ All notable changes to Trackberg are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "Implement…" on issues: Claude Code implements the issue in configurable stages (implementation, reviews for security, clean code, database, performance, UX and accessibility, tests, then commits with before/after screenshots), each in a fresh session, looping back while reviews have findings. Patches, screenshots and a log of all prompts and replies end up in `/impl/<repo>-<number>/`. Questions arrive as desktop notifications and are answered on the issue page; jobs survive reboots and the usage limit. Needs `FullAccess=true` on the Claude account and the new `trackberg-claude-implement.timer`.
+
 ## [0.2.0] - 2026-12-20
 
 First tagged release.
