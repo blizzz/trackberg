@@ -34,6 +34,31 @@ QStringList strings(const QJsonValue &value)
     return result;
 }
 
+QJsonArray toJson(const QList<Finding> &findings)
+{
+    QJsonArray result;
+    for (const auto &f : findings) {
+        result << QJsonObject{{QStringLiteral("stage"), f.stage}, {QStringLiteral("text"), f.text}};
+    }
+    return result;
+}
+
+QList<Finding> findingsFromJson(const QJsonValue &value)
+{
+    QList<Finding> result;
+    for (const auto &v : value.toArray()) {
+        if (!str(v.toObject(), "text").trimmed().isEmpty()) {
+            result << Finding{str(v.toObject(), "stage"), str(v.toObject(), "text")};
+        }
+    }
+    return result;
+}
+
+qint64 integer(const QJsonObject &o, const char *key)
+{
+    return qint64(o.value(QLatin1String(key)).toDouble());
+}
+
 void restart(Job &job)
 {
     job.attempts = 0;
@@ -49,8 +74,8 @@ QList<Stage> defaultStages()
          QStringLiteral("Use two subagents, both senior full-stack web developers, to implement the issue together. Follow the conventions of the repository. "
                         "Add or update tests where it makes sense, build the project and run the relevant tests if the environment allows it.")},
         {QStringLiteral("Security"),
-         QStringLiteral("Use two subagents, a senior software architect and a senior application security engineer, to analyse the changes independently "
-                        "and check whether they introduce any security issue. Merge their findings.")},
+         QStringLiteral("Use two subagents, a senior software architect and a senior application security engineer, to check whether the changes introduce "
+                        "any security issue. Let each analyse on its own first, then give each the other's findings to confirm or refute. Report the findings that hold up.")},
         {QStringLiteral("Clean code"),
          QStringLiteral("As a senior software architect, review the changes: clean code practices must be applied, and modern rather than traditional concepts. "
                         "The code must strive to be simple and understandable.")},
@@ -59,10 +84,11 @@ QList<Stage> defaultStages()
                         "If none is, report no findings. Otherwise evaluate it for best practices and performance.")},
         {QStringLiteral("Performance"),
          QStringLiteral("Use two subagents, a senior software architect and a networking expert, to review the changes and ensure that performance and scalability "
-                        "are kept up. Merge their findings.")},
+                        "are kept up. Let each review on its own first, then give each the other's findings to confirm or refute. Report the findings that hold up.")},
         {QStringLiteral("UX and accessibility"),
          QStringLiteral("If the changes have no user-facing part, report no findings. Otherwise use two subagents, a UX designer and an accessibility expert, "
-                        "to evaluate them for a smooth user experience for everybody, including people with disabilities. Merge their findings.")},
+                        "to evaluate them for a smooth user experience for everybody, including people with disabilities. Let each evaluate on its own first, "
+                        "then give each the other's findings to confirm or refute. Report the findings that hold up.")},
         {QStringLiteral("Tests"),
          QStringLiteral("As a QA engineer, double check the tests for usefulness and practicality. Unnecessary tests must be removed, others may be compacted: "
                         "report that as findings. Where a one-off test helps to verify the changes but has little use in future, write and run it yourself; "
@@ -109,6 +135,14 @@ QJsonObject toJson(const Job &job)
     for (const auto &a : job.answers) {
         answers << QJsonObject{{QStringLiteral("question"), a.question}, {QStringLiteral("answer"), a.answer}};
     }
+    QJsonArray reviews;
+    for (const auto &r : job.reviews) {
+        reviews << QJsonObject{{QStringLiteral("commit"), r.commit}, {QStringLiteral("findings"), QJsonArray::fromStringList(r.findings)}};
+    }
+    QJsonArray history;
+    for (const auto &r : job.history) {
+        history << QJsonObject{{QStringLiteral("findings"), toJson(r.findings)}, {QStringLiteral("answer"), r.answer}};
+    }
     return {
         {QStringLiteral("owner"), job.owner},
         {QStringLiteral("repo"), job.repo},
@@ -123,8 +157,11 @@ QJsonObject toJson(const Job &job)
         {QStringLiteral("attempts"), job.attempts},
         {QStringLiteral("base"), job.base},
         {QStringLiteral("stageStart"), job.stageStart},
-        {QStringLiteral("findings"), QJsonArray::fromStringList(job.findings)},
-        {QStringLiteral("findingsFrom"), job.findingsFrom},
+        {QStringLiteral("findings"), toJson(job.findings)},
+        {QStringLiteral("pending"), toJson(job.pending)},
+        {QStringLiteral("reviews"), reviews},
+        {QStringLiteral("history"), history},
+        {QStringLiteral("costUsd"), job.costUsd},
         {QStringLiteral("answers"), answers},
         {QStringLiteral("question"), job.question},
         {QStringLiteral("roundLimit"), job.roundLimit},
@@ -156,8 +193,22 @@ std::optional<Job> jobFromJson(const QJsonObject &o)
     job.attempts = number(o, "attempts");
     job.base = str(o, "base");
     job.stageStart = str(o, "stageStart");
-    job.findings = strings(o.value(QLatin1String("findings")));
-    job.findingsFrom = str(o, "findingsFrom");
+    // jobs started before findings were collected: plain strings of one stage
+    const QString oldFrom = str(o, "findingsFrom");
+    for (const auto &v : o.value(QLatin1String("findings")).toArray()) {
+        if (v.isString() && !v.toString().trimmed().isEmpty()) {
+            job.findings << Finding{oldFrom, v.toString()};
+        }
+    }
+    job.findings << findingsFromJson(o.value(QLatin1String("findings")));
+    job.pending = findingsFromJson(o.value(QLatin1String("pending")));
+    for (const auto &v : o.value(QLatin1String("reviews")).toArray()) {
+        job.reviews << Review{str(v.toObject(), "commit"), strings(v.toObject().value(QLatin1String("findings")))};
+    }
+    for (const auto &v : o.value(QLatin1String("history")).toArray()) {
+        job.history << Round{findingsFromJson(v.toObject().value(QLatin1String("findings"))), str(v.toObject(), "answer")};
+    }
+    job.costUsd = o.value(QLatin1String("costUsd")).toDouble();
     for (const auto &v : o.value(QLatin1String("answers")).toArray()) {
         job.answers << Answer{str(v.toObject(), "question"), str(v.toObject(), "answer")};
     }
@@ -190,6 +241,7 @@ QJsonObject summary(const Job &job)
         {QStringLiteral("error"), job.error},
         {QStringLiteral("retryAt"), double(job.retryAt)},
         {QStringLiteral("updatedAt"), double(job.updatedAt)},
+        {QStringLiteral("costUsd"), job.costUsd},
     };
 }
 
@@ -212,7 +264,7 @@ Outcome parseOutcome(const QString &text)
     return {true, strings(doc.object().value(QLatin1String("findings"))), str(doc.object(), "question").trimmed()};
 }
 
-void advance(Job &job, const Outcome &outcome)
+void advance(Job &job, const Outcome &outcome, const QString &commit, const QString &reply)
 {
     restart(job);
     if (!outcome.question.isEmpty()) {
@@ -226,17 +278,32 @@ void advance(Job &job, const Outcome &outcome)
         return;
     }
     if (job.stage == 0) {
+        if (!job.findings.isEmpty() && !job.history.isEmpty()) {
+            job.history.last().answer = withoutOutcome(reply);
+        }
         job.findings.clear();
-        job.findingsFrom.clear();
+        job.pending.clear();
         job.stage = 1;
         return;
     }
-    if (outcome.findings.isEmpty()) {
+    while (job.reviews.size() <= job.stage) {
+        job.reviews << Review{};
+    }
+    job.reviews[job.stage] = Review{commit, outcome.findings};
+    for (const auto &f : outcome.findings) {
+        job.pending << Finding{job.stages.at(job.stage).name, f};
+    }
+    if (job.stage < last - 1) {
         ++job.stage;
         return;
     }
-    job.findings = outcome.findings;
-    job.findingsFrom = job.stages.at(job.stage).name;
+    if (job.pending.isEmpty()) {
+        job.stage = last;
+        return;
+    }
+    job.findings = job.pending;
+    job.pending.clear();
+    job.history << Round{job.findings, {}};
     job.stage = 0;
     if (++job.round >= job.maxRounds) {
         job.status = QStringLiteral("waiting-user");
@@ -245,6 +312,64 @@ void advance(Job &job, const Outcome &outcome)
                                       "together with the findings. Cancel to stop.")
                            .arg(job.maxRounds);
     }
+}
+
+QString passedAt(const Job &job)
+{
+    const int last = int(job.stages.size()) - 1;
+    if (job.stage <= 0 || job.stage >= last || job.stage >= job.reviews.size()) {
+        return {};
+    }
+    const auto &review = job.reviews.at(job.stage);
+    return review.findings.isEmpty() ? review.commit : QString();
+}
+
+QString withoutOutcome(const QString &text)
+{
+    const auto at = text.lastIndexOf(QLatin1String("```json"));
+    return (at < 0 ? text : text.left(at)).trimmed();
+}
+
+QString historyMarkdown(const Job &job)
+{
+    QString md;
+    for (int i = 0; i < job.history.size(); ++i) {
+        const auto &round = job.history.at(i);
+        md += QStringLiteral("# Round %1: findings of the reviews\n").arg(i + 1);
+        QString stage;
+        for (const auto &f : round.findings) {
+            if (f.stage != stage) {
+                stage = f.stage;
+                md += QStringLiteral("\n## %1\n\n").arg(stage);
+            }
+            md += QStringLiteral("- ") + QString(f.text).replace(QLatin1Char('\n'), QStringLiteral("\n  ")) + QLatin1Char('\n');
+        }
+        if (!round.answer.isEmpty()) {
+            md += QStringLiteral("\n## The developers' answer\n\n") + round.answer + QLatin1Char('\n');
+        }
+        md += QLatin1Char('\n');
+    }
+    return md;
+}
+
+Usage usage(const QByteArray &claudeOutput)
+{
+    const auto o = QJsonDocument::fromJson(claudeOutput).object();
+    const auto u = o.value(QLatin1String("usage")).toObject();
+    return {o.value(QLatin1String("total_cost_usd")).toDouble(), number(o, "num_turns"), integer(o, "duration_ms"), integer(u, "input_tokens"),
+            integer(u, "output_tokens"), integer(u, "cache_read_input_tokens"), integer(u, "cache_creation_input_tokens")};
+}
+
+QString describe(const Usage &u)
+{
+    return QStringLiteral("%1 USD (API-equivalent), %2 turns, %3 min; tokens: %4 in, %5 out, %6 cache read, %7 cache write")
+        .arg(u.costUsd, 0, 'f', 2)
+        .arg(u.turns)
+        .arg(double(u.durationMs) / 60000.0, 0, 'f', 1)
+        .arg(u.inputTokens)
+        .arg(u.outputTokens)
+        .arg(u.cacheReadTokens)
+        .arg(u.cacheWriteTokens);
 }
 
 void fail(Job &job, const QString &error)

@@ -314,6 +314,11 @@ Kirigami.ScrollablePage {
     }
 
     function implementationText(j) {
+        const text = implementationStatusText(j);
+        return j.costUsd > 0 ? i18n("%1 Cost so far: %2 USD (API-equivalent).", text, j.costUsd.toFixed(2)) : text;
+    }
+
+    function implementationStatusText(j) {
         const stage = i18n("stage %1 of %2 (%3), round %4", j.stage + 1, j.stageCount, j.stageName, j.round + 1);
         switch (j.status) {
         case "running":

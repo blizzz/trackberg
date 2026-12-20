@@ -9,7 +9,8 @@
 
 #include <optional>
 
-// the "Implement" pipeline: stage 0 implements, the last stage commits, the stages between review; findings go back to stage 0
+// the "Implement" pipeline: stage 0 implements, the last stage commits, the stages between review the same snapshot one after another;
+// when any of them reported findings, all of them go back to stage 0 together
 namespace Implement
 {
 inline constexpr qsizetype minStages = 2;
@@ -36,6 +37,37 @@ struct Answer {
     QString answer;
 };
 
+struct Finding {
+    QString stage;
+    QString text;
+    bool operator==(const Finding &) const = default;
+};
+
+// a review stage's last pass: the commit it reviewed and what it found there
+struct Review {
+    QString commit;
+    QStringList findings;
+};
+
+// one way back to stage 0: the findings it got and the developers' answer to them
+struct Round {
+    QList<Finding> findings;
+    QString answer;
+};
+
+// what claude -p --output-format json reports about a run; zero when missing
+struct Usage {
+    double costUsd = 0;
+    int turns = 0;
+    qint64 durationMs = 0;
+    qint64 inputTokens = 0;
+    qint64 outputTokens = 0;
+    qint64 cacheReadTokens = 0;
+    qint64 cacheWriteTokens = 0;
+};
+Usage usage(const QByteArray &claudeOutput);
+QString describe(const Usage &usage);
+
 struct Job {
     QString owner;
     QString repo;
@@ -52,14 +84,20 @@ struct Job {
     // the commit the implementation starts from, and the one the current stage starts from
     QString base;
     QString stageStart;
-    QStringList findings;
-    QString findingsFrom;
+    // for the next run of stage 0, from the last review pass
+    QList<Finding> findings;
+    // collected by the current review pass
+    QList<Finding> pending;
+    // index = stage; empty for stages that have not reviewed yet
+    QList<Review> reviews;
+    QList<Round> history;
     QList<Answer> answers;
     QString question;
     // the question is the round limit: an answer starts a new set of rounds
     bool roundLimit = false;
     QString error;
     qint64 retryAt = 0;
+    double costUsd = 0;
     qint64 createdAt = 0;
     qint64 updatedAt = 0;
 };
@@ -78,8 +116,14 @@ struct Outcome {
 
 // the last ```json block of a stage's answer: {"findings": [...], "question": "..."}
 Outcome parseOutcome(const QString &text);
-// moves the job on after its current stage ended with this outcome
-void advance(Job &job, const Outcome &outcome);
+// moves the job on after its current stage ended with this outcome; commit: what the stage worked on, reply: its answer
+void advance(Job &job, const Outcome &outcome, const QString &commit = {}, const QString &reply = {});
+// the commit the current review stage last passed without findings; empty when it did not
+QString passedAt(const Job &job);
+// earlier rounds for history.md: findings by stage and the developers' answers
+QString historyMarkdown(const Job &job);
+// the text of a stage's answer without the findings block
+QString withoutOutcome(const QString &text);
 // a stage that failed without an outcome: retried, then the job fails
 void fail(Job &job, const QString &error);
 // on a waiting-user job; false when it waits for nothing

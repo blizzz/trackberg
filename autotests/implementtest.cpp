@@ -2,6 +2,7 @@
 #include "claudecore.h"
 #include "implement.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QTest>
 
@@ -45,23 +46,41 @@ private Q_SLOTS:
         const int last = int(j.stages.size()) - 1;
         advance(j, findings({}));
         QCOMPARE(j.stage, 1);
-        advance(j, findings({}));
-        QCOMPARE(j.stage, 2);
-        advance(j, findings({QStringLiteral("too clever")}));
+        advance(j, findings({}), QStringLiteral("c1"));
+        advance(j, findings({QStringLiteral("too clever")}), QStringLiteral("c1"));
+        QCOMPARE(j.stage, 3);
+        QCOMPARE(j.round, 0);
+        for (int i = 3; i < last - 1; ++i) {
+            advance(j, findings({}), QStringLiteral("c1"));
+        }
+        advance(j, findings({QStringLiteral("useless test")}), QStringLiteral("c1"));
         QCOMPARE(j.stage, 0);
         QCOMPARE(j.round, 1);
-        QCOMPARE(j.findings, QStringList{QStringLiteral("too clever")});
-        QCOMPARE(j.findingsFrom, QStringLiteral("Clean code"));
-        advance(j, findings({}));
-        QCOMPARE(j.stage, 1);
+        QCOMPARE(j.findings,
+                 (QList<Finding>{{QStringLiteral("Clean code"), QStringLiteral("too clever")}, {QStringLiteral("Tests"), QStringLiteral("useless test")}}));
+        QVERIFY(j.pending.isEmpty());
+        QCOMPARE(j.history.size(), 1);
+        QCOMPARE(j.reviews.at(2).findings, QStringList{QStringLiteral("too clever")});
+
+        advance(j, findings({}), QStringLiteral("c2"), QStringLiteral("Simplified it.\n```json\n{\"findings\": []}\n```"));
+        QCOMPARE(j.history.first().answer, QStringLiteral("Simplified it."));
         QVERIFY(j.findings.isEmpty());
-        for (int i = 1; i < last; ++i) {
-            advance(j, findings({}));
+        QCOMPARE(j.stage, 1);
+        QCOMPARE(passedAt(j), QStringLiteral("c1"));
+        advance(j, findings({}), QStringLiteral("c2"));
+        QVERIFY(passedAt(j).isEmpty());
+        for (int i = 2; i < last; ++i) {
+            advance(j, findings({}), QStringLiteral("c2"));
         }
         QCOMPARE(j.stage, last);
+        QVERIFY(passedAt(j).isEmpty());
         QCOMPARE(j.status, QStringLiteral("running"));
         advance(j, findings({}));
         QCOMPARE(j.status, QStringLiteral("done"));
+
+        const QString md = historyMarkdown(j);
+        QVERIFY(md.contains(QStringLiteral("## Clean code\n\n- too clever")));
+        QVERIFY(md.contains(QStringLiteral("## The developers' answer\n\nSimplified it.")));
     }
 
     void testQuestion()
@@ -73,6 +92,7 @@ private Q_SLOTS:
         QCOMPARE(j.status, QStringLiteral("waiting-user"));
         QCOMPARE(j.stage, 3);
         QCOMPARE(j.attempts, 0);
+        QVERIFY(j.pending.isEmpty());
         QVERIFY(!answer(j, QStringLiteral("  ")));
         QVERIFY(answer(j, QStringLiteral("users")));
         QCOMPARE(j.status, QStringLiteral("running"));
@@ -86,20 +106,28 @@ private Q_SLOTS:
     void testRoundLimit()
     {
         auto j = job();
-        j.maxRounds = 2;
-        j.stage = 1;
-        advance(j, findings({QStringLiteral("a")}));
-        QCOMPARE(j.status, QStringLiteral("running"));
-        j.stage = 1;
+        j.maxRounds = 1;
+        j.stage = int(j.stages.size()) - 2;
         advance(j, findings({QStringLiteral("b")}));
         QCOMPARE(j.status, QStringLiteral("waiting-user"));
         QVERIFY(j.roundLimit);
         QCOMPARE(j.stage, 0);
-        QCOMPARE(j.findings, QStringList{QStringLiteral("b")});
+        QCOMPARE(j.findings.size(), 1);
         QVERIFY(answer(j, QStringLiteral("go on")));
         QCOMPARE(j.round, 0);
         QVERIFY(!j.roundLimit);
         QCOMPARE(j.stage, 0);
+    }
+
+    void testUsage()
+    {
+        const auto u = usage(R"({"type":"result","result":"x","total_cost_usd":1.25,"num_turns":7,"duration_ms":90000,)"
+                             R"("usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40}})");
+        QCOMPARE(u.costUsd, 1.25);
+        QCOMPARE(u.turns, 7);
+        QCOMPARE(u.cacheWriteTokens, 40);
+        QVERIFY(describe(u).startsWith(QStringLiteral("1.25 USD")));
+        QCOMPARE(usage("not json").costUsd, 0.0);
     }
 
     void testFail()
@@ -126,7 +154,10 @@ private Q_SLOTS:
     {
         auto j = job();
         j.answers << Answer{QStringLiteral("q"), QStringLiteral("a")};
-        j.findings = {QStringLiteral("f")};
+        j.findings = {Finding{QStringLiteral("Tests"), QStringLiteral("f")}};
+        j.reviews = {Review{}, Review{QStringLiteral("c1"), {QStringLiteral("x")}}};
+        j.history = {Round{j.findings, QStringLiteral("done")}};
+        j.costUsd = 2.5;
         j.retryAt = 1800000000;
         const auto back = jobFromJson(QJsonDocument::fromJson(QJsonDocument(toJson(j)).toJson()).object());
         QVERIFY(back);
@@ -134,6 +165,13 @@ private Q_SLOTS:
         QCOMPARE(back->findings, j.findings);
         QCOMPARE(back->answers.first().answer, QStringLiteral("a"));
         QCOMPARE(back->retryAt, j.retryAt);
+        QCOMPARE(back->reviews.at(1).findings, QStringList{QStringLiteral("x")});
+        QCOMPARE(back->history.first().answer, QStringLiteral("done"));
+        QCOMPARE(back->costUsd, 2.5);
+        auto old = toJson(j);
+        old.insert(QStringLiteral("findings"), QJsonArray{QStringLiteral("legacy")});
+        old.insert(QStringLiteral("findingsFrom"), QStringLiteral("Security"));
+        QCOMPARE(jobFromJson(old)->findings, (QList<Finding>{{QStringLiteral("Security"), QStringLiteral("legacy")}}));
         auto broken = toJson(j);
         broken.insert(QStringLiteral("stage"), 8);
         QVERIFY(!jobFromJson(broken));
