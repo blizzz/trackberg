@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to Trackberg are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-20
+
+First tagged release.
+
+### Added
+
+- Issue and pull request statistics for buckets of repositories and single repositories: opened, closed, merged, backlog, time to first review/reply/merge, unanswered items, new and top contributors, drafts.
+- Views: saved filters (bots, authors, labels, author categories, drafts) for any bucket or repository.
+- Drill-down from every chart to item lists with filters, item details with body, comments and reviews.
+- Author pages with activity, discussion and review charts; author categories (team, company, partner, contributor, bot).
+- Participation: comments and review verdicts per period, dashboard review chart.
+- Notifications inbox with saved filter queries, keyboard navigation, bulk done/mute/unsubscribe, locally tracked done state.
+- Single instance, `trackberg://inbox` URL scheme and userscript, extra windows.
+- Optional Claude Code analyses, reviews and follow-up questions via a socket-activated service running as another local account, with reference repositories, CI check results, an optional container tool and an optional full-access mode.
+- Experimental Android build via KDE Craft.
