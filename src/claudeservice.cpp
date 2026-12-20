@@ -988,6 +988,12 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
                                                           "address every one of them. If you disagree with one, say why in your answer instead of following it. "
                                                           "Address them yourself, without the subagents your task mentions, unless they need a substantial redesign.")
                                                .arg(base));
+        if (job.history.isEmpty()) {
+            lines << QStringLiteral("Reproduce the issue first, on the versions and setup the reporter states where possible (pull a matching image if it is not "
+                                    "there). If it does not reproduce after a few targeted attempts, do not implement a fix for a guessed cause: stop and put short, "
+                                    "simple questions into \"question\" that the Trackberg user can forward to the reporter, to get what is needed to reproduce it. "
+                                    "Say in your answer what you tried and why it may not show here.");
+        }
         lines << QStringLiteral("Change files in src/ only and do not commit: the process records your changes after this stage.");
     } else if (job.stage < last) {
         const auto review = job.reviews.value(job.stage);
