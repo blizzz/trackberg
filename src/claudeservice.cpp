@@ -277,6 +277,16 @@ QString runLine(const Prepared &p)
         .arg(p.testImage);
 }
 
+// with full access claude can run git in src/, the worktree of the clone that also holds the base commit
+QString baseLine(const Request &r)
+{
+    if (!fullAccess() || r.isPrivate || r.kind != QLatin1String("review") || (r.baseOid.isEmpty() && r.baseRef.isEmpty())) {
+        return {};
+    }
+    const QString base = r.baseOid.isEmpty() ? QStringLiteral("refs/trackberg/%1/base").arg(r.number) : r.baseOid;
+    return QStringLiteral("src/ is a git worktree: `git show %1:<path>` in src/ shows a file as it was before the pull request.").arg(base);
+}
+
 QString referenceLine(const Prepared &p)
 {
     return QStringLiteral("For context, these directories hold other repositories, read-only, at whatever branch is checked out there, which may not match this item: %1")
@@ -478,6 +488,9 @@ QString prompt(const Request &r, const Prepared &p)
             lines << (!pr ? QStringLiteral("src/ holds the repository at its default branch.")
                           : r.isPrivate ? QStringLiteral("src/ holds only the files changed by the pull request, at its head. The rest of the repository is not available.")
                                         : QStringLiteral("src/ holds the repository at the pull request's current head; it may have changed since your earlier answer."));
+            if (const QString line = baseLine(r); !line.isEmpty()) {
+                lines << line;
+            }
         }
         if (!p.references.isEmpty()) {
             lines << referenceLine(p);
@@ -501,6 +514,9 @@ QString prompt(const Request &r, const Prepared &p)
         if (p.hasSource) {
             lines << (r.isPrivate ? QStringLiteral("src/ holds only the files changed by the pull request, at its head. The rest of the repository is not available.")
                                   : QStringLiteral("src/ holds the repository at the pull request's head; use it for context."));
+            if (const QString line = baseLine(r); !line.isEmpty()) {
+                lines << line;
+            }
         }
         if (r.checks || !r.checksError.isEmpty()) {
             lines << ciLine;

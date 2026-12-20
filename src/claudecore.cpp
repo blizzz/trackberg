@@ -52,7 +52,11 @@ QString defaultInstructions(const QString &kind)
 {
     if (kind == QLatin1String("review")) {
         return QStringLiteral("Look for correctness bugs, security problems, performance and scalability issues, and architecture concerns. "
-                              "List findings ordered by severity, each with file:line, what is wrong, and a suggested fix. Then give an overall verdict.\n"
+                              "Before you call something a regression, check how the code behaved before the change. "
+                              "List findings ordered by severity, each with file:line, what is wrong, and a suggested fix; keep problems the pull request "
+                              "introduces apart from ones that already existed before it. "
+                              "Then give an overall verdict: only problems the pull request introduces that affect correctness, security or data can block it. "
+                              "Pre-existing problems, suggestions and CI failures you cannot attribute to the change never block.\n"
                               "Answer in Markdown. Be concise.");
     }
     return QStringLiteral("Summarise the issue, assess whether it is valid, find the likely cause and the relevant code (file:line), "
