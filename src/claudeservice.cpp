@@ -985,7 +985,8 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
     if (job.stage == 0) {
         lines << (job.findings.isEmpty() ? QStringLiteral("Implement the issue in src/; `git diff %1` shows what was done so far, if anything.").arg(base)
                                          : QStringLiteral("`git diff %1` in src/ shows the implementation so far. The review stages reported the findings in findings.md: "
-                                                          "address every one of them. If you disagree with one, say why in your answer instead of following it.")
+                                                          "address every one of them. If you disagree with one, say why in your answer instead of following it. "
+                                                          "Address them yourself, without the subagents your task mentions, unless they need a substantial redesign.")
                                                .arg(base));
         lines << QStringLiteral("Change files in src/ only and do not commit: the process records your changes after this stage.");
     } else if (job.stage < last) {
@@ -1001,7 +1002,8 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
             }
             lines << QStringLiteral("Since then the developers changed it: `git diff %1` in src/ shows what changed, `git diff %2` the whole implementation. "
                                     "Focus on what changed and, if you had findings, on whether they are addressed; look at the rest only where the changes "
-                                    "touch it.")
+                                    "touch it. This is a re-check: do it yourself, without the subagents your task mentions, unless the changes substantially "
+                                    "touch what your task is about.")
                          .arg(review.commit, base);
         }
         lines << QStringLiteral("Do not fix anything yourself: changes to src/ are discarded after this stage, only your findings count. The findings of all review "

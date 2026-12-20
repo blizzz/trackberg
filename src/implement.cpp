@@ -75,7 +75,8 @@ QList<Stage> defaultStages()
                         "Add or update tests where it makes sense, build the project and run the relevant tests if the environment allows it.")},
         {QStringLiteral("Security"),
          QStringLiteral("Use two subagents, a senior software architect and a senior application security engineer, to check whether the changes introduce "
-                        "any security issue. Let each analyse on its own first, then give each the other's findings to confirm or refute. Report the findings that hold up.")},
+                        "any security issue. Let each analyse on its own first. Only if either has findings, give each the other's findings to confirm or refute. "
+                        "Report the findings that hold up.")},
         {QStringLiteral("Clean code"),
          QStringLiteral("As a senior software architect, review the changes: clean code practices must be applied, and modern rather than traditional concepts. "
                         "The code must strive to be simple and understandable.")},
@@ -84,11 +85,12 @@ QList<Stage> defaultStages()
                         "If none is, report no findings. Otherwise evaluate it for best practices and performance.")},
         {QStringLiteral("Performance"),
          QStringLiteral("Use two subagents, a senior software architect and a networking expert, to review the changes and ensure that performance and scalability "
-                        "are kept up. Let each review on its own first, then give each the other's findings to confirm or refute. Report the findings that hold up.")},
+                        "are kept up. Let each review on its own first. Only if either has findings, give each the other's findings to confirm or refute. "
+                        "Report the findings that hold up.")},
         {QStringLiteral("UX and accessibility"),
          QStringLiteral("If the changes have no user-facing part, report no findings. Otherwise use two subagents, a UX designer and an accessibility expert, "
-                        "to evaluate them for a smooth user experience for everybody, including people with disabilities. Let each evaluate on its own first, "
-                        "then give each the other's findings to confirm or refute. Report the findings that hold up.")},
+                        "to evaluate them for a smooth user experience for everybody, including people with disabilities. Let each evaluate on its own first. "
+                        "Only if either has findings, give each the other's findings to confirm or refute. Report the findings that hold up.")},
         {QStringLiteral("Tests"),
          QStringLiteral("As a QA engineer, double check the tests for usefulness and practicality. Unnecessary tests must be removed, others may be compacted: "
                         "report that as findings. Where a one-off test helps to verify the changes but has little use in future, write and run it yourself; "
