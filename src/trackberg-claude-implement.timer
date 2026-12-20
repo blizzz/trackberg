@@ -1,0 +1,9 @@
+[Unit]
+Description=Trackberg: resume Claude Code implementations (after a reboot or the usage limit)
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target

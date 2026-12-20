@@ -68,7 +68,9 @@ QList<Stage> defaultStages()
                         "report that as findings. Where a one-off test helps to verify the changes but has little use in future, write and run it yourself; "
                         "it is discarded afterwards.")},
         {QStringLiteral("Commits"),
-         QStringLiteral("Form the changes into commits: one commit per logical change, each with a short commit message to the point. Every change must be committed.")},
+         QStringLiteral("Form the changes into commits: one commit per logical change, each with a short commit message to the point. Every change must be committed. "
+                        "Then show the difference: run the software before the changes (a separate git worktree at the base commit, outside src/) and after them, "
+                        "and save screenshots or a screen recording of both as media/before-*.png and media/after-*.png (or .webm/.mp4) in the working directory.")},
     };
 }
 

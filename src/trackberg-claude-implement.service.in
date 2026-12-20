@@ -1,0 +1,10 @@
+[Unit]
+Description=Trackberg: implement issues with Claude Code
+
+[Service]
+Type=exec
+ExecStart=@KDE_INSTALL_FULL_BINDIR@/trackberg-claude --implement
+StandardOutput=journal
+StandardError=journal
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+NoNewPrivileges=yes

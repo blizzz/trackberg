@@ -67,8 +67,10 @@ add_executable(trackberg-claude claudeservice.cpp)
 target_link_libraries(trackberg-claude PRIVATE trackbergcore)
 target_compile_definitions(trackberg-claude PRIVATE TRACKBERG_VERSION="${PROJECT_VERSION}")
 configure_file(trackberg-claude@.service.in ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude@.service @ONLY)
+configure_file(trackberg-claude-implement.service.in ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude-implement.service @ONLY)
 
 install(TARGETS trackberg trackberg-claude ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
-install(FILES trackberg-claude.socket ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude@.service DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})
+install(FILES trackberg-claude.socket ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude@.service trackberg-claude-implement.timer
+              ${CMAKE_CURRENT_BINARY_DIR}/trackberg-claude-implement.service DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})
 install(PROGRAMS org.kde.trackberg.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES org.kde.trackberg.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)
