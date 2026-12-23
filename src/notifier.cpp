@@ -21,6 +21,7 @@ constexpr int pollSeconds = 15 * 60;
 // GitHub allows about 180 changes per minute; more workers would only run into its secondary rate limit
 constexpr int actionWorkers = 2;
 constexpr int maxForgejoPages = 200;
+constexpr int forgejoPageSize = 50;
 const auto api = QStringLiteral("https://api.github.com/notifications");
 }
 
@@ -218,20 +219,24 @@ QCoro::Task<> Notifier::pollForgejo(QString host)
     int received = 0;
     for (int page = 1;; ++page) {
         const auto reply = co_await m_forgejo.get(host, {QStringLiteral("notifications")},
-                                                  {{QStringLiteral("limit"), QStringLiteral("50")}, {QStringLiteral("page"), QString::number(page)}});
+                                                  {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}});
         denied = reply.status == 403;
         error = reply.error;
         if (!error.isEmpty()) {
             break;
         }
         const auto list = reply.data.toArray();
+        if (!reply.data.isArray() || list.size() > forgejoPageSize) {
+            error = i18n("Unexpected answer from %1", host);
+            break;
+        }
         for (const auto &v : list) {
             if (const auto thread = Inbox::fromForgejo(host, v.toObject())) {
                 threads << *thread;
             }
         }
         received += list.size();
-        if (list.isEmpty() || received >= reply.total) {
+        if (list.isEmpty() || (reply.total > 0 && received >= reply.total)) {
             break;
         }
         // an incomplete list must not be stored, the rest would count as read
@@ -400,8 +405,8 @@ QCoro::Task<QString> Notifier::runForgejo(QString threadId)
 {
     const QString host = Inbox::threadHost(threadId);
     const auto reply = co_await m_forgejo.markRead(host, Inbox::threadNumber(threadId));
-    if (reply.status == 0 && !reply.error.isEmpty()) {
-        // every further one would wait for the same timeout
+    if (!reply.error.isEmpty() && (reply.status == 0 || reply.status == 429 || reply.status >= 500)) {
+        // the further ones would fail the same way
         m_actionDone += m_queue.removeIf([&host](const Job &job) {
             return Inbox::threadHost(job.id) == host;
         });

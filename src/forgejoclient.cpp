@@ -8,6 +8,7 @@
 #include <QCoroTimer>
 #include <QNetworkReply>
 #include <QRegularExpression>
+#include <QTimer>
 
 #include <algorithm>
 #include <chrono>
@@ -19,6 +20,7 @@ constexpr int minRateBudget = 20;
 constexpr int maxAttempts = 4;
 constexpr qint64 maxReplySize = 16 * 1024 * 1024;
 constexpr int maxWait = 300;
+constexpr std::chrono::seconds maxDuration{180};
 // limits are sliding windows: some budget is back long before the announced reset
 constexpr int maxBudgetWait = 60;
 }
@@ -112,6 +114,8 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::request(QByteArray verb, QStrin
                 raw->abort();
             }
         });
+        // the transfer timeout only counts silence, a trickling reply could go on for hours
+        QTimer::singleShot(maxDuration, raw, &QNetworkReply::abort);
         co_await raw;
 
         static const QRegularExpression limitHeader(QStringLiteral(";\\s*r=(\\d+);\\s*t=(\\d+)"));
@@ -151,8 +155,8 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::request(QByteArray verb, QStrin
         }
         // a 2xx whose transfer broke off is a transport error too
         if (status == 429 || status >= 500 || (failed && (status == 0 || status == 200))) {
-            // someone waits for a write and can repeat it
-            if (attempt >= (write && status != 429 ? 1 : maxAttempts)) {
+            // someone waits for a write and can repeat it; retrying would hold up GitHub's actions too
+            if (write || attempt >= maxAttempts) {
                 // errorString() would repeat text the server chose
                 result.error = i18np("Request to %2 failed after %1 attempt: %3", "Request to %2 failed after %1 attempts: %3", attempt, host,
                                      status == 0 ? reply->errorString() : QStringLiteral("HTTP %1").arg(status));

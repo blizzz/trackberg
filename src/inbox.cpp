@@ -315,16 +315,16 @@ std::optional<Inbox::Thread> Inbox::fromForgejo(const QString &host, const QJson
     t.owner = repository.value(QStringLiteral("owner")).toObject().value(QStringLiteral("login")).toString();
     t.repo = repository.value(QStringLiteral("name")).toString();
     // the names end up in addresses
-    if (id <= 0 || !Forgejo::apiUrl(host, {QStringLiteral("repos"), t.owner, t.repo}).isValid()) {
+    if (id <= 0 || t.owner.size() > 255 || t.repo.size() > 255 || !Forgejo::apiUrl(host, {QStringLiteral("repos"), t.owner, t.repo}).isValid()) {
         return {};
     }
-    t.type = subject.value(QStringLiteral("type")).toString();
+    t.type = subject.value(QStringLiteral("type")).toString(QStringLiteral("")).left(100);
     if (t.type == QLatin1String("Pull")) {
         t.type = QStringLiteral("PullRequest");
     }
     static const QRegularExpression number(QStringLiteral("/(?:issues|pulls)/(\\d+)$"));
     t.number = number.match(subject.value(QStringLiteral("url")).toString()).captured(1).toInt();
-    t.title = subject.value(QStringLiteral("title")).toString();
+    t.title = subject.value(QStringLiteral("title")).toString(QStringLiteral("")).left(500);
     t.unread = json.value(QStringLiteral("unread")).toBool(true);
     t.updated = Sync::ts(json.value(QStringLiteral("updated_at")));
     return t;
@@ -349,7 +349,7 @@ QHash<QString, Inbox::RemoteItem> &Inbox::remoteItems()
 
 QString Inbox::remoteKey(const Thread &t)
 {
-    return QStringLiteral("%1/%2/%3#%4@%5").arg(t.host, t.owner, t.repo).arg(t.number).arg(t.updated).toLower();
+    return QStringLiteral("%1/%2/%3#%4/%5@%6").arg(t.host, t.owner, t.repo).arg(t.number).arg(t.id).arg(t.updated).toLower();
 }
 
 void Inbox::storeRemote(const QString &key, const RemoteItem &item)

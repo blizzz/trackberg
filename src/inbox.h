@@ -81,7 +81,7 @@ struct RemoteItem {
 QHash<QString, RemoteItem> &remoteItems();
 // changes whenever GitHub reports activity on the thread, so stale entries are refetched
 QString remoteKey(const Thread &thread);
-// replaces entries of the same item at older activity
+// replaces entries of the same thread at older activity
 void storeRemote(const QString &key, const RemoteItem &item);
 bool needsRemote(const Thread &thread);
 void enrich(QList<Thread> &threads);

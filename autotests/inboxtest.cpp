@@ -230,6 +230,13 @@ private Q_SLOTS:
         threads = {pr};
         enrich(threads);
         QVERIFY(!threads[0].known);
+        // two threads of one item must not evict each other, that would fetch forever
+        auto other = pr;
+        other.id = QStringLiteral("other");
+        other.updated = 300;
+        storeRemote(remoteKey(other), RemoteItem{});
+        QVERIFY(!needsRemote(pr));
+        QVERIFY(!needsRemote(other));
     }
 
     static QStringList applied(QStringList from, const QStringList &to, const Diff &d)
@@ -408,6 +415,9 @@ private Q_SLOTS:
         QCOMPARE(htmlUrl(*commit), QStringLiteral("https://codeberg.org/o/r"));
         QVERIFY(!parse("1", "../x", "Issue", ""));
         QVERIFY(!parse("0", "o", "Issue", ""));
+        // null strings would violate NOT NULL and block the whole host
+        const auto untitled = fromForgejo(QStringLiteral("codeberg.org"), QJsonDocument::fromJson(R"({"id":1,"repository":{"name":"r","owner":{"login":"o"}},"subject":{"title":null}})").object());
+        QVERIFY(untitled && !untitled->title.isNull() && !untitled->type.isNull());
         QCOMPARE(threadHost(QStringLiteral("5")), QStringLiteral("github.com"));
         QCOMPARE(threadNumber(QStringLiteral("h/x")), 0LL);
     }
