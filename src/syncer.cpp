@@ -347,9 +347,24 @@ QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
                          {QStringLiteral("limit"), QString::number(limit)}};
     };
 
+    const auto info = co_await m_forgejo.get(repo.host, base);
+    if (!info.error.isEmpty()) {
+        co_return info.error;
+    }
+    const auto enabled = [&info](bool pulls) {
+        return info.data.toObject().value(pulls ? QStringLiteral("has_pull_requests") : QStringLiteral("has_issues")).toBool();
+    };
+    // switched off in the repository: the listing would be a 404; not marked as synced, it may be switched on later
+    if (!enabled(isPr)) {
+        co_return QString();
+    }
+
     QJsonObject totals;
     if (!sync.fullDone && !isPr) {
         for (bool pulls : {false, true}) {
+            if (!enabled(pulls)) {
+                continue;
+            }
             const auto reply = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("issues")}, listQuery(pulls, 1));
             if (!reply.error.isEmpty()) {
                 co_return reply.error;
