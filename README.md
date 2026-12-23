@@ -25,9 +25,11 @@ Data is cached in `~/.local/share/trackberg/trackberg.sqlite`. The first sync fe
 
 Add a repository to a bucket by its address, for example `https://codeberg.org/owner/name`; a port is fine, the server has to use https and must not live under a subpath. Public repositories need no token, not even a GitHub one. For private ones create an access token on the server with read permission for repository, issue and user, and save it under Settings.
 
+To get the server's notifications in the inbox, the token also needs write permission for notification: "Done" marks a thread as read on the server, the only thing Trackberg changes there. Forgejo does not say why you were notified, so `reason:` filters never match these threads. Muting does not exist there; unsubscribe on the website.
+
 The first sync needs at least one request per pull request and one per commented issue, more for reviewed pull requests. Codeberg allows about 250 review requests per 10 minutes, so a repository with thousands of reviewed pull requests takes hours; it continues where it stopped.
 
-People outside GitHub are written `name@codeberg.org` in Settings → People and in views. The inbox and Claude work with GitHub only.
+People outside GitHub are written `name@codeberg.org` in Settings → People and in views. Claude works with GitHub only.
 
 ## Open the inbox instead of github.com/notifications (optional)
 
