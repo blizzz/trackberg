@@ -16,6 +16,10 @@ All notable changes to Trackberg are documented here. The format follows
 - "Add bucket…" in the empty sidebar opens a new bucket instead of the settings.
 - Views and inbox filters are saved automatically; leaving the page no longer discards changes. An invalid filter keeps its last valid version.
 
+### Fixed
+
+- Long titles pushed the buttons of inbox rows out of narrow windows; the title is now shortened.
+
 ## [0.3.0] - 2026-12-23
 
 ### Changed

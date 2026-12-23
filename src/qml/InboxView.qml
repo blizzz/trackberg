@@ -487,6 +487,7 @@ ColumnLayout {
                         ThreadInfo {
                             id: info
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             thread: row.model
                             highlighted: row.highlighted
                             onLabelClicked: label => searchField.text = (searchField.text + ` label:"${label}"`).trim()

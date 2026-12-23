@@ -58,6 +58,7 @@ ColumnLayout {
     RowLayout {
         id: titleRow
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         Rectangle {
             id: unreadDot
             implicitWidth: Kirigami.Units.smallSpacing * 3
