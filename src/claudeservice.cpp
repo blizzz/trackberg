@@ -135,6 +135,10 @@ Run run(const QString &program, const QStringList &args, const QString &cwd = {}
     env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
     env.insert(QStringLiteral("GIT_CONFIG_GLOBAL"), QStringLiteral("/dev/null"));
     env.insert(QStringLiteral("GIT_CONFIG_NOSYSTEM"), QStringLiteral("1"));
+    if (program == QLatin1String("git")) {
+        // clones are anonymous: credentials in ~/.netrc must not go to the server
+        env.insert(QStringLiteral("HOME"), QStringLiteral("/dev/null"));
+    }
     p.setProcessEnvironment(env);
     p.setWorkingDirectory(cwd);
     p.start(program, args);
@@ -386,7 +390,13 @@ Prepared preparePublic(const Request &r, const QString &tmp)
     }
     p.hasSource = true;
     if (pr && (!r.baseOid.isEmpty() || !r.baseRef.isEmpty())) {
-        p.diff = QString::fromUtf8(git({QStringLiteral("diff"), prefix + QStringLiteral("/base...") + prefix + QStringLiteral("/head")}, p.cache).out);
+        // fetches the missing files of the base, which can fail
+        const auto diff = git({QStringLiteral("diff"), prefix + QStringLiteral("/base...") + prefix + QStringLiteral("/head")}, p.cache);
+        if (!diff.ok) {
+            p.error = diff.error;
+            return p;
+        }
+        p.diff = QString::fromUtf8(diff.out);
     }
     return p;
 }

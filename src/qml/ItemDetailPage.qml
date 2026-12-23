@@ -364,13 +364,18 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // links in Claude's answer could carry data out, so only links to GitHub and the item's own server open
+    // links in Claude's answer could carry data out, so only links to GitHub and the item's own server open;
+    // whoever runs that server can read what the address carries
     function openClaudeLink(link) {
-        const hosts = page.onGithub ? ["github.com"] : ["github.com", page.details.host];
-        if (!link || Markdown.imageUrl(link) || hosts.some(host => link.startsWith(`https://${host}/`))) {
+        const host = page.details.host ?? "github.com";
+        if (!link || Markdown.imageUrl(link) || link.startsWith("https://github.com/")) {
             page.openLink(link);
+        } else if (link.startsWith(`https://${host}/`)) {
+            linkDialog.link = link;
+            linkDialog.open();
         } else {
-            page.claudeError = i18n("Not opened, from Claude's answer only links to %1 open: %2", hosts.join(", "), link);
+            const hosts = page.onGithub ? host : "github.com, " + host;
+            page.claudeError = i18n("Not opened, from Claude's answer only links to %1 open: %2", hosts, link);
         }
     }
 
@@ -916,6 +921,16 @@ Kirigami.ScrollablePage {
                 }
             }
         }
+    }
+
+    Kirigami.PromptDialog {
+        id: linkDialog
+        property string link
+        parent: page.QQC2.Overlay.overlay
+        title: i18n("Open this link from Claude's answer?")
+        subtitle: page.plain(i18n("%1\n\nCheck the address: if the content misled Claude, it can carry data to the people who run the server.", link))
+        standardButtons: Kirigami.Dialog.Open | Kirigami.Dialog.Cancel
+        onAccepted: page.openLink(link)
     }
 
     Kirigami.PromptDialog {
