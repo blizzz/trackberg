@@ -29,7 +29,7 @@ To get the server's notifications in the inbox, the token also needs write permi
 
 The first sync needs at least one request per pull request and one per commented issue, more for reviewed pull requests. Codeberg allows about 250 review requests per 10 minutes, so a repository with thousands of reviewed pull requests takes hours; it continues where it stopped.
 
-People outside GitHub are written `name@codeberg.org` in Settings → People and in views. Claude can analyse and review items of public repositories there, see `AllowedHosts` below; private ones and *Implement* are GitHub only.
+People outside GitHub are written `name@codeberg.org` in Settings → People and in views. Claude can analyse and review items there, see `AllowedHosts` below; *Implement* is GitHub only.
 
 ## Open the inbox instead of github.com/notifications (optional)
 
@@ -73,7 +73,7 @@ Trackberg (desktop user)                              Claude account
   - Trackberg only sends to a socket owned by the account configured in its settings. If someone else took the name first, Trackberg sends nothing.
 - **One connection per request.** `Accept=yes` starts a fresh service process for every connection; it ends after the reply. `RuntimeMaxSec=30min` stops runaway runs.
 - **No GitHub credentials on the Claude account.** For public repositories the service clones anonymously into `~/.cache/trackberg-claude/` (partial clone) and checks out the pull request into a temporary directory under `$XDG_RUNTIME_DIR` (only readable by that account, removed after the run). The clone cache is never pruned; `rm -rf ~/.cache/trackberg-claude` on the Claude account frees the space, repositories are cloned again when needed. For private repositories Trackberg fetches the changed files (base and head) with its own read-only token and sends them along; the service rebuilds the diff from them. Claude then sees only the changed files, not the rest of the private repository.
-- **CI results.** For reviews and follow-ups Trackberg fetches the GitHub check results of the pull request's head commit (name, result, up to 20 annotations per check, e.g. failing test locations) with its read-only token and adds them to `request.md`. If that fails, for example because a fine-grained token lacks read access to checks, the review still runs and `request.md` says the results were not available. Full job logs are not fetched.
+- **CI results.** For reviews and follow-ups Trackberg fetches the check results of the pull request's head commit (name, result, on GitHub also up to 20 annotations per check, e.g. failing test locations) with its read-only token and adds them to `request.md`. If that fails, for example because a fine-grained token lacks read access to checks, the review still runs and `request.md` says the results were not available. Full job logs are not fetched.
 
 ### Trust model
 
@@ -119,7 +119,7 @@ Replace `claude-user` with the account that runs Claude Code and `desktop-user` 
 | `Claude` | Path to the `claude` binary. Default: `~/.local/bin/claude`, then `PATH`. |
 | `Model` | Passed as `--model`. Default: Claude Code's default. |
 | `MaxBudgetUsd` | Passed as `--max-budget-usd`. |
-| `AllowedHosts` | Comma-separated Forgejo servers this account may clone public repositories from, e.g. `codeberg.org,git.example.com:3000`. Default: none, only GitHub. Only add servers you trust: there is no limit on how much data they can send. After a server's address changed in Trackberg, change it here too. |
+| `AllowedHosts` | Comma-separated Forgejo servers this account may work for (public repositories are cloned from there, for private ones Trackberg sends the changed files), e.g. `codeberg.org,git.example.com:3000`. Default: none, only GitHub. Only add servers you trust: there is no limit on how much data they can send. After a server's address changed in Trackberg, change it here too. |
 | `TestImages` | Comma-separated `owner/repo=image` (`host/owner/repo=image` outside GitHub) or `*=image` (exact repository wins). Enables the `run` tool for reviews and analyses of matching repositories, see *Running code*. *Check setup* verifies each image exists locally. |
 | `ReferenceRepos` | Comma-separated public `owner/repo` (e.g. `nextcloud/server`) cloned anonymously like reviewed repositories and checked out under `ref/<owner>/<repo>/` at the reviewed pull request's base branch (e.g. `stable32`), or at the default branch if the repository has no such branch (always for issues). Skipped for the repository being reviewed. A failing fetch does not fail the review; Claude is told the reference is missing. |
 | `FullAccess` | `true` gives Claude every tool without permission checks, see *Full access*. Default: off (read-only tools). |
