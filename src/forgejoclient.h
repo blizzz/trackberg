@@ -9,7 +9,7 @@
 #include <QObject>
 #include <QUrlQuery>
 
-// read-only REST client; tokens and rate limits are kept per host
+// read-only REST client; tokens are kept per host, rate limits per host and kind of request
 class ForgejoClient : public QObject
 {
     Q_OBJECT
@@ -35,12 +35,12 @@ Q_SIGNALS:
     void waiting(const QString &reason);
 
 private:
-    struct Host {
-        QByteArray token;
+    struct Budget {
         int remaining = -1;
         QDateTime reset;
     };
 
     QNetworkAccessManager m_nam;
-    QHash<QString, Host> m_hosts;
+    QHash<QString, QByteArray> m_tokens;
+    QHash<QString, Budget> m_budgets;
 };

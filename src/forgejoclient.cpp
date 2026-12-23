@@ -15,20 +15,22 @@
 
 namespace
 {
-constexpr int minRateBudget = 50;
+constexpr int minRateBudget = 20;
 constexpr int maxAttempts = 4;
 constexpr qint64 maxReplySize = 64 * 1024 * 1024;
 constexpr int maxWait = 3600;
+// limits are sliding windows: some budget is back long before the announced reset
+constexpr int maxBudgetWait = 60;
 }
 
 void ForgejoClient::setToken(const QString &host, const QString &token)
 {
-    m_hosts[host].token = token.trimmed().toUtf8();
+    m_tokens.insert(host, token.trimmed().toUtf8());
 }
 
 bool ForgejoClient::hasToken(const QString &host) const
 {
-    return !m_hosts.value(host).token.isEmpty();
+    return !m_tokens.value(host).isEmpty();
 }
 
 QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList path, QUrlQuery query, bool interactive)
@@ -37,17 +39,23 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
     if (!url.isValid()) {
         co_return Reply{{}, i18n("Invalid address")};
     }
+    // Codeberg counts /pulls/ requests against a much smaller limit (250 instead of 2000 per 10 minutes, 2026-12)
+    const QString budgetKey = path.contains(QLatin1String("pulls")) ? host + QStringLiteral("/pulls") : host;
     for (int attempt = 1;; ++attempt) {
-        const auto now = QDateTime::currentDateTimeUtc();
-        const auto limits = m_hosts.value(host);
-        if (!interactive && limits.remaining >= 0 && limits.remaining < minRateBudget && limits.reset > now) {
-            Q_EMIT waiting(i18n("Rate limit of %1 nearly exhausted, waiting until %2", host, QLocale().toString(limits.reset.toLocalTime().time(), QLocale::ShortFormat)));
-            co_await QCoro::sleepFor(std::chrono::seconds(now.secsTo(limits.reset) + 1));
-            m_hosts[host].remaining = -1;
+        for (;;) {
+            const auto now = QDateTime::currentDateTimeUtc();
+            const auto budget = m_budgets.value(budgetKey);
+            if (interactive || budget.remaining < 0 || budget.remaining >= minRateBudget || budget.reset <= now) {
+                break;
+            }
+            const auto wait = std::clamp<qint64>(now.secsTo(budget.reset), 1, maxBudgetWait);
+            Q_EMIT waiting(i18n("Rate limit of %1 nearly exhausted, continuing at %2", host, QLocale().toString(QTime::currentTime().addSecs(int(wait)), QLocale::ShortFormat)));
+            co_await QCoro::sleepFor(std::chrono::seconds(wait));
+            m_budgets[budgetKey].remaining = -1;
         }
 
         QNetworkRequest req(url);
-        const QByteArray token = m_hosts.value(host).token;
+        const QByteArray token = m_tokens.value(host);
         if (!token.isEmpty()) {
             req.setRawHeader("Authorization", "token " + token);
         }
@@ -72,7 +80,7 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
         static const QRegularExpression limitHeader(QStringLiteral(";\\s*r=(\\d+);\\s*t=(\\d+)"));
         const auto limit = limitHeader.match(QString::fromLatin1(reply->rawHeader("ratelimit")));
         if (limit.hasMatch()) {
-            auto &state = m_hosts[host];
+            auto &state = m_budgets[budgetKey];
             state.remaining = limit.captured(1).toInt();
             state.reset = QDateTime::currentDateTimeUtc().addSecs(std::min(limit.captured(2).toInt(), maxWait));
         }

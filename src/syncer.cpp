@@ -388,7 +388,18 @@ QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
                 }
                 comments = reply.data.toArray();
             }
-            for (int page = 1; isPr; ++page) {
+            bool reviewed = false;
+            if (isPr) {
+                // the timeline tells whether there are reviews: asking for them has a small rate limit on Codeberg
+                const auto reply = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("issues"), number, QStringLiteral("timeline")},
+                                                          {{QStringLiteral("limit"), QString::number(forgejoPageSize)}});
+                if (!reply.error.isEmpty()) {
+                    co_return reply.error;
+                }
+                const auto events = reply.data.toArray();
+                reviewed = reply.hasNext || reply.total > events.size() || Forgejo::hasReview(events);
+            }
+            for (int page = 1; reviewed; ++page) {
                 const auto reply = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("pulls"), number, QStringLiteral("reviews")},
                                                           {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}});
                 if (!reply.error.isEmpty()) {

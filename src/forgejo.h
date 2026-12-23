@@ -39,6 +39,7 @@ QJsonValue actor(const QString &host, const QJsonObject &entry);
 QJsonObject commentNode(const QString &host, const QJsonObject &comment);
 // empty for entries that are no submitted review (review requests, pending)
 QJsonObject reviewNode(const QString &host, const QJsonObject &review);
+bool hasReview(const QJsonArray &timeline);
 QJsonObject itemNode(const QString &host, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews);
 
 // position in a listing sorted by update time, oldest first

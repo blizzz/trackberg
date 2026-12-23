@@ -171,6 +171,13 @@ QJsonObject Forgejo::reviewNode(const QString &host, const QJsonObject &review)
             {QStringLiteral("body"), review.value(QStringLiteral("body")).toString()}};
 }
 
+bool Forgejo::hasReview(const QJsonArray &timeline)
+{
+    return std::any_of(timeline.cbegin(), timeline.cend(), [](const QJsonValue &event) {
+        return event.toObject().value(QStringLiteral("type")).toString() == QLatin1String("review");
+    });
+}
+
 QJsonObject Forgejo::itemNode(const QString &host, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews)
 {
     QJsonArray labels, commentNodes, reviewNodes;
