@@ -6,6 +6,8 @@ All notable changes to Trackberg are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - Search across all buckets and notifications (sidebar, Ctrl+K): title, number, author or the inbox filter syntax, with buttons for issues and pull requests, and one to leave out notifications that belong to nothing in the buckets (releases, other repositories). Every word has to match.
