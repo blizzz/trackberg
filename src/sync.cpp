@@ -2,7 +2,7 @@
 #include "sync.h"
 
 #include <QDateTime>
-#include <QJsonArray>
+#include <QRegularExpression>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariant>
@@ -68,6 +68,27 @@ bool storeParticipation(QSqlQuery &part, int repoId, int number, const QString &
                 return false;
             }
         }
+    }
+    return true;
+}
+
+void prepareText(QSqlQuery &text)
+{
+    text.prepare(QStringLiteral("INSERT OR REPLACE INTO item_text (rowid, body) VALUES (?, ?)"));
+}
+
+bool storeText(QSqlQuery &text, int repoId, const QJsonObject &n)
+{
+    if (!n.contains(QStringLiteral("body"))) {
+        return true;
+    }
+    // hints of issue templates, invisible on the website
+    static const QRegularExpression hidden(QStringLiteral("<!--.*?-->"), QRegularExpression::DotMatchesEverythingOption);
+    text.addBindValue(Sync::textKey(repoId, n.value(QStringLiteral("number")).toInt()));
+    text.addBindValue(n.value(QStringLiteral("body")).toString(QStringLiteral("")).left(65536).remove(hidden));
+    if (!text.exec()) {
+        qWarning() << "Storing description failed:" << text.lastError().text();
+        return false;
     }
     return true;
 }
@@ -145,7 +166,8 @@ Sync::Page Sync::applyPage(QSqlDatabase db, int repoId, bool isPr, State &state,
     const auto pageInfo = conn.value(QStringLiteral("pageInfo")).toObject();
 
     db.transaction();
-    QSqlQuery item(db), delLabels(db), label(db), part(db);
+    QSqlQuery item(db), delLabels(db), label(db), part(db), text(db);
+    prepareText(text);
     item.prepare(QStringLiteral("INSERT OR REPLACE INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, first_review_at, first_reply_at, title, is_draft) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"));
     delLabels.prepare(QStringLiteral("DELETE FROM item_labels WHERE repo_id = ? AND number = ?"));
     label.prepare(QStringLiteral("INSERT OR IGNORE INTO item_labels (repo_id, number, label) VALUES (?,?,?)"));
@@ -160,7 +182,7 @@ Sync::Page Sync::applyPage(QSqlDatabase db, int repoId, bool isPr, State &state,
             break;
         }
         newest = std::max(newest, updated);
-        if (!storeNode(item, delLabels, label, part, repoId, isPr, n)) {
+        if (!storeNode(item, delLabels, label, part, repoId, isPr, n) || !storeText(text, repoId, n)) {
             db.rollback();
             page.result = Page::StoreFailed;
             return page;
@@ -197,4 +219,31 @@ Sync::Page Sync::applyPage(QSqlDatabase db, int repoId, bool isPr, State &state,
     state.cursor = cursor;
     state.newest = newest;
     return page;
+}
+
+qint64 Sync::textKey(int repoId, int number)
+{
+    return (qint64(repoId) << 32) | number;
+}
+
+bool Sync::applyBodies(QSqlDatabase db, int repoId, bool isPr, const QJsonArray &nodes, const QString &cursor, bool done)
+{
+    db.transaction();
+    QSqlQuery text(db);
+    prepareText(text);
+    bool ok = std::all_of(nodes.cbegin(), nodes.cend(), [&](const QJsonValue &n) {
+        return storeText(text, repoId, n.toObject());
+    });
+    QSqlQuery state(db);
+    state.prepare(QStringLiteral("UPDATE sync_state SET bodies_cursor = ?, bodies_done = ? WHERE repo_id = ? AND is_pr = ?"));
+    state.addBindValue(cursor);
+    state.addBindValue(done);
+    state.addBindValue(repoId);
+    state.addBindValue(isPr);
+    ok = ok && state.exec();
+    if (!ok || !db.commit()) {
+        db.rollback();
+        return false;
+    }
+    return true;
 }

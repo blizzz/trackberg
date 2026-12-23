@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QString>
 #include <QStringList>
@@ -53,11 +54,17 @@ struct Query {
     QString errorArg;
     // global search: every free word has to match (title, author or number)
     bool search = false;
+    // items (Sync::textKey) whose description contains a word, by that word; see findInBodies()
+    QHash<QString, QSet<qint64>> bodies;
 };
 
 Query parse(const QString &text);
 // as parse(), but an unknown qualifier is a free word: titles like "fix(files): …" have to be searchable
 Query parseSearch(const QString &text);
+// lets the query's words also match descriptions: whole words and their beginnings; negated words never do
+void findInBodies(const QSqlDatabase &db, Query &query);
+// excerpt of the description around the query's words as escaped HTML, matches in bold
+QString snippet(const QSqlDatabase &db, const Thread &thread, const Query &query);
 bool matches(const Thread &thread, const Query &query);
 // author:, from:, label: or is:open/draft/closed/merged need the synced or fetched item
 bool usesItemData(const Query &query);

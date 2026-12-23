@@ -454,6 +454,35 @@ private Q_SLOTS:
         QCOMPARE(all[0].labels, (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
         QCOMPARE(all[2].id, QStringLiteral("1"));
         QVERIFY(all[2].unread);
+
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO item_text (rowid, body) VALUES ((1 << 32) + 6, 'The <img src=x> Calendar breaks since v42 \"badly\"')")));
+        const auto inBody = [&](const char *text) {
+            auto query = parseSearch(QString::fromUtf8(text));
+            findInBodies(db, query);
+            QStringList list;
+            for (const auto &t : std::as_const(all)) {
+                if (matches(t, query)) {
+                    list << t.title;
+                }
+            }
+            return list;
+        };
+        const QStringList six{QStringLiteral("six")};
+        QCOMPARE(inBody("calen"), six);
+        QCOMPARE(inBody("six calendar label:a"), six);
+        QCOMPARE(inBody("calendar label:c"), QStringList());
+        QCOMPARE(inBody("alendar"), QStringList());
+        QCOMPARE(inBody("calendar missing"), QStringList());
+        // numbers match as a whole, negated words ignore descriptions
+        QCOMPARE(inBody("4"), QStringList());
+        QCOMPARE(inBody("-calendar"), order);
+        // no FTS5 syntax gets through
+        for (const char *odd : {"(calendar", "calendar*", "NEAR(", "^", "calendar)", "body:calendar", "'", "#"}) {
+            inBody(odd);
+        }
+        QCOMPARE(inBody("(calendar)"), six);
+        const auto excerpt = snippet(db, all[0], parseSearch(QStringLiteral("calen")));
+        QVERIFY2(excerpt.contains(QStringLiteral("<b>Calendar</b>")) && excerpt.contains(QStringLiteral("&lt;img")), qPrintable(excerpt));
         QCOMPARE(all[2].state, QStringLiteral("merged"));
         // done: the item stays where it was, without the notification
         QVERIFY(markDone(db, {QStringLiteral("1")}));

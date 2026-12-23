@@ -118,12 +118,33 @@ bool wordMatches(const Inbox::Thread &t, const QString &word)
         || (t.number > 0 && QString::number(t.number) == (word.startsWith(QLatin1Char('#')) ? word.mid(1) : word));
 }
 
-bool alternativeMatches(const Inbox::Thread &t, const QList<Inbox::Term> &terms, bool search)
+// quoted, so nothing in it is FTS5 syntax; numbers have to match as a whole
+QString ftsPhrase(const QString &word)
+{
+    static const QRegularExpression number(QStringLiteral("^#?\\d+$"));
+    return QLatin1Char('"') + QString(word).replace(QLatin1Char('"'), QLatin1String("\"\"")) + (number.match(word).hasMatch() ? QLatin1String("\"") : QLatin1String("\"*"));
+}
+
+QStringList bodyWords(const Inbox::Query &query)
+{
+    QStringList words;
+    for (const auto &terms : query.alternatives) {
+        for (const auto &term : terms) {
+            if (term.key == QLatin1String("text") && !term.negated && term.value.size() > 1 && !words.contains(term.value)) {
+                words << term.value;
+            }
+        }
+    }
+    return words;
+}
+
+bool alternativeMatches(const Inbox::Thread &t, const QList<Inbox::Term> &terms, const Inbox::Query &query)
 {
     QHash<QString, bool> anyOf;
     for (const auto &term : terms) {
-        if (search && term.key == QLatin1String("text")) {
-            if (wordMatches(t, term.value) == term.negated) {
+        if (query.search && term.key == QLatin1String("text")) {
+            const bool inBody = !term.negated && t.repoId > 0 && t.number > 0 && query.bodies.value(term.value).contains(Sync::textKey(t.repoId, t.number));
+            if ((inBody || wordMatches(t, term.value)) == term.negated) {
                 return false;
             }
             continue;
@@ -222,13 +243,48 @@ Inbox::Query Inbox::parseSearch(const QString &text)
     return parseQuery(text, true);
 }
 
+void Inbox::findInBodies(const QSqlDatabase &db, Query &query)
+{
+    query.bodies.clear();
+    QSqlQuery q(db);
+    q.setForwardOnly(true);
+    for (const auto &word : bodyWords(query)) {
+        q.prepare(QStringLiteral("SELECT rowid FROM item_text WHERE item_text MATCH ?"));
+        q.addBindValue(ftsPhrase(word));
+        if (!q.exec()) {
+            qWarning() << "Searching descriptions failed:" << q.lastError().text();
+            return;
+        }
+        auto &found = query.bodies[word];
+        while (q.next()) {
+            found.insert(q.value(0).toLongLong());
+        }
+    }
+}
+
+QString Inbox::snippet(const QSqlDatabase &db, const Thread &thread, const Query &query)
+{
+    QStringList phrases;
+    for (const auto &word : bodyWords(query)) {
+        phrases << ftsPhrase(word);
+    }
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT snippet(item_text, 0, char(1), char(2), '…', 24) FROM item_text WHERE item_text MATCH ? AND rowid = ?"));
+    q.addBindValue(phrases.join(QLatin1String(" OR ")));
+    q.addBindValue(Sync::textKey(thread.repoId, thread.number));
+    if (phrases.isEmpty() || !q.exec() || !q.next()) {
+        return {};
+    }
+    return q.value(0).toString().simplified().toHtmlEscaped().replace(QChar(1), QLatin1String("<b>")).replace(QChar(2), QLatin1String("</b>"));
+}
+
 bool Inbox::matches(const Thread &thread, const Query &query)
 {
     if (query.alternatives.isEmpty()) {
         return true;
     }
     return std::any_of(query.alternatives.cbegin(), query.alternatives.cend(), [&](const QList<Term> &terms) {
-        return alternativeMatches(thread, terms, query.search);
+        return alternativeMatches(thread, terms, query);
     });
 }
 

@@ -112,6 +112,8 @@ private:
     void pageStored(int repoId, bool stored, int pages);
     // once per repository: draft flags of open PRs synced before is_draft existed
     QCoro::Task<QString> syncDrafts(Repo repo);
+    // once per repository: descriptions of items synced before they were stored
+    QCoro::Task<QString> syncBodies(Repo repo);
     QCoro::Task<> doValidate(QString fullName);
     QCoro::Task<> doFetchTitles(int request, QVariantList items);
     QCoro::Task<> doFetchDetails(int repoId, int number);

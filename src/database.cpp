@@ -113,6 +113,11 @@ bool Database::migrate(QSqlDatabase db, int upTo)
         {
             "ALTER TABLE notifications ADD COLUMN host TEXT NOT NULL DEFAULT 'github.com'",
         },
+        {
+            "CREATE VIRTUAL TABLE item_text USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')",
+            "ALTER TABLE sync_state ADD COLUMN bodies_done INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE sync_state ADD COLUMN bodies_cursor TEXT",
+        },
     };
 
     QSqlQuery q(db);

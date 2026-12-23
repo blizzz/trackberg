@@ -74,6 +74,7 @@ Kirigami.ScrollablePage {
         issues: issuesButton.checked
         pullRequests: prsButton.checked
         notificationsOnly: notificationsButton.checked
+        inDescriptions: descriptionsButton.checked
         onLoaded: ready = true
     }
 
@@ -110,6 +111,15 @@ Kirigami.ScrollablePage {
                     icon.name: "notifications"
                     text: i18n("With notification")
                 }
+                QQC2.Button {
+                    id: descriptionsButton
+                    checkable: true
+                    checked: true
+                    text: i18n("In descriptions")
+                    QQC2.ToolTip.text: i18n("Also find words, or their beginnings, in descriptions. These results come after those with a matching title.")
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
                 QQC2.Label {
                     height: issuesButton.height
                     verticalAlignment: Text.AlignVCenter
@@ -140,7 +150,7 @@ Kirigami.ScrollablePage {
             visible: results.ready && list.count === 0
             icon.name: "system-search"
             text: i18n("Nothing found")
-            explanation: i18n("The search covers titles, numbers, authors and labels of the repositories in your buckets and of your notifications, not descriptions or comments.")
+            explanation: i18n("The search covers the repositories in your buckets and your notifications, but not comments.")
         }
 
         delegate: QQC2.ItemDelegate {
@@ -179,6 +189,7 @@ Kirigami.ScrollablePage {
                 thread: row.model
                 highlighted: row.highlighted
                 markNotification: true
+                snippet: row.model.snippet
                 onLabelClicked: label => searchField.text = (searchField.text + ` label:"${label}"`).trim()
             }
         }

@@ -27,7 +27,7 @@ constexpr qint64 maxPrFilesTotal = 15 * 1024 * 1024;
 constexpr int forgejoPageSize = 50;
 constexpr int maxReviewPages = 20;
 
-const auto itemFields = QStringLiteral("number title state createdAt closedAt updatedAt author { __typename login } labels(first: 30) { nodes { name } }");
+const auto itemFields = QStringLiteral("number title body state createdAt closedAt updatedAt author { __typename login } labels(first: 30) { nodes { name } }");
 
 QString connectionQuery(bool isPr)
 {
@@ -490,6 +490,12 @@ QCoro::Task<> Syncer::worker(PoolKind kind)
                 pool.errors << repo.id;
             }
         }
+        if (error.isEmpty()) {
+            error = co_await syncBodies(repo);
+            if (!error.isEmpty()) {
+                pool.errors << repo.id;
+            }
+        }
         QSqlQuery result;
         if (error.isEmpty()) {
             result.prepare(QStringLiteral("UPDATE repos SET last_sync = ?, last_error = NULL WHERE id = ?"));
@@ -536,7 +542,7 @@ Sync::State Syncer::readState(int repoId, bool isPr)
         // everything updated after the full sync started is picked up by the next incremental run
         sync.watermark = QDateTime::currentSecsSinceEpoch() - watermarkMargin;
         QSqlQuery ins;
-        ins.prepare(QStringLiteral("INSERT INTO sync_state (repo_id, is_pr, watermark) VALUES (?, ?, ?)"));
+        ins.prepare(QStringLiteral("INSERT INTO sync_state (repo_id, is_pr, watermark, bodies_done) VALUES (?, ?, ?, 1)"));
         ins.addBindValue(repoId);
         ins.addBindValue(isPr);
         ins.addBindValue(sync.watermark);
@@ -770,6 +776,91 @@ QCoro::Task<QString> Syncer::syncDrafts(Repo repo)
     done.prepare(QStringLiteral("UPDATE repos SET drafts_done = 1 WHERE id = ?"));
     done.addBindValue(repo.id);
     done.exec();
+    co_return QString();
+}
+
+QCoro::Task<QString> Syncer::syncBodies(Repo repo)
+{
+    const auto db = QSqlDatabase::database();
+    const bool github = repo.host == Forgejo::github;
+    QList<std::pair<bool, QString>> open;
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT is_pr, bodies_cursor FROM sync_state WHERE repo_id = ? AND NOT bodies_done ORDER BY is_pr"));
+        q.addBindValue(repo.id);
+        q.exec();
+        while (q.next()) {
+            open << std::pair{q.value(0).toBool(), q.value(1).toString()};
+        }
+    }
+    if (open.isEmpty()) {
+        co_return QString();
+    }
+    const QStringList base{QStringLiteral("repos"), repo.owner, repo.name};
+    QJsonObject info;
+    if (!github) {
+        const auto reply = co_await m_forgejo.get(repo.host, base);
+        if (!reply.error.isEmpty()) {
+            co_return reply.error;
+        }
+        info = reply.data.toObject();
+    }
+    for (auto [isPr, cursor] : std::as_const(open)) {
+        // switched off in the repository: the listing would be a 404
+        if (!github && !info.value(isPr ? QStringLiteral("has_pull_requests") : QStringLiteral("has_issues")).toBool()) {
+            continue;
+        }
+        int pageSize = 100;
+        for (bool done = false; !done;) {
+            setStatus(i18n("Fetching descriptions of %1/%2…", repo.owner, repo.name));
+            QJsonArray nodes;
+            if (github) {
+                const auto reply = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!, $first: Int!, $cursor: String) { repository(owner: $owner, name: $name) {"
+                                                                          " items: %1(first: $first, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) { pageInfo { hasNextPage endCursor } nodes { number body } } } }")
+                                                               .arg(isPr ? QStringLiteral("pullRequests") : QStringLiteral("issues")),
+                                                           {{QStringLiteral("owner"), repo.owner},
+                                                            {QStringLiteral("name"), repo.name},
+                                                            {QStringLiteral("first"), pageSize},
+                                                            {QStringLiteral("cursor"), cursor.isEmpty() ? QJsonValue() : QJsonValue(cursor)}},
+                                                           pageSize <= minPageSize);
+                if (reply.timedOut && pageSize > minPageSize) {
+                    pageSize = std::max(minPageSize, pageSize / 2);
+                    continue;
+                }
+                if (!reply.error.isEmpty()) {
+                    co_return reply.error;
+                }
+                const auto conn = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("items")).toObject();
+                if (conn.isEmpty()) {
+                    co_return i18n("Repository not found");
+                }
+                nodes = conn.value(QStringLiteral("nodes")).toArray();
+                const auto pageInfo = conn.value(QStringLiteral("pageInfo")).toObject();
+                cursor = pageInfo.value(QStringLiteral("endCursor")).toString();
+                done = !pageInfo.value(QStringLiteral("hasNextPage")).toBool();
+            } else {
+                const int page = std::max(cursor.toInt(), 1);
+                const auto reply = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("issues")},
+                                                          {{QStringLiteral("type"), isPr ? QStringLiteral("pulls") : QStringLiteral("issues")},
+                                                           {QStringLiteral("state"), QStringLiteral("all")},
+                                                           {QStringLiteral("sort"), QStringLiteral("oldest")},
+                                                           {QStringLiteral("limit"), QString::number(forgejoPageSize)},
+                                                           {QStringLiteral("page"), QString::number(page)}});
+                if (!reply.error.isEmpty()) {
+                    co_return reply.error;
+                }
+                if (!reply.data.isArray()) {
+                    co_return i18n("Unexpected reply from %1", repo.host);
+                }
+                nodes = reply.data.toArray();
+                cursor = QString::number(page + 1);
+                done = nodes.isEmpty() || !reply.hasNext;
+            }
+            if (!Sync::applyBodies(db, repo.id, isPr, nodes, cursor, done)) {
+                co_return i18n("Storing items failed");
+            }
+        }
+    }
     co_return QString();
 }
 

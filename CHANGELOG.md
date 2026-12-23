@@ -8,7 +8,8 @@ All notable changes to Trackberg are documented here. The format follows
 
 ### Added
 
-- Search across all buckets and notifications (sidebar, Ctrl+K): title, number, author or the inbox filter syntax, with buttons for issues, pull requests and items with a notification. Every word has to match. It uses the data Trackberg has stored, so descriptions and comments are not searched.
+- Search across all buckets and notifications (sidebar, Ctrl+K): title, number, author or the inbox filter syntax, with buttons for issues, pull requests and items with a notification. Every word has to match.
+- The search also finds words, or their beginnings, in descriptions, listed after matching titles with an excerpt ("In descriptions" switches it off). Comments are not searched. The first sync after the update downloads the descriptions once, and the database grows by roughly 6 MB per 1000 items. The database changes its format: older versions of Trackberg must not be used with it afterwards.
 
 ### Changed
 

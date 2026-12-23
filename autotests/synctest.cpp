@@ -105,6 +105,36 @@ private Q_SLOTS:
         QCOMPARE(count("SELECT COUNT(*) FROM item_labels WHERE label = 'bug'"), 3);
     }
 
+    void testDescriptions()
+    {
+        const auto db = QSqlDatabase::database();
+        const auto found = [](const char *word) {
+            return count(qPrintable(QStringLiteral("SELECT COUNT(*) FROM item_text WHERE item_text MATCH '%1'").arg(QLatin1String(word))));
+        };
+        auto a = issue(1, "2026-01-02T00:00:00Z");
+        a.insert(QStringLiteral("body"), QStringLiteral("<!-- template\nhint -->The Kalender crashes"));
+        Sync::State state;
+        Sync::applyPage(db, 1, false, state, data({a}, false, "c"));
+        QCOMPARE(found("kalender"), 1);
+        QCOMPARE(found("hint"), 0);
+        // edited: replaced, not added
+        a.insert(QStringLiteral("body"), QStringLiteral("Something else"));
+        Sync::State again;
+        Sync::applyPage(db, 1, false, again, data({a}, false, "c"));
+        QCOMPARE(found("kalender"), 0);
+        QCOMPARE(count("SELECT COUNT(*) FROM item_text"), 1);
+
+        QCOMPARE(count("SELECT bodies_done FROM sync_state"), 0);
+        const QJsonArray nodes{QJsonObject{{QStringLiteral("number"), 1}, {QStringLiteral("body"), QStringLiteral("backfilled")}},
+                               QJsonObject{{QStringLiteral("number"), 2}, {QStringLiteral("body"), QJsonValue::Null}}};
+        QVERIFY(Sync::applyBodies(db, 1, false, nodes, QStringLiteral("x"), false));
+        QCOMPARE(count("SELECT COUNT(*) FROM sync_state WHERE bodies_cursor = 'x' AND NOT bodies_done"), 1);
+        QVERIFY(Sync::applyBodies(db, 1, false, {}, QStringLiteral("y"), true));
+        QCOMPARE(count("SELECT bodies_done FROM sync_state"), 1);
+        QCOMPARE(found("backfilled"), 1);
+        QCOMPARE(count("SELECT rowid = (1 << 32) + 1 FROM item_text WHERE item_text MATCH 'backfilled'"), 1);
+    }
+
     void testIncrementalStopsAtWatermark()
     {
         const qint64 watermark = Sync::ts(QStringLiteral("2026-02-01T00:00:00Z"));

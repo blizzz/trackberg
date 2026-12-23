@@ -250,6 +250,7 @@ QJsonObject Forgejo::itemNode(const Source &source, const QJsonObject &item, con
     const bool open = item.value(QStringLiteral("state")).toString() == QLatin1String("open");
     return {{QStringLiteral("number"), item.value(QStringLiteral("number"))},
             {QStringLiteral("title"), item.value(QStringLiteral("title"))},
+            {QStringLiteral("body"), item.value(QStringLiteral("body")).toString()},
             {QStringLiteral("state"), open ? QStringLiteral("OPEN") : merged ? QStringLiteral("MERGED") : QStringLiteral("CLOSED")},
             {QStringLiteral("createdAt"), item.value(QStringLiteral("created_at"))},
             {QStringLiteral("updatedAt"), item.value(QStringLiteral("updated_at"))},
@@ -317,7 +318,6 @@ QJsonObject Forgejo::detailNode(const Source &source, const QJsonObject &item, c
         shown.removeLast();
     }
     node.insert(QStringLiteral("comments"), QJsonObject{{QStringLiteral("totalCount"), comments.size()}, {QStringLiteral("nodes"), shown}});
-    node.insert(QStringLiteral("body"), item.value(QStringLiteral("body")).toString());
     QJsonArray assignees;
     for (const auto &a : item.value(QStringLiteral("assignees")).toArray()) {
         assignees << actor(source, {{QStringLiteral("user"), a}});

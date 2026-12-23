@@ -15,6 +15,8 @@ ColumnLayout {
     property bool highlighted
     // in lists that also have items without a notification
     property bool markNotification: false
+    // escaped HTML from Inbox::snippet()
+    property string snippet
     readonly property color stateColor: thread.known ? badge.stateColor : Kirigami.Theme.disabledTextColor
 
     signal labelClicked(string label)
@@ -140,6 +142,15 @@ ColumnLayout {
             color: info.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
             elide: Text.ElideRight
         }
+    }
+    QQC2.Label {
+        Layout.fillWidth: true
+        visible: info.snippet !== ""
+        textFormat: Text.StyledText
+        text: info.snippet
+        color: info.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+        font: Kirigami.Theme.smallFont
+        elide: Text.ElideRight
     }
     Flow {
         Layout.fillWidth: true

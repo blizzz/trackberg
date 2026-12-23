@@ -76,6 +76,16 @@ private Q_SLOTS:
         QCOMPARE(value("SELECT COUNT(*) FROM notifications_done").toInt(), 1);
     }
 
+    void testDescriptionsAreFetchedForSyncedItems()
+    {
+        const auto db = QSqlDatabase::database();
+        QVERIFY(Database::migrate(db, 17));
+        run("INSERT INTO repos (id, owner, name) VALUES (7, 'o', 'r')");
+        run("INSERT INTO sync_state (repo_id, is_pr, cursor, full_done, watermark) VALUES (7, 0, 'c', 1, 5)");
+        QVERIFY(Database::migrate(db));
+        QCOMPARE(value("SELECT cursor || full_done || watermark || bodies_done FROM sync_state").toString(), QStringLiteral("c150"));
+    }
+
     // a leftover from outside must not lock the user out
     void testOldOrphansDoNotBlock()
     {
