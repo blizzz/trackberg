@@ -1,6 +1,6 @@
 # Trackberg
 
-A Kirigami dashboard for GitHub issue and pull request statistics across buckets of repositories.
+A Kirigami dashboard for GitHub, Codeberg and Forgejo issue and pull request statistics across buckets of repositories.
 
 ## Build
 
@@ -20,6 +20,14 @@ Requires Qt 6, KF6 (Kirigami, I18n, QuickCharts, DBusAddons, WindowSystem), Kiri
 3. Optionally add views to filter out authors, bots, draft pull requests or labels.
 
 Data is cached in `~/.local/share/trackberg/trackberg.sqlite`. The first sync fetches the full history and resumes where it stopped if interrupted; later syncs only fetch items updated since the previous run.
+
+## Codeberg and other Forgejo servers
+
+Add a repository to a bucket by its address, for example `https://codeberg.org/owner/name`; a port is fine, the server has to use https and must not live under a subpath. Public repositories need no token, not even a GitHub one. For private ones create an access token on the server with read permission for repository, issue and user, and save it under Settings.
+
+The first sync needs at least one request per pull request and one per commented issue, more for reviewed pull requests. Codeberg allows about 250 review requests per 10 minutes, so a repository with thousands of reviewed pull requests takes hours; it continues where it stopped.
+
+People outside GitHub are written `name@codeberg.org` in Settings → People and in views. The inbox and Claude work with GitHub only.
 
 ## Open the inbox instead of github.com/notifications (optional)
 
