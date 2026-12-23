@@ -486,9 +486,9 @@ void ClaudeClient::notify(const QVariantMap &job)
     n->setTitle(status == QLatin1String("waiting-user") ? i18n("Claude has a question about %1", item)
                     : status == QLatin1String("done")   ? i18n("Implementation of %1 is done", item)
                                                         : i18n("Implementation of %1 failed", item));
-    n->setText(status == QLatin1String("waiting-user") ? job.value(QStringLiteral("question")).toString()
+    n->setText(status == QLatin1String("waiting-user") ? job.value(QStringLiteral("question")).toString().toHtmlEscaped()
                    : status == QLatin1String("done")   ? i18n("Patches, screenshots and the log are in %1", job.value(QStringLiteral("outputDir")).toString())
-                                                       : job.value(QStringLiteral("error")).toString());
+                                                       : job.value(QStringLiteral("error")).toString().toHtmlEscaped());
     auto *open = n->addDefaultAction(i18n("Open"));
     connect(open, &KNotificationAction::activated, this, [this, n, owner, repo, number] {
         KWindowSystem::setCurrentXdgActivationToken(n->xdgActivationToken());

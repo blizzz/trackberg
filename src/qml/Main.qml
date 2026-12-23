@@ -82,6 +82,8 @@ Kirigami.ApplicationWindow {
                 // the address comes from the Claude account: no unknown servers
                 if (onGithub) {
                     Qt.openUrlExternally(url);
+                } else {
+                    root.showPassiveNotification(i18n("%1/%2 is not in Trackberg", owner, repo));
                 }
                 return;
             }

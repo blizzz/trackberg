@@ -333,7 +333,8 @@ Kirigami.ScrollablePage {
 
     function startImplement(notes) {
         const d = page.details;
-        page.implementError = Claude.implement({
+        page.implementError = "";
+        const error = Claude.implement({
             host: d.host ?? "github.com",
             owner: d.owner,
             repo: d.name,
@@ -344,6 +345,10 @@ Kirigami.ScrollablePage {
             comments: (d.comments?.nodes ?? []).map(c => ({ author: c.author?.login ?? "ghost", createdAt: c.createdAt, body: c.body })),
             notes: notes
         });
+        // an error can also have arrived by signal during the call
+        if (error) {
+            page.implementError = error;
+        }
     }
 
     function implementationText(j) {

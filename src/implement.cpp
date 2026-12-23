@@ -150,7 +150,8 @@ QJsonObject toJson(const Job &job)
     }
     return {
         {QStringLiteral("host"), job.host},
-        {QStringLiteral("owner"), job.owner},
+        // a runner from before "host" must not take this for a GitHub repository: it refuses jobs without "owner"
+        {job.host == Forgejo::github ? QStringLiteral("owner") : QStringLiteral("hostOwner"), job.owner},
         {QStringLiteral("repo"), job.repo},
         {QStringLiteral("number"), job.number},
         {QStringLiteral("title"), job.title},
@@ -187,7 +188,7 @@ std::optional<Job> jobFromJson(const QJsonObject &o)
     }
     Job job;
     job.host = o.value(QLatin1String("host")).toString(Forgejo::github);
-    job.owner = str(o, "owner");
+    job.owner = str(o, job.host == Forgejo::github ? "owner" : "hostOwner");
     job.repo = str(o, "repo");
     job.number = number(o, "number");
     job.title = str(o, "title");
@@ -426,9 +427,10 @@ QString ownerDirectory(const QString &host, const QString &owner)
 
 QString unitName(const Job &job)
 {
-    // "@" would make it an instance of a template unit
-    const QString owner = ownerDirectory(job.host, job.owner).replace(QLatin1Char('@'), QLatin1Char('-'));
-    return QStringLiteral("trackberg-implement-%1-%2-%3").arg(owner, job.repo.toLower()).arg(job.number);
+    // "@" would make it an instance of a template unit; ":" occurs in no part, so it cannot be another job's name
+    const bool github = job.host == Forgejo::github;
+    const QString owner = ownerDirectory(job.host, job.owner).replace(QLatin1Char('@'), QLatin1Char(':'));
+    return QStringLiteral("trackberg-implement-%1%2%3-%4").arg(owner, github ? QStringLiteral("-") : QStringLiteral(":"), job.repo.toLower()).arg(job.number);
 }
 
 QString containerLabel(const Job &job)

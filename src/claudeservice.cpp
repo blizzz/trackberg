@@ -1141,7 +1141,9 @@ QString cloneSource(const Implement::Job &job, const QString &src, QString *erro
     QDir(src).removeRecursively();
     QDir().mkpath(QFileInfo(src).absolutePath());
     const auto steps = QList<QStringList>{
-        QStringList{QStringLiteral("clone"), QStringLiteral("--quiet"), QStringLiteral("--filter=blob:none"), QStringLiteral("--no-checkout")} + redirectArgs(job.host)
+        // outside GitHub a full clone: Claude's own git would fetch missing files with the credentials of this account's ~/.netrc
+        QStringList{QStringLiteral("clone"), QStringLiteral("--quiet"), QStringLiteral("--no-checkout")}
+            + (job.host == Forgejo::github ? QStringList{QStringLiteral("--filter=blob:none")} : redirectArgs(job.host))
             + QStringList{QStringLiteral("https://%1/%2/%3.git").arg(job.host, job.owner, job.repo), src},
         {QStringLiteral("-C"), src, QStringLiteral("config"), QStringLiteral("core.symlinks"), QStringLiteral("false")},
         {QStringLiteral("-C"), src, QStringLiteral("sparse-checkout"), QStringLiteral("set"), QStringLiteral("--no-cone"), QStringLiteral("/*"), QStringLiteral("!.claude/"),
@@ -1160,6 +1162,8 @@ QString cloneSource(const Implement::Job &job, const QString &src, QString *erro
 
 void runStage(const QString &dir)
 {
+    // the runner can live for hours
+    config().sync();
     Implement::Job job;
     {
         const auto lock = lockJob(dir);

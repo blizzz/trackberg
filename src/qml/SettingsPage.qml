@@ -20,6 +20,7 @@ FormCard.FormCardPage {
         // notification actions and Claude jobs still use the old address
         readonly property bool inUse: Notifier.pendingIds.some(id => id.startsWith(host + "/"))
             || Object.keys(Claude.jobs).some(key => key.startsWith(host + "/") && Claude.jobs[key].state !== "error")
+            || Object.keys(Claude.implementations).some(key => key.startsWith(host + "/") && !["done", "failed", "cancelled"].includes(Claude.implementations[key].status))
         property string error
         function openFor(oldHost) {
             host = oldHost;
@@ -61,7 +62,7 @@ FormCard.FormCardPage {
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
                 visible: moveDialog.inUse
-                text: i18n("Trackberg is still updating notifications or waiting for Claude on this server. Try again when that is done.")
+                text: i18n("Trackberg is still updating notifications or waiting for Claude on this server. Try again when that is done. Implementations have to be finished or cancelled first.")
             }
             Kirigami.InlineMessage {
                 Layout.fillWidth: true

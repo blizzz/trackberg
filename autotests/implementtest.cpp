@@ -194,10 +194,12 @@ private Q_SLOTS:
 
         j.host = QStringLiteral("git.example.com:3000");
         QCOMPARE(ownerDirectory(j.host, j.owner), QStringLiteral("git.example.com_3000@owner"));
-        QCOMPARE(unitName(j), QStringLiteral("trackberg-implement-git.example.com_3000-owner-repo-3"));
+        QCOMPARE(unitName(j), QStringLiteral("trackberg-implement-git.example.com_3000:owner:repo-3"));
         QCOMPARE(containerLabel(j), QStringLiteral("trackberg.implement=git.example.com:3000/owner/repo#3"));
         QCOMPARE(summary(j).value(QStringLiteral("owner")).toString(), QStringLiteral("git.example.com:3000/Owner"));
         QCOMPARE(jobFromJson(toJson(j))->host, j.host);
+        QCOMPARE(jobFromJson(toJson(j))->owner, j.owner);
+        QVERIFY(!toJson(j).contains(QStringLiteral("owner")));
         auto broken = toJson(j);
         broken.insert(QStringLiteral("host"), QStringLiteral("../x"));
         QVERIFY(!jobFromJson(broken));
