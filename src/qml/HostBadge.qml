@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 
 // logo of the service an account or repository lives on, nothing for GitHub
-Image {
+Item {
     id: badge
 
     property string host
@@ -12,15 +12,20 @@ Image {
     property color textColor: Kirigami.Theme.textColor
 
     visible: host !== "" && host !== "github.com"
-    width: Kirigami.Units.iconSizes.small
-    height: width
-    sourceSize: Qt.size(width * 2, height * 2)
-    fillMode: Image.PreserveAspectFit
-    source: !visible ? "" : host !== "codeberg.org" ? "../logos/forgejo.svg"
-        : textColor.hslLightness > 0.5 ? "../logos/codeberg-white.svg" : "../logos/codeberg-blue.svg"
+    implicitWidth: Kirigami.Units.iconSizes.small
+    implicitHeight: implicitWidth
     Accessible.role: Accessible.Graphic
     Accessible.name: host
 
+    // not sized by the image itself: a layout would feed its size back into sourceSize
+    Image {
+        anchors.fill: parent
+        sourceSize: Qt.size(badge.implicitWidth * 2, badge.implicitHeight * 2)
+        fillMode: Image.PreserveAspectFit
+        source: badge.host === "" || badge.host === "github.com" ? ""
+            : badge.host !== "codeberg.org" ? "../logos/forgejo.svg"
+            : badge.textColor.hslLightness > 0.5 ? "../logos/codeberg-white.svg" : "../logos/codeberg-blue.svg"
+    }
     HoverHandler {
         id: hover
     }

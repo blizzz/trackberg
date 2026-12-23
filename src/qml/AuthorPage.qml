@@ -89,7 +89,7 @@ ItemListPage {
             page.error = error;
             page.loading = false;
             if (user.avatarUrl) {
-                Markdown.fetchImage(user.avatarUrl, Kirigami.Units.gridUnit * 5);
+                Markdown.fetchImage(user.avatarUrl, Kirigami.Units.gridUnit * 5, page.host !== "github.com");
             }
         }
     }

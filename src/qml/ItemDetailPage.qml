@@ -573,6 +573,7 @@ Kirigami.ScrollablePage {
         Kirigami.Heading {
             Layout.fillWidth: true
             visible: !page.loading
+            textFormat: Text.PlainText
             level: 2
             wrapMode: Text.Wrap
             text: `${page.details.title ?? page.itemTitle} #${page.number}`

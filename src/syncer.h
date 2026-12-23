@@ -6,6 +6,7 @@
 #include "sync.h"
 
 #include <QQmlEngine>
+#include <QSet>
 #include <QTimer>
 
 #include <array>
@@ -93,7 +94,8 @@ private:
     enum PoolKind { GithubPool, ForgejoPool };
     struct Pool {
         QList<Repo> queue;
-        QStringList errors;
+        // failed repositories of this run
+        QSet<int> errors;
         int total = 0;
         int done = 0;
         int workers = 0;
@@ -114,7 +116,8 @@ private:
     QCoro::Task<> doChangeForgejoHost(QString from, QString address);
     // host of an address typed by the user, empty when invalid
     static QString hostFromAddress(const QString &address);
-    void storeForgejoToken(const QString &host, const QString &token);
+    // `replaces`: instance whose token is removed once this one is safely stored
+    void storeForgejoToken(const QString &host, const QString &token, const QString &replaces = {});
     QCoro::Task<> doFetchForgejoDetails(Repo repo, int number);
     QStringList forgejoHostNames() const;
     void keychainRead();

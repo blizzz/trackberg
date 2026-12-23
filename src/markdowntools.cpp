@@ -51,12 +51,12 @@ QString MarkdownTools::openableUrl(const QString &link, const QString &base) con
     return Markdown::openableUrl(link, base);
 }
 
-void MarkdownTools::fetchImage(const QString &url, int maxWidth)
+void MarkdownTools::fetchImage(const QString &url, int maxWidth, bool sameOrigin)
 {
-    doFetchImage(url, maxWidth);
+    doFetchImage(url, maxWidth, sameOrigin);
 }
 
-QCoro::Task<> MarkdownTools::doFetchImage(QString url, int maxWidth)
+QCoro::Task<> MarkdownTools::doFetchImage(QString url, int maxWidth, bool sameOrigin)
 {
     const QUrl source(url);
     if (!source.isValid() || (source.scheme() != QLatin1String("https") && source.scheme() != QLatin1String("http"))) {
@@ -79,6 +79,9 @@ QCoro::Task<> MarkdownTools::doFetchImage(QString url, int maxWidth)
     QNetworkRequest request(source);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Trackberg"));
     request.setTransferTimeout(30000);
+    if (sameOrigin) {
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+    }
     std::unique_ptr<QNetworkReply, void (*)(QNetworkReply *)> reply(m_nam.get(request), [](QNetworkReply *r) {
         r->deleteLater();
     });
@@ -90,8 +93,12 @@ QCoro::Task<> MarkdownTools::doFetchImage(QString url, int maxWidth)
         }
     });
     co_await reply.get();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (reply->error() != QNetworkReply::NoError) {
-        Q_EMIT imageFailed(url, tooLarge ? i18n("Image is larger than 20 MB") : reply->errorString());
+        Q_EMIT imageFailed(url, tooLarge ? i18n("Image is larger than 20 MB")
+                                      // errorString() would repeat text the server chose
+                                      : status > 0 ? i18n("Unexpected HTTP status %1", status)
+                                                   : reply->errorString());
         co_return;
     }
 

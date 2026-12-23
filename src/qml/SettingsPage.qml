@@ -28,6 +28,9 @@ FormCard.FormCardPage {
         title: i18n("Change address of %1", host)
         subtitle: i18n("For a server that moved. Synced data, people and views are kept. The stored token is sent to the new address to check it.")
         standardButtons: Kirigami.Dialog.NoButton
+        // the change cannot be called back once it is being checked
+        closePolicy: busy ? QQC2.Popup.NoAutoClose : QQC2.Popup.CloseOnEscape
+        showCloseButton: !busy
         customFooterActions: [
             Kirigami.Action {
                 icon.name: "dialog-ok"
@@ -42,6 +45,7 @@ FormCard.FormCardPage {
             Kirigami.Action {
                 icon.name: "dialog-cancel"
                 text: i18n("Cancel")
+                enabled: !moveDialog.busy
                 onTriggered: moveDialog.close()
             }
         ]

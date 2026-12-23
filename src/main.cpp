@@ -10,6 +10,7 @@ using Application = QGuiApplication;
 #include <KDBusService>
 #include <KWindowSystem>
 #include <QApplication>
+#include <QMessageBox>
 using Application = QApplication;
 #endif
 #include <QDir>
@@ -79,6 +80,9 @@ int main(int argc, char *argv[])
     // titles of private repositories and Claude results; the Claude feature implies another local account
     QFile::setPermissions(dataDir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     if (!Database::open(dataDir + QStringLiteral("/trackberg.sqlite"))) {
+#ifndef Q_OS_ANDROID
+        QMessageBox::critical(nullptr, {}, i18n("Trackberg cannot open its database in %1. It may have been written by a newer version of Trackberg.", dataDir));
+#endif
         return 1;
     }
 
