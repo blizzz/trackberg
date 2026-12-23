@@ -261,6 +261,14 @@ QJsonObject Forgejo::itemNode(const Source &source, const QJsonObject &item, con
             {QStringLiteral("reviews"), nodes(reviewNodes, QStringLiteral("submittedAt"))}};
 }
 
+bool Forgejo::isPublic(const QJsonObject &repo)
+{
+    // "limited" owners are only visible to logged-in users, which neither flag of the repository tells
+    const QString visibility = repo.value(QStringLiteral("owner")).toObject().value(QStringLiteral("visibility")).toString();
+    return !repo.value(QStringLiteral("private")).toBool(true) && !repo.value(QStringLiteral("internal")).toBool()
+        && (visibility.isEmpty() || visibility == QLatin1String("public"));
+}
+
 QJsonObject Forgejo::detailNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, const QJsonObject &pull)
 {
     constexpr int maxComments = 100;

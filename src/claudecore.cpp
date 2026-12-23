@@ -89,7 +89,7 @@ bool validPath(const QString &path)
 
 bool validOid(const QString &oid)
 {
-    static const QRegularExpression re(QStringLiteral("^[0-9a-f]{40}$"));
+    static const QRegularExpression re(QStringLiteral("^(?:[0-9a-f]{40}|[0-9a-f]{64})$"));
     return re.match(oid).hasMatch();
 }
 

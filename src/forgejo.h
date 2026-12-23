@@ -58,6 +58,8 @@ bool hasReview(const QJsonArray &timeline);
 QJsonObject itemNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, bool withBodies = false);
 // itemNode() plus what only the item page shows
 QJsonObject detailNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, const QJsonObject &pull);
+// readable without an account: neither the repository nor its owner is restricted
+bool isPublic(const QJsonObject &repo);
 // the avatar is left out unless it comes from the host itself (it is loaded without asking)
 QJsonObject userNode(const QString &host, const QJsonObject &user);
 

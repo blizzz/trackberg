@@ -31,6 +31,9 @@ Kirigami.ScrollablePage {
     property var localImages: ({})
     readonly property bool isPr: details.reviews !== undefined
     readonly property bool onGithub: (details.host ?? "github.com") === "github.com"
+    // outside GitHub the Claude account can only clone, so the repository has to be public and the commits known
+    readonly property bool claudeUsable: details.owner !== undefined && (onGithub || (!details.isPrivate && (!isPr || !!details.baseRefOid)))
+    property string movedFrom
     // as Claude keeps results and jobs
     readonly property string claudeOwner: !details.owner ? "" : onGithub ? details.owner : details.host + "/" + details.owner
     readonly property string claudeKey: claudeOwner ? Claude.key(claudeOwner, details.name, number) : ""
@@ -74,6 +77,11 @@ Kirigami.ScrollablePage {
 
     function escaped(text) {
         return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    // for message boxes: they detect rich text, and errors may quote what a server sent
+    function plain(text) {
+        return text ? "<span>" + escaped(text).replace(/\n/g, "<br>") + "</span>" : "";
     }
 
     function login(actor) {
@@ -181,9 +189,19 @@ Kirigami.ScrollablePage {
                 return;
             }
             page.details = details;
+            if (page.movedFrom && details.host) {
+                page.url = page.url.replace(`https://${page.movedFrom}/`, `https://${details.host}/`);
+                page.movedFrom = "";
+            }
             page.error = error;
             page.loading = false;
             page.loadClaudeResult();
+        }
+        function onForgejoHostMoved(from, error) {
+            if (!error && page.details.host === from) {
+                page.movedFrom = from;
+                Syncer.fetchDetails(page.repoId, page.number);
+            }
         }
         function onChecksLoaded(owner, name, number, checks, error) {
             if (!page.claudeRequest || Claude.key(owner, name, number) !== page.claudeKey) {
@@ -378,7 +396,7 @@ Kirigami.ScrollablePage {
             onTriggered: page.markDone()
         },
         Kirigami.Action {
-            visible: Claude.enabled && page.details.owner !== undefined
+            visible: Claude.enabled && page.claudeUsable
             enabled: !page.claudeBusy
             icon.name: "tools-wizard"
             text: page.claudeRunText
@@ -572,7 +590,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: page.error !== ""
             type: Kirigami.MessageType.Error
-            text: page.error
+            text: page.plain(page.error)
         }
 
         Kirigami.Heading {
@@ -638,14 +656,14 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: text !== ""
             type: Kirigami.MessageType.Error
-            text: page.claudeError || (page.claudeJob?.state === "error" ? i18n("Claude failed: %1", page.claudeJob.error) : "")
+            text: page.plain(page.claudeError || (page.claudeJob?.state === "error" ? i18n("Claude failed: %1", page.claudeJob.error) : ""))
         }
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             visible: text !== ""
             type: Kirigami.MessageType.Error
-            text: page.implementError
+            text: page.plain(page.implementError)
         }
 
         Kirigami.InlineMessage {
@@ -656,7 +674,7 @@ Kirigami.ScrollablePage {
                 : page.implementation.status === "waiting-user" || page.implementation.status === "waiting-quota" ? Kirigami.MessageType.Warning
                 : page.implementation.status === "done" ? Kirigami.MessageType.Positive
                 : Kirigami.MessageType.Information
-            text: page.implementation ? page.implementationText(page.implementation) : ""
+            text: page.implementation ? page.plain(page.implementationText(page.implementation)) : ""
             actions: [
                 Kirigami.Action {
                     visible: page.implementation?.status === "done"
@@ -814,7 +832,7 @@ Kirigami.ScrollablePage {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: Kirigami.Units.gridUnit
-            visible: Claude.enabled && !!page.claudeResult.text
+            visible: Claude.enabled && page.claudeUsable && !!page.claudeResult.text
 
             QQC2.TextArea {
                 id: questionField

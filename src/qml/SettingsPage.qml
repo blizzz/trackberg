@@ -17,6 +17,9 @@ FormCard.FormCardPage {
         id: moveDialog
         property string host
         property bool busy
+        // notification actions and Claude jobs still use the old address
+        readonly property bool inUse: Notifier.pendingIds.some(id => id.startsWith(host + "/"))
+            || Object.keys(Claude.jobs).some(key => key.startsWith(host + "/") && Claude.jobs[key].state !== "error")
         property string error
         function openFor(oldHost) {
             host = oldHost;
@@ -35,9 +38,7 @@ FormCard.FormCardPage {
             Kirigami.Action {
                 icon.name: "dialog-ok"
                 text: moveDialog.busy ? i18n("Checking…") : i18n("Change")
-                // pending actions and Claude jobs still use the old address
-                enabled: !moveDialog.busy && Notifier.pendingIds.length === 0
-                    && Object.values(Claude.jobs).every(job => job.state === "error") && addressField.text.trim() !== ""
+                enabled: !moveDialog.busy && !moveDialog.inUse && addressField.text.trim() !== ""
                 onTriggered: {
                     moveDialog.busy = true;
                     moveDialog.error = "";
@@ -56,6 +57,11 @@ FormCard.FormCardPage {
                 id: addressField
                 Layout.fillWidth: true
                 placeholderText: i18n("New server name, with a port if it is not 443")
+            }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: moveDialog.inUse
+                text: i18n("Trackberg is still updating notifications or waiting for Claude on this server. Try again when that is done.")
             }
             Kirigami.InlineMessage {
                 Layout.fillWidth: true

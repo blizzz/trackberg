@@ -894,11 +894,11 @@ QCoro::Task<> Syncer::doFetchForgejoDetails(Repo repo, int number)
     }
     const auto repository = info.data.toObject();
     auto map = Forgejo::detailNode(Forgejo::source(repo.host, repository), object, comments.data.toArray(), reviews, pull).toVariantMap();
-    // Claude clones without an account, so it is only offered with a repository everyone can see; a pull request also needs its commits
-    const bool isPublic = !repository.value(QStringLiteral("private")).toBool(true) && !repository.value(QStringLiteral("internal")).toBool();
-    if (isPublic && (!object.value(QStringLiteral("pull_request")).isObject() || !map.value(QStringLiteral("baseRefOid")).toString().isEmpty())) {
-        map.insert({{QStringLiteral("host"), repo.host}, {QStringLiteral("owner"), repo.owner}, {QStringLiteral("name"), repo.name}, {QStringLiteral("isPrivate"), false}});
+    if (error.isEmpty()) {
+        error = info.error;
     }
+    // Claude clones without an account
+    map.insert({{QStringLiteral("host"), repo.host}, {QStringLiteral("owner"), repo.owner}, {QStringLiteral("name"), repo.name}, {QStringLiteral("isPrivate"), !Forgejo::isPublic(repository)}});
     Q_EMIT detailsLoaded(repo.id, number, map, error);
 }
 

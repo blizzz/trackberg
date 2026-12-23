@@ -277,6 +277,16 @@ private Q_SLOTS:
         QCOMPARE(snapshot(), before);
     }
 
+    void testIsPublic()
+    {
+        QVERIFY(Forgejo::isPublic(json(R"({"private": false, "internal": false, "owner": {"visibility": "public"}})")));
+        QVERIFY(Forgejo::isPublic(json(R"({"private": false})")));
+        QVERIFY(!Forgejo::isPublic({}));
+        QVERIFY(!Forgejo::isPublic(json(R"({"private": true, "owner": {"visibility": "public"}})")));
+        QVERIFY(!Forgejo::isPublic(json(R"({"private": false, "internal": true})")));
+        QVERIFY(!Forgejo::isPublic(json(R"({"private": false, "internal": false, "owner": {"visibility": "limited"}})")));
+    }
+
     void testDetailAndUser()
     {
         const auto issue = json(R"({"number": 1, "state": "open", "body": "B", "user": {"id": 1, "login": "alice"}, "assignees": [{"id": 2, "login": "bob"}]})");

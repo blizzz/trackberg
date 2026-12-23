@@ -200,7 +200,9 @@ QCoro::Task<ClaudeClient::Reply> ClaudeClient::send(QJsonObject request)
 QCoro::Task<QString> ClaudeClient::hostError(QString host)
 {
     const auto status = co_await send({{QStringLiteral("kind"), QStringLiteral("status")}});
-    if (!status.error.isEmpty()) {
+    // the first release does not even know "status"
+    const bool unknownKind = status.failedStep == 0 && status.data.value(QStringLiteral("error")).toString() == QLatin1String("unknown kind");
+    if (!status.error.isEmpty() && !unknownKind) {
         co_return status.error;
     }
     if (!status.data.value(QStringLiteral("hosts")).isArray()) {
