@@ -414,6 +414,7 @@ private Q_SLOTS:
         const auto commit = parse("1", "o", "Commit", "https://evil.example/x");
         QCOMPARE(htmlUrl(*commit), QStringLiteral("https://codeberg.org/o/r"));
         QVERIFY(!parse("1", "../x", "Issue", ""));
+        QVERIFY(!parse("1", "a b?x#y", "Issue", ""));
         QVERIFY(!parse("0", "o", "Issue", ""));
         // null strings would violate NOT NULL and block the whole host
         const auto untitled = fromForgejo(QStringLiteral("codeberg.org"), QJsonDocument::fromJson(R"({"id":1,"repository":{"name":"r","owner":{"login":"o"}},"subject":{"title":null}})").object());

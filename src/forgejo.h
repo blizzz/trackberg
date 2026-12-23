@@ -21,6 +21,9 @@ struct RepoRef {
     QString name;
 };
 
+// letters, digits and ._- as in owners, repositories and logins
+bool validName(const QString &name);
+
 // "owner/name" is GitHub, otherwise an https URL of a repository (or a page below it)
 std::optional<RepoRef> parseRepo(const QString &input);
 // the form parseRepo() reads back: "owner/name" or an URL

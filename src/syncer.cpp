@@ -5,6 +5,7 @@
 #include "inbox.h"
 
 #include <KLocalizedString>
+#include <QDeadlineTimer>
 #include <QJsonArray>
 #include <QSettings>
 #include <QSqlDatabase>
@@ -903,7 +904,10 @@ QCoro::Task<> Syncer::doFetchForgejoDetails(Repo repo, int number)
         error = info.error;
     }
     // Claude clones public repositories without an account, for others the changed files travel with the request
-    map.insert({{QStringLiteral("host"), repo.host}, {QStringLiteral("owner"), repo.owner}, {QStringLiteral("name"), repo.name}, {QStringLiteral("isPrivate"), !Forgejo::isPublic(repository)}});
+    map.insert({{QStringLiteral("host"), repo.host}, {QStringLiteral("owner"), repo.owner}, {QStringLiteral("name"), repo.name}});
+    if (info.error.isEmpty()) {
+        map.insert(QStringLiteral("isPrivate"), !Forgejo::isPublic(repository));
+    }
     Q_EMIT detailsLoaded(repo.id, number, map, error);
 }
 
@@ -947,18 +951,34 @@ QCoro::Task<> Syncer::doFetchForgejoPrFiles(QString host, QString owner, QString
 {
     const QString key = ClaudeCore::ownerKey(host, owner);
     const QStringList base{QStringLiteral("repos"), owner, name};
+    const auto fail = [&](const QString &error) {
+        Q_EMIT prFilesLoaded(key, name, number, headOid, {}, false, error);
+    };
+    // up to 200 requests one after another
+    const QDeadlineTimer deadline(std::chrono::minutes(5));
+    const auto pull = co_await m_forgejo.get(host, base + QStringList{QStringLiteral("pulls"), QString::number(number)}, {}, true);
+    if (!pull.error.isEmpty()) {
+        fail(pull.error);
+        co_return;
+    }
+    // the file list is always the current one, the contents would be from the older commits
+    const auto current = pull.data.toObject();
+    if (current.value(QStringLiteral("head")).toObject().value(QStringLiteral("sha")).toString() != headOid || current.value(QStringLiteral("merge_base")).toString() != baseOid) {
+        fail(i18n("The pull request has changed since this page was opened. Open it again."));
+        co_return;
+    }
     QList<Forgejo::ChangedFile> files;
     bool truncated = false;
     for (int page = 1;; ++page) {
         const auto list = co_await m_forgejo.get(host, base + QStringList{QStringLiteral("pulls"), QString::number(number), QStringLiteral("files")},
                                                  {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}}, true);
         if (!list.error.isEmpty()) {
-            Q_EMIT prFilesLoaded(key, name, number, {}, false, list.error);
+            fail(list.error);
             co_return;
         }
         const auto entries = list.data.toArray();
-        for (const auto &v : entries) {
-            files << Forgejo::changedFile(v.toObject());
+        for (qsizetype i = 0; i < entries.size() && files.size() <= maxPrFiles; ++i) {
+            files << Forgejo::changedFile(entries.at(i).toObject());
         }
         if (files.size() > maxPrFiles || (list.hasNext && page == maxPrFiles)) {
             truncated = true;
@@ -978,9 +998,13 @@ QCoro::Task<> Syncer::doFetchForgejoPrFiles(QString host, QString owner, QString
             if (path.isEmpty()) {
                 continue;
             }
+            if (deadline.hasExpired()) {
+                fail(i18n("%1 answers too slowly to fetch the changed files", host));
+                co_return;
+            }
             const auto reply = co_await m_forgejo.get(host, base + QStringList{QStringLiteral("contents")} + path.split(QLatin1Char('/')), {{QStringLiteral("ref"), oid}}, true);
             if (!reply.error.isEmpty() && !reply.tooLarge) {
-                Q_EMIT prFilesLoaded(key, name, number, {}, false, reply.error);
+                fail(reply.error);
                 co_return;
             }
             const auto text = Forgejo::fileText(reply.data.toObject());
@@ -1003,11 +1027,14 @@ QCoro::Task<> Syncer::doFetchForgejoPrFiles(QString host, QString owner, QString
             truncated = true;
             break;
         }
-        if (!skip) {
+        if (skip) {
+            // without contents: Claude is told that it is missing
+            result << QVariantMap{{QStringLiteral("path"), file.head.isEmpty() ? file.base : file.head}};
+        } else {
             result << sides;
         }
     }
-    Q_EMIT prFilesLoaded(key, name, number, result, truncated, {});
+    Q_EMIT prFilesLoaded(key, name, number, headOid, result, truncated, {});
 }
 
 QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid)
@@ -1024,7 +1051,7 @@ QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QS
                                               vars, true, true);
     const auto files = list.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("pullRequest")).toObject().value(QStringLiteral("files")).toObject();
     if (!list.error.isEmpty() || files.isEmpty()) {
-        Q_EMIT prFilesLoaded(owner, name, number, {}, false, list.error.isEmpty() ? i18n("Not found on GitHub") : list.error);
+        Q_EMIT prFilesLoaded(owner, name, number, headOid, {}, false, list.error.isEmpty() ? i18n("Not found on GitHub") : list.error);
         co_return;
     }
     const auto nodes = files.value(QStringLiteral("nodes")).toArray().toVariantList();
@@ -1047,7 +1074,7 @@ QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QS
         const auto reply = co_await m_client.query(QStringLiteral("query(%1) { repository(owner: $owner, name: $name) { %2 } }").arg(declarations.join(QStringLiteral(", ")), aliases.join(QLatin1Char(' '))),
                                                    blobVars, true, true);
         if (!reply.error.isEmpty()) {
-            Q_EMIT prFilesLoaded(owner, name, number, {}, false, reply.error);
+            Q_EMIT prFilesLoaded(owner, name, number, headOid, {}, false, reply.error);
             co_return;
         }
         const auto repository = reply.data.value(QStringLiteral("repository")).toObject();
@@ -1074,12 +1101,14 @@ QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QS
                 truncated = true;
                 break;
             }
-            if (!skip) {
-                result << file;
+            if (skip) {
+                // without contents: Claude is told that it is missing
+                file.remove(QStringLiteral("base"));
             }
+            result << file;
         }
     }
-    Q_EMIT prFilesLoaded(owner, name, number, result, truncated, {});
+    Q_EMIT prFilesLoaded(owner, name, number, headOid, result, truncated, {});
 }
 
 void Syncer::fetchChecks(const QString &host, const QString &owner, const QString &name, int number, const QString &headOid)
@@ -1100,7 +1129,7 @@ QCoro::Task<> Syncer::doFetchForgejoChecks(QString host, QString owner, QString 
         const auto reply = co_await m_forgejo.get(host, {QStringLiteral("repos"), owner, name, QStringLiteral("commits"), headOid, QStringLiteral("status")},
                                                   {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}}, true);
         if (!reply.error.isEmpty()) {
-            Q_EMIT checksLoaded(key, name, number, {}, reply.error);
+            Q_EMIT checksLoaded(key, name, number, headOid, {}, reply.error);
             co_return;
         }
         const auto entries = reply.data.toObject().value(QStringLiteral("statuses")).toArray();
@@ -1111,7 +1140,7 @@ QCoro::Task<> Syncer::doFetchForgejoChecks(QString host, QString owner, QString 
             break;
         }
     }
-    Q_EMIT checksLoaded(key, name, number, Forgejo::checks(statuses).toVariantList(), {});
+    Q_EMIT checksLoaded(key, name, number, headOid, Forgejo::checks(statuses).toVariantList(), {});
 }
 
 QCoro::Task<> Syncer::doFetchChecks(QString owner, QString name, int number, QString headOid)
@@ -1123,7 +1152,7 @@ QCoro::Task<> Syncer::doFetchChecks(QString owner, QString name, int number, QSt
                        " ... on StatusContext { context state description } } } } } } } }"),
         {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("head"), headOid}}, true, true);
     if (!reply.error.isEmpty()) {
-        Q_EMIT checksLoaded(owner, name, number, {}, reply.error);
+        Q_EMIT checksLoaded(owner, name, number, headOid, {}, reply.error);
         co_return;
     }
     const auto commit = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("object")).toObject();
@@ -1149,7 +1178,7 @@ QCoro::Task<> Syncer::doFetchChecks(QString owner, QString name, int number, QSt
                               {QStringLiteral("result"), conclusion.isEmpty() ? node.value(QStringLiteral("status")).toString() : conclusion},
                               {QStringLiteral("annotations"), annotations}};
     }
-    Q_EMIT checksLoaded(owner, name, number, checks, {});
+    Q_EMIT checksLoaded(owner, name, number, headOid, checks, {});
 }
 
 void Syncer::fetchUser(const QString &login)

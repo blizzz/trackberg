@@ -29,6 +29,12 @@ struct File {
     std::optional<QString> head;
 };
 
+// binary, not UTF-8, too large or no regular file: only the path is known
+inline bool isOmitted(const File &file)
+{
+    return !file.base && !file.head;
+}
+
 struct Annotation {
     QString path;
     int line = 0;

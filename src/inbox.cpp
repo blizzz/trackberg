@@ -315,7 +315,8 @@ std::optional<Inbox::Thread> Inbox::fromForgejo(const QString &host, const QJson
     t.owner = repository.value(QStringLiteral("owner")).toObject().value(QStringLiteral("login")).toString();
     t.repo = repository.value(QStringLiteral("name")).toString();
     // the names end up in addresses
-    if (id <= 0 || t.owner.size() > 255 || t.repo.size() > 255 || !Forgejo::apiUrl(host, {QStringLiteral("repos"), t.owner, t.repo}).isValid()) {
+    if (id <= 0 || t.owner.size() > 255 || t.repo.size() > 255 || !Forgejo::validName(t.owner) || !Forgejo::validName(t.repo)
+        || !Forgejo::apiUrl(host, {QStringLiteral("repos"), t.owner, t.repo}).isValid()) {
         return {};
     }
     t.type = subject.value(QStringLiteral("type")).toString(QStringLiteral("")).left(100);

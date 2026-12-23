@@ -47,7 +47,7 @@ const auto fullAccessNote = QStringLiteral(
     "Run containers with --rm and stop and remove every container and background process you started before you give your final answer.");
 
 const auto ciLine = QStringLiteral(
-    "request.md ends with the CI check results for the pull request's head commit; take failing checks into account. "
+    "request.md also holds the CI check results for the pull request's head commit; take failing checks into account. "
     "Checks still pending or from an older commit may change.");
 
 struct Run {
@@ -424,7 +424,8 @@ Reference prepareReference(const QString &owner, const QString &repo, const Requ
     }
     const QString target = QStringLiteral("refs/trackberg/reference");
     QStringList candidates;
-    if (!r.baseRef.isEmpty()) {
+    // GitHub must not learn branch names of private repositories elsewhere
+    if (!r.baseRef.isEmpty() && (!r.isPrivate || r.host == Forgejo::github)) {
         candidates << r.baseRef;
     }
     candidates << QString();
@@ -473,20 +474,40 @@ Prepared preparePrivate(const Request &r, const QString &tmp)
     QDir().mkpath(src);
     const QStringList identity{QStringLiteral("-c"), QStringLiteral("user.name=trackberg"), QStringLiteral("-c"), QStringLiteral("user.email=trackberg@localhost")};
     const QStringList commit = identity + QStringList{QStringLiteral("commit"), QStringLiteral("--quiet"), QStringLiteral("--allow-empty"), QStringLiteral("-m")};
+    const QStringList add{QStringLiteral("add"), QStringLiteral("-A"), QStringLiteral("-f")};
     git({QStringLiteral("init"), QStringLiteral("--quiet")}, src);
+    // together with "add -f": the pull request's own .gitattributes and .gitignore must not hide changes
+    writeFile(src + QStringLiteral("/.git/info/attributes"), QStringLiteral("* diff -text -ident !filter !working-tree-encoding\n"));
     for (const auto &f : r.files) {
         if (f.base) {
             writeFile(src + QLatin1Char('/') + f.path, *f.base);
         }
     }
-    git({QStringLiteral("add"), QStringLiteral("-A")}, src);
-    git(commit + QStringList{QStringLiteral("base")}, src);
-    for (const auto &f : r.files) {
-        f.head ? writeFile(src + QLatin1Char('/') + f.path, *f.head) : void(QFile::remove(src + QLatin1Char('/') + f.path));
+    auto run = git(add, src);
+    if (run.ok) {
+        run = git(commit + QStringList{QStringLiteral("base")}, src);
     }
-    git({QStringLiteral("add"), QStringLiteral("-A")}, src);
-    git(commit + QStringList{QStringLiteral("head")}, src);
-    p.diff = QString::fromUtf8(git({QStringLiteral("diff"), QStringLiteral("HEAD~1"), QStringLiteral("HEAD")}, src).out);
+    // all removals first, a directory may have become a file or the reverse
+    for (const auto &f : r.files) {
+        if (!f.head && QFile::remove(src + QLatin1Char('/') + f.path)) {
+            QDir(src).rmpath(QFileInfo(f.path).path());
+        }
+    }
+    for (const auto &f : r.files) {
+        if (f.head) {
+            writeFile(src + QLatin1Char('/') + f.path, *f.head);
+        }
+    }
+    for (const auto &args : {add, commit + QStringList{QStringLiteral("head")}, QStringList{QStringLiteral("diff"), QStringLiteral("HEAD~1"), QStringLiteral("HEAD")}}) {
+        if (run.ok) {
+            run = git(args, src);
+        }
+    }
+    if (!run.ok) {
+        p.error = run.error;
+        return p;
+    }
+    p.diff = QString::fromUtf8(run.out);
     QDir(src + QStringLiteral("/.git")).removeRecursively();
     p.hasSource = true;
     return p;
@@ -508,6 +529,23 @@ QString instructions(const Request &r)
     return r.instructions.trimmed().isEmpty() ? defaultInstructions(r.kind) : r.instructions;
 }
 
+QString diffLine(const Prepared &p)
+{
+    return p.diff.isEmpty() ? QStringLiteral("There is no pr.diff: no changes could be provided.") : QStringLiteral("pr.diff holds the changes.");
+}
+
+QStringList missingLines(const Request &r)
+{
+    QStringList lines;
+    if (r.filesTruncated) {
+        lines << QStringLiteral("The pull request changes more files than were provided; say so in your answer.");
+    }
+    if (std::any_of(r.files.cbegin(), r.files.cend(), isOmitted)) {
+        lines << QStringLiteral("request.md lists changed files whose contents could not be provided; say in your answer that you did not see them.");
+    }
+    return lines;
+}
+
 QString prompt(const Request &r, const Prepared &p)
 {
     const QString type = r.kind == QLatin1String("review") ? QStringLiteral("pull request") : QStringLiteral("issue");
@@ -518,7 +556,7 @@ QString prompt(const Request &r, const Prepared &p)
         const bool pr = r.kind == QLatin1String("review");
         lines << QStringLiteral("You earlier %1 %2. conversation.md holds that answer and the follow-up questions and answers so far.")
                      .arg(pr ? QStringLiteral("reviewed") : QStringLiteral("analysed"), item);
-        lines << (pr ? QStringLiteral("request.md holds its title, description, comments and reviews; pr.diff holds the changes.")
+        lines << (pr ? QStringLiteral("request.md holds its title, description, comments and reviews. ") + diffLine(p)
                      : QStringLiteral("request.md holds its title, description and comments."));
         if (p.hasSource) {
             lines << (!pr ? QStringLiteral("src/ holds the repository at its default branch.")
@@ -538,6 +576,7 @@ QString prompt(const Request &r, const Prepared &p)
         if (r.checks || !r.checksError.isEmpty()) {
             lines << ciLine;
         }
+        lines << missingLines(r);
         if (!r.instructions.isEmpty()) {
             lines << QStringLiteral("Your earlier answer followed these instructions from the Trackberg user:") << r.instructions;
         }
@@ -546,7 +585,7 @@ QString prompt(const Request &r, const Prepared &p)
         return lines.join(QLatin1Char('\n'));
     }
     if (r.kind == QLatin1String("review")) {
-        lines << QStringLiteral("Review %1. request.md holds its title, description, comments and reviews; pr.diff holds the changes.").arg(item);
+        lines << QStringLiteral("Review %1. request.md holds its title, description, comments and reviews. ").arg(item) + diffLine(p);
         if (p.hasSource) {
             lines << (r.isPrivate ? QStringLiteral("src/ holds only the files changed by the pull request, at its head. The rest of the repository is not available.")
                                   : QStringLiteral("src/ holds the repository at the pull request's head; use it for context."));
@@ -557,9 +596,7 @@ QString prompt(const Request &r, const Prepared &p)
         if (r.checks || !r.checksError.isEmpty()) {
             lines << ciLine;
         }
-        if (r.filesTruncated) {
-            lines << QStringLiteral("The pull request changes more files than were provided; say so in the review.");
-        }
+        lines << missingLines(r);
     } else {
         lines << QStringLiteral("Analyse %1. request.md holds its title, description and comments.").arg(item);
         if (p.hasSource) {
@@ -659,7 +696,15 @@ QJsonObject analyse(const Request &r)
         p.referenceRepoLines << refs.back().line;
         QTextStream(stderr) << refs.back().line << Qt::endl;
     }
-    const QString request = describe(r);
+    QString request = describe(r);
+    if (std::any_of(r.files.cbegin(), r.files.cend(), isOmitted)) {
+        request += QStringLiteral("\n## Changed files whose contents are missing here (binary, not UTF-8, too large or no regular file)\n\n");
+        for (const auto &f : r.files) {
+            if (isOmitted(f)) {
+                request += QStringLiteral("- ") + QString(f.path).replace(QLatin1Char('\n'), QLatin1Char(' ')) + QLatin1Char('\n');
+            }
+        }
+    }
     writeFile(tmp.path() + QStringLiteral("/request.md"), request);
     if (!p.diff.isEmpty()) {
         writeFile(tmp.path() + QStringLiteral("/pr.diff"), p.diff);
@@ -1323,7 +1368,7 @@ QJsonObject implementStatus()
             jobs << jobJson(*job);
         }
     }
-    return {{QStringLiteral("ok"), true}, {QStringLiteral("fullAccess"), fullAccess()}, {QStringLiteral("hosts"), QJsonArray::fromStringList(allowedHosts())},
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("fullAccess"), fullAccess()}, {QStringLiteral("hosts"), QJsonArray::fromStringList(allowedHosts())}, {QStringLiteral("privateHosts"), true},
             {QStringLiteral("jobs"), jobs}};
 }
 

@@ -31,7 +31,7 @@ Kirigami.ScrollablePage {
     property var localImages: ({})
     readonly property bool isPr: details.reviews !== undefined
     readonly property bool onGithub: (details.host ?? "github.com") === "github.com"
-    readonly property bool claudeUsable: details.owner !== undefined && (onGithub || !isPr || !!details.baseRefOid)
+    readonly property bool claudeUsable: details.owner !== undefined && (onGithub || (details.isPrivate !== undefined && (!isPr || !!details.baseRefOid)))
     property string movedFrom
     // as Claude keeps results and jobs
     readonly property string claudeOwner: !details.owner ? "" : onGithub ? details.owner : details.host + "/" + details.owner
@@ -199,11 +199,13 @@ Kirigami.ScrollablePage {
         function onForgejoHostMoved(from, error) {
             if (!error && page.details.host === from) {
                 page.movedFrom = from;
+                page.claudeRequest = null;
+                page.preparingClaude = false;
                 Syncer.fetchDetails(page.repoId, page.number);
             }
         }
-        function onChecksLoaded(owner, name, number, checks, error) {
-            if (!page.claudeRequest || Claude.key(owner, name, number) !== page.claudeKey) {
+        function onChecksLoaded(owner, name, number, headOid, checks, error) {
+            if (page.claudeRequest?.headOid !== headOid || Claude.key(owner, name, number) !== page.claudeKey) {
                 return;
             }
             const request = page.claudeRequest;
@@ -216,8 +218,12 @@ Kirigami.ScrollablePage {
             page.preparingClaude = false;
             page.continueClaude(request);
         }
-        function onPrFilesLoaded(owner, name, number, files, truncated, error) {
-            if (!page.claudeRequest || Claude.key(owner, name, number) !== page.claudeKey) {
+        function onPrFilesLoaded(owner, name, number, headOid, files, truncated, error) {
+            if (page.claudeRequest?.headOid !== headOid || Claude.key(owner, name, number) !== page.claudeKey) {
+                return;
+            }
+            // left over from an earlier page, this request still waits for its CI results
+            if (headOid && page.claudeRequest.checks === undefined && page.claudeRequest.checksError === undefined) {
                 return;
             }
             page.preparingClaude = false;

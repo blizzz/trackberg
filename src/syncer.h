@@ -81,8 +81,8 @@ Q_SIGNALS:
     void inboxItemsFetched();
     void userLoaded(const QString &login, const QVariantMap &user, const QString &error);
     // `owner` is "host/owner" outside GitHub, also in checksLoaded()
-    void prFilesLoaded(const QString &owner, const QString &name, int number, const QVariantList &files, bool truncated, const QString &error);
-    void checksLoaded(const QString &owner, const QString &name, int number, const QVariantList &checks, const QString &error);
+    void prFilesLoaded(const QString &owner, const QString &name, int number, const QString &headOid, const QVariantList &files, bool truncated, const QString &error);
+    void checksLoaded(const QString &owner, const QString &name, int number, const QString &headOid, const QVariantList &checks, const QString &error);
 
 private:
     struct Repo {

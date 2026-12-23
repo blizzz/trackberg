@@ -93,7 +93,7 @@ private:
 
     QCoro::Task<Reply> send(QJsonObject request);
     // why the service cannot work on repositories of `host`, empty when it can
-    QCoro::Task<QString> hostError(QString host);
+    QCoro::Task<QString> hostError(QString host, bool isPrivate);
     QCoro::Task<> work();
     QCoro::Task<> doCheck();
     void setJob(const QString &key, const QString &state, const QString &error = {});

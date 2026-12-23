@@ -197,7 +197,7 @@ QCoro::Task<ClaudeClient::Reply> ClaudeClient::send(QJsonObject request)
     co_return Reply{reply, {}, 0};
 }
 
-QCoro::Task<QString> ClaudeClient::hostError(QString host)
+QCoro::Task<QString> ClaudeClient::hostError(QString host, bool isPrivate)
 {
     const auto status = co_await send({{QStringLiteral("kind"), QStringLiteral("status")}});
     // the first release does not even know "status"
@@ -207,6 +207,9 @@ QCoro::Task<QString> ClaudeClient::hostError(QString host)
     }
     if (!status.data.value(QStringLiteral("hosts")).isArray()) {
         co_return i18n("The Claude account runs an older trackberg-claude that only knows GitHub. Update it there.");
+    }
+    if (isPrivate && !status.data.value(QStringLiteral("privateHosts")).toBool()) {
+        co_return i18n("The Claude account runs an older trackberg-claude that knows private repositories only on GitHub. Update it there.");
     }
     if (!status.data.value(QStringLiteral("hosts")).toArray().contains(host)) {
         co_return i18n("The Claude account does not allow %1 yet. Add it to AllowedHosts in ~/.config/trackberg-claude.conf of %2.", host, account());
@@ -227,7 +230,7 @@ QCoro::Task<> ClaudeClient::work()
         setJob(k, QStringLiteral("running"));
         if (!host.isEmpty()) {
             // an older service would ignore the host and take the repository of the same name on GitHub
-            const QString error = co_await hostError(host);
+            const QString error = co_await hostError(host, request.value(QStringLiteral("isPrivate")).toBool());
             if (!error.isEmpty()) {
                 setJob(k, QStringLiteral("error"), error);
                 continue;

@@ -16,12 +16,6 @@ namespace
 {
 const auto namePattern = QStringLiteral("[A-Za-z0-9_.-]+");
 
-bool validName(const QString &name)
-{
-    static const QRegularExpression re(QRegularExpression::anchoredPattern(namePattern));
-    return re.match(name).hasMatch() && name != QLatin1String(".") && name != QLatin1String("..");
-}
-
 QJsonObject nodes(QJsonArray entries, const QString &dateField)
 {
     QList<QJsonValue> sorted(entries.cbegin(), entries.cend());
@@ -48,6 +42,12 @@ QString Forgejo::normalizeHost(const QString &input)
         return m.captured(1);
     }
     return port.toInt() > 0 && port.toInt() <= 65535 ? m.captured(1) + QLatin1Char(':') + QString::number(port.toInt()) : QString();
+}
+
+bool Forgejo::validName(const QString &name)
+{
+    static const QRegularExpression re(QRegularExpression::anchoredPattern(namePattern));
+    return re.match(name).hasMatch() && name != QLatin1String(".") && name != QLatin1String("..");
 }
 
 std::optional<Forgejo::RepoRef> Forgejo::parseRepo(const QString &input)
