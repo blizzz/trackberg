@@ -4,8 +4,11 @@
 #include <QSqlDatabase>
 #include <QString>
 
+#include <limits>
+
 namespace Database
 {
 bool open(const QString &path);
-bool migrate(QSqlDatabase db);
+// upTo stops at an older schema version (tests)
+bool migrate(QSqlDatabase db, int upTo = std::numeric_limits<int>::max());
 }

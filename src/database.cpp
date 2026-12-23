@@ -2,6 +2,7 @@
 #include "database.h"
 
 #include <QDebug>
+#include <QScopeGuard>
 #include <QSqlError>
 #include <QSqlQuery>
 
@@ -29,7 +30,7 @@ const char *const schemaV1[] = {
 };
 }
 
-bool Database::migrate(QSqlDatabase db)
+bool Database::migrate(QSqlDatabase db, int upTo)
 {
     const QList<QList<const char *>> steps{
         QList<const char *>(std::begin(schemaV1), std::end(schemaV1)),
@@ -100,13 +101,38 @@ bool Database::migrate(QSqlDatabase db)
             " WHERE d.repo_id = participation.repo_id AND d.number = participation.number AND d.login = participation.login"
             " AND d.at = participation.at AND d.kind = 'DISMISSED')",
         },
+        {
+            "CREATE TABLE repos_new (id INTEGER PRIMARY KEY, host TEXT NOT NULL DEFAULT 'github.com', owner TEXT NOT NULL, name TEXT NOT NULL,"
+            " last_sync INTEGER, last_error TEXT, issue_total INTEGER, pr_total INTEGER, drafts_done INTEGER NOT NULL DEFAULT 0,"
+            " UNIQUE(host, owner, name) ON CONFLICT IGNORE)",
+            "INSERT INTO repos_new (id, owner, name, last_sync, last_error, issue_total, pr_total, drafts_done)"
+            " SELECT id, owner, name, last_sync, last_error, issue_total, pr_total, drafts_done FROM repos",
+            "DROP TABLE repos",
+            "ALTER TABLE repos_new RENAME TO repos",
+        },
     };
 
     QSqlQuery q(db);
-    q.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
-    q.exec(QStringLiteral("PRAGMA user_version"));
-    const int version = q.next() ? q.value(0).toInt() : 0;
-    for (int v = version; v < steps.size(); ++v) {
+    const auto pragma = [&q](const char *name) {
+        const int value = q.exec(QStringLiteral("PRAGMA %1").arg(QLatin1String(name))) && q.next() ? q.value(0).toInt() : -1;
+        q.finish();
+        return value;
+    };
+    // off while migrating: dropping a table that is being rebuilt would delete everything that references it
+    q.exec(QStringLiteral("PRAGMA foreign_keys = OFF"));
+    const auto restoreForeignKeys = qScopeGuard([&q] {
+        q.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+    });
+    if (pragma("foreign_keys") != 0) {
+        qWarning() << "Cannot disable foreign keys for the migration";
+        return false;
+    }
+    const int version = pragma("user_version");
+    if (version < 0) {
+        qWarning() << "Cannot read the schema version";
+        return false;
+    }
+    for (int v = version; v < std::min<qsizetype>(steps.size(), upTo); ++v) {
         db.transaction();
         for (const char *stmt : steps[v]) {
             if (!q.exec(QString::fromLatin1(stmt))) {
@@ -115,8 +141,15 @@ bool Database::migrate(QSqlDatabase db)
                 return false;
             }
         }
+        if (!q.exec(QStringLiteral("PRAGMA foreign_key_check")) || q.next()) {
+            qWarning() << "Migration to schema" << v + 1 << "would break references" << q.value(0).toString() << q.lastError().text();
+            q.finish();
+            db.rollback();
+            return false;
+        }
         q.exec(QStringLiteral("PRAGMA user_version = %1").arg(v + 1));
         if (!db.commit()) {
+            db.rollback();
             return false;
         }
     }

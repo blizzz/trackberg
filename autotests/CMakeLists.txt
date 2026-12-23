@@ -22,3 +22,7 @@ add_test(NAME synctest COMMAND synctest)
 add_executable(implementtest implementtest.cpp)
 target_link_libraries(implementtest PRIVATE trackbergcore Qt6::Test)
 add_test(NAME implementtest COMMAND implementtest)
+
+add_executable(databasetest databasetest.cpp)
+target_link_libraries(databasetest PRIVATE trackbergcore Qt6::Test)
+add_test(NAME databasetest COMMAND databasetest)
