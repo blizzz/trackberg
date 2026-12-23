@@ -285,8 +285,10 @@ private Q_SLOTS:
         QVERIFY(Database::migrate(db));
         QSqlQuery q;
         QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1, 'nextcloud', 'server')")));
+        // same name on another host: never matched to GitHub notifications
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, host, owner, name) VALUES (2, 'codeberg.org', 'nextcloud', 'server'), (3, 'codeberg.org', 'other', 'repo')")));
         QVERIFY(q.exec(QStringLiteral("INSERT INTO buckets (id, name) VALUES (1, 'b')")));
-        QVERIFY(q.exec(QStringLiteral("INSERT INTO bucket_repos VALUES (1, 1)")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO bucket_repos VALUES (1, 1), (1, 2), (1, 3)")));
         QVERIFY(q.exec(QStringLiteral("INSERT INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at)"
                                       " VALUES (1, 5, 1, 'alice', 0, 1, 2, 2, 2), (1, 6, 0, 'bob', 1, 1, NULL, NULL, 1)")));
         QVERIFY(q.exec(QStringLiteral("INSERT INTO item_labels VALUES (1, 5, 'a'), (1, 5, 'b')")));

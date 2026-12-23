@@ -337,7 +337,7 @@ void ClaudeClient::setImplementMaxRounds(int rounds)
 int ClaudeClient::repoId(const QString &owner, const QString &repo)
 {
     QSqlQuery q;
-    q.prepare(QStringLiteral("SELECT id FROM repos WHERE owner = ? COLLATE NOCASE AND name = ? COLLATE NOCASE"));
+    q.prepare(QStringLiteral("SELECT id FROM repos WHERE host = 'github.com' AND owner = ? COLLATE NOCASE AND name = ? COLLATE NOCASE"));
     q.addBindValue(owner);
     q.addBindValue(repo);
     return q.exec() && q.next() ? q.value(0).toInt() : -1;

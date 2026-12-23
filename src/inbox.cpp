@@ -433,7 +433,7 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
                                " n.unread, s.updated_at"
                                " FROM notifications n"
                                " JOIN notifications_seen s ON s.thread_id = n.thread_id"
-                               " LEFT JOIN repos r ON r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
+                               " LEFT JOIN repos r ON r.host = 'github.com' AND r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
                                " AND r.id IN (SELECT repo_id FROM bucket_repos)"
                                " LEFT JOIN items i ON i.repo_id = r.id AND i.number = n.number"
                                " WHERE NOT EXISTS (SELECT 1 FROM notifications_done d WHERE d.thread_id = n.thread_id AND d.updated_at >= s.updated_at)"
