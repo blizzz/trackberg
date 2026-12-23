@@ -15,11 +15,16 @@ InboxModel::InboxModel(QObject *parent)
     m_loadTimer.start();
 }
 
+QList<Inbox::Thread> InboxModel::loadThreads() const
+{
+    return Inbox::load(QSqlDatabase::database());
+}
+
 void InboxModel::reload()
 {
     const auto scope = Stats::filterFromVariant(m_repoIds, m_filter);
     m_all.clear();
-    auto threads = Inbox::load(QSqlDatabase::database());
+    auto threads = loadThreads();
     Inbox::enrich(threads);
     Inbox::categorize(threads, Stats::people(QSqlDatabase::database()));
     for (const auto &t : threads) {
@@ -122,7 +127,11 @@ void InboxModel::setSearchText(const QString &text)
 
 QString InboxModel::errorText(const QString &query)
 {
-    const auto q = Inbox::parse(query);
+    return errorText(Inbox::parse(query));
+}
+
+QString InboxModel::errorText(const Inbox::Query &q)
+{
     switch (q.error) {
     case Inbox::Query::NoError:
         return {};
@@ -233,6 +242,8 @@ QVariant InboxModel::data(const QModelIndex &index, int role) const
         return t.unread;
     case HostRole:
         return t.host;
+    case OpensInAppRole:
+        return (t.type == QLatin1String("PullRequest") || t.type == QLatin1String("Issue")) && t.repoId > 0 && t.number > 0;
     }
     return {};
 }
@@ -257,5 +268,6 @@ QHash<int, QByteArray> InboxModel::roleNames() const
         {UrlRole, "url"},
         {UnreadRole, "unread"},
         {HostRole, "host"},
+        {OpensInAppRole, "opensInApp"},
     };
 }

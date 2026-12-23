@@ -6,6 +6,10 @@ All notable changes to Trackberg are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Search across all buckets and notifications (sidebar, Ctrl+K): title, number, author or the inbox filter syntax, with buttons for issues, pull requests and items with a notification. Every word has to match. It uses the data Trackberg has stored, so descriptions and comments are not searched.
+
 ### Changed
 
 - Settings open as a short overview with the status of each section; buckets, views, inbox filters, accounts and Claude Code have their own pages. Implementation stages are a list, each edited on its own page, and Claude's options only show when it is enabled.

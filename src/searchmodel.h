@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "inboxmodel.h"
+
+// everything Trackberg knows locally: items of all buckets and notifications; `repoIds`, `filter` and `query` are not used
+class SearchModel : public InboxModel
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged)
+    Q_PROPERTY(QString textError READ textError NOTIFY textChanged)
+    // both or neither: any type
+    Q_PROPERTY(bool issues MEMBER m_issues NOTIFY typesChanged)
+    Q_PROPERTY(bool pullRequests MEMBER m_pullRequests NOTIFY typesChanged)
+    Q_PROPERTY(bool notificationsOnly MEMBER m_notificationsOnly NOTIFY typesChanged)
+
+public:
+    explicit SearchModel(QObject *parent = nullptr);
+
+    QString text() const;
+    void setText(const QString &text);
+    QString textError() const;
+
+Q_SIGNALS:
+    void textChanged();
+    void typesChanged();
+
+protected:
+    QList<Inbox::Thread> loadThreads() const override;
+    void apply() override;
+
+private:
+    QString m_text;
+    QString m_textError;
+    bool m_issues = false;
+    bool m_pullRequests = false;
+    bool m_notificationsOnly = false;
+};

@@ -51,9 +51,13 @@ struct Query {
     QList<QList<Term>> alternatives;
     Error error = NoError;
     QString errorArg;
+    // global search: every free word has to match (title, author or number)
+    bool search = false;
 };
 
 Query parse(const QString &text);
+// as parse(), but an unknown qualifier is a free word: titles like "fix(files): …" have to be searchable
+Query parseSearch(const QString &text);
 bool matches(const Thread &thread, const Query &query);
 // author:, from:, label: or is:open/draft/closed/merged need the synced or fetched item
 bool usesItemData(const Query &query);
@@ -106,4 +110,6 @@ bool removeHost(const QSqlDatabase &db, const QString &host);
 // hidden by load() until GitHub reports newer activity on the thread
 bool markDone(const QSqlDatabase &db, const QStringList &threadIds);
 QList<Thread> load(const QSqlDatabase &db);
+// all items of the buckets, newest activity first, each merged with its notification (`id` is empty without one), and all other listed notifications
+QList<Thread> loadEverything(const QSqlDatabase &db);
 }

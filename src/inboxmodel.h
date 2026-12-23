@@ -40,6 +40,7 @@ public:
         UrlRole,
         UnreadRole,
         HostRole,
+        OpensInAppRole,
     };
 
     explicit InboxModel(QObject *parent = nullptr);
@@ -63,6 +64,7 @@ public:
     Q_INVOKABLE QVariantList missingItems() const;
     // translated parse error of a query, empty if valid
     static QString errorText(const QString &query);
+    static QString errorText(const Inbox::Query &query);
 
 Q_SIGNALS:
     void inputChanged();
@@ -70,17 +72,20 @@ Q_SIGNALS:
     void loaded();
     void applied();
 
-private:
-    void apply();
+protected:
+    virtual QList<Inbox::Thread> loadThreads() const;
+    virtual void apply();
 
+    Inbox::Query m_search;
+    QList<Inbox::Thread> m_all;
+    QList<Inbox::Thread> m_threads;
+
+private:
     QVariantList m_repoIds;
     QVariantMap m_filter;
     QString m_query;
     QString m_searchText;
     Inbox::Query m_saved;
-    Inbox::Query m_search;
-    QList<Inbox::Thread> m_all;
-    QList<Inbox::Thread> m_threads;
     int m_unchecked = 0;
     QTimer m_loadTimer;
 };

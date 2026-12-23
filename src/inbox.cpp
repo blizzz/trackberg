@@ -112,10 +112,22 @@ bool termMatches(const Inbox::Thread &t, const Inbox::Term &term)
     return t.title.contains(v, Qt::CaseInsensitive);
 }
 
-bool alternativeMatches(const Inbox::Thread &t, const QList<Inbox::Term> &terms)
+bool wordMatches(const Inbox::Thread &t, const QString &word)
+{
+    return t.title.contains(word, Qt::CaseInsensitive) || t.author.contains(word, Qt::CaseInsensitive)
+        || (t.number > 0 && QString::number(t.number) == (word.startsWith(QLatin1Char('#')) ? word.mid(1) : word));
+}
+
+bool alternativeMatches(const Inbox::Thread &t, const QList<Inbox::Term> &terms, bool search)
 {
     QHash<QString, bool> anyOf;
     for (const auto &term : terms) {
+        if (search && term.key == QLatin1String("text")) {
+            if (wordMatches(t, term.value) == term.negated) {
+                return false;
+            }
+            continue;
+        }
         if (term.negated) {
             if (termMatches(t, term)) {
                 return false;
@@ -128,11 +140,12 @@ bool alternativeMatches(const Inbox::Thread &t, const QList<Inbox::Term> &terms)
         return b;
     });
 }
-}
 
-Inbox::Query Inbox::parse(const QString &text)
+Inbox::Query parseQuery(const QString &text, bool search)
 {
+    using namespace Inbox;
     Query query;
+    query.search = search;
     QList<Term> current;
     const auto tokens = tokenize(text);
     for (const auto &token : tokens) {
@@ -152,7 +165,7 @@ Inbox::Query Inbox::parse(const QString &text)
             rest = rest.mid(1);
         }
         const int colon = rest.indexOf(QLatin1Char(':'));
-        if (colon > 0) {
+        if (colon > 0 && (!search || qualifiers.contains(rest.left(colon).toLower()))) {
             term.key = rest.left(colon).toLower();
             term.value = rest.mid(colon + 1);
             if (!qualifiers.contains(term.key)) {
@@ -193,13 +206,29 @@ Inbox::Query Inbox::parse(const QString &text)
     return query;
 }
 
+QString stateName(bool open, bool draft, bool merged)
+{
+    return open ? (draft ? QStringLiteral("draft") : QStringLiteral("open")) : merged ? QStringLiteral("merged") : QStringLiteral("closed");
+}
+}
+
+Inbox::Query Inbox::parse(const QString &text)
+{
+    return parseQuery(text, false);
+}
+
+Inbox::Query Inbox::parseSearch(const QString &text)
+{
+    return parseQuery(text, true);
+}
+
 bool Inbox::matches(const Thread &thread, const Query &query)
 {
     if (query.alternatives.isEmpty()) {
         return true;
     }
-    return std::any_of(query.alternatives.cbegin(), query.alternatives.cend(), [&thread](const QList<Term> &terms) {
-        return alternativeMatches(thread, terms);
+    return std::any_of(query.alternatives.cbegin(), query.alternatives.cend(), [&](const QList<Term> &terms) {
+        return alternativeMatches(thread, terms, query.search);
     });
 }
 
@@ -541,9 +570,7 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
         t.repoId = q.value(8).toInt();
         t.known = q.value(9).toBool();
         if (t.known) {
-            t.state = q.value(10).toBool() ? (q.value(14).toBool() ? QStringLiteral("draft") : QStringLiteral("open"))
-                : q.value(11).toBool()     ? QStringLiteral("merged")
-                                           : QStringLiteral("closed");
+            t.state = stateName(q.value(10).toBool(), q.value(14).toBool(), q.value(11).toBool());
             t.author = q.value(12).toString();
             t.isBot = q.value(13).toBool();
             const QString labels = q.value(15).toString();
@@ -553,5 +580,58 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
         }
         result << t;
     }
+    return result;
+}
+
+QList<Inbox::Thread> Inbox::loadEverything(const QSqlDatabase &db)
+{
+    QList<Thread> result;
+    QHash<std::pair<int, int>, qsizetype> notified;
+    for (const auto &t : load(db)) {
+        const std::pair key(t.repoId, t.number);
+        if (t.known && notified.contains(key)) {
+            continue;
+        }
+        if (t.known) {
+            notified.insert(key, result.size());
+        }
+        result << t;
+    }
+    QSqlQuery q(db);
+    q.setForwardOnly(true);
+    if (!q.exec(QStringLiteral("SELECT r.id, r.host, r.owner, r.name, i.number, i.is_pr, i.title, i.author, i.author_is_bot, i.updated_at,"
+                               " i.closed_at IS NULL, i.is_draft, i.merged_at IS NOT NULL,"
+                               " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number)"
+                               " FROM items i JOIN repos r ON r.id = i.repo_id WHERE r.id IN (SELECT repo_id FROM bucket_repos)"))) {
+        qWarning() << "Loading items failed:" << q.lastError().text();
+        return result;
+    }
+    while (q.next()) {
+        const auto it = notified.constFind({q.value(0).toInt(), q.value(4).toInt()});
+        if (it != notified.cend()) {
+            // the item's time, so marking the notification as done does not move the row
+            result[*it].activity = q.value(9).toLongLong();
+            continue;
+        }
+        Thread t;
+        t.unread = false;
+        t.known = true;
+        t.repoId = q.value(0).toInt();
+        t.host = q.value(1).toString();
+        t.owner = q.value(2).toString();
+        t.repo = q.value(3).toString();
+        t.number = q.value(4).toInt();
+        t.type = q.value(5).toBool() ? QStringLiteral("PullRequest") : QStringLiteral("Issue");
+        t.title = q.value(6).toString();
+        t.author = q.value(7).toString();
+        t.isBot = q.value(8).toBool();
+        t.updated = t.activity = q.value(9).toLongLong();
+        t.state = stateName(q.value(10).toBool(), q.value(11).toBool(), q.value(12).toBool());
+        t.labels = q.value(13).toString().split(QChar(31), Qt::SkipEmptyParts);
+        result << t;
+    }
+    std::stable_sort(result.begin(), result.end(), [](const Thread &a, const Thread &b) {
+        return a.activity > b.activity;
+    });
     return result;
 }

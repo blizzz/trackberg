@@ -394,6 +394,75 @@ private Q_SLOTS:
         db.close();
     }
 
+    void testSearch()
+    {
+        const auto found = [](const Thread &t, const char *query) {
+            const auto q = parseSearch(QString::fromUtf8(query));
+            return q.error == Query::NoError && matches(t, q);
+        };
+        auto t = thread("o", "r", "Issue", "", "fix(files): Login loops");
+        t.number = 42;
+        t.author = QStringLiteral("alice");
+        t.known = true;
+        t.unread = false;
+        QVERIFY(found(t, ""));
+        QVERIFY(found(t, "login fix"));
+        QVERIFY(!found(t, "login other"));
+        QVERIFY(found(t, "login other OR loops"));
+        QVERIFY(found(t, "alice loops repo:r"));
+        QVERIFY(found(t, "#42"));
+        QVERIFY(found(t, "42"));
+        QVERIFY(!found(t, "4"));
+        QVERIFY(!found(t, "loops -alice"));
+        QVERIFY(found(t, "fix(files): login"));
+        QVERIFY(!found(t, "is:unread"));
+        QCOMPARE(parseSearch(QStringLiteral("label:")).error, Query::MissingValue);
+        // the inbox keeps its own rules
+        QVERIFY(match(t, "login other"));
+
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("search"));
+        db.setDatabaseName(QStringLiteral(":memory:"));
+        QVERIFY(db.open());
+        QVERIFY(Database::migrate(db));
+        QSqlQuery q(db);
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, owner, name) VALUES (1, 'o', 'r'), (2, 'o', 'removed')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO buckets (id, name) VALUES (1, 'b'), (2, 'c')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO bucket_repos VALUES (1, 1), (2, 1)")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, closed_at, merged_at, updated_at, title)"
+                                      " VALUES (1, 5, 1, 'alice', 0, 1, 2, 2, 100, 'five'), (1, 6, 0, 'bob', 0, 1, NULL, NULL, 200, 'six'), (2, 7, 0, 'bob', 0, 1, NULL, NULL, 300, 'gone')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO item_labels VALUES (1, 6, 'a'), (1, 6, 'b')")));
+        auto n = thread("O", "r", "PullRequest", "mention", "five");
+        n.id = QStringLiteral("1");
+        n.number = 5;
+        n.updated = 500;
+        auto release = thread("other", "x", "Release", "subscribed", "v1");
+        release.id = QStringLiteral("2");
+        release.updated = 150;
+        QVERIFY(replaceAll(db, {n, release}));
+        auto all = loadEverything(db);
+        const auto titles = [&all] {
+            QStringList list;
+            for (const auto &t : std::as_const(all)) {
+                list << t.title;
+            }
+            return list;
+        };
+        const QStringList order{QStringLiteral("six"), QStringLiteral("v1"), QStringLiteral("five")};
+        QCOMPARE(titles(), order);
+        QVERIFY(all[0].id.isEmpty() && !all[0].unread);
+        QCOMPARE(all[0].state, QStringLiteral("open"));
+        QCOMPARE(all[0].labels, (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+        QCOMPARE(all[2].id, QStringLiteral("1"));
+        QVERIFY(all[2].unread);
+        QCOMPARE(all[2].state, QStringLiteral("merged"));
+        // done: the item stays where it was, without the notification
+        QVERIFY(markDone(db, {QStringLiteral("1")}));
+        all = loadEverything(db);
+        QCOMPARE(titles(), order);
+        QVERIFY(all[2].id.isEmpty());
+        db.close();
+    }
+
     void testForgejoThread()
     {
         const auto parse = [](const char *id, const char *owner, const char *type, const char *url) {

@@ -5,7 +5,6 @@ import QtQuick.Layouts
 import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
-import "Login.js" as Login
 import "Nav.js" as Nav
 
 ColumnLayout {
@@ -17,44 +16,6 @@ ColumnLayout {
     property QQC2.StackView layers
 
     spacing: 0
-
-    readonly property var reasons: ({
-        review_requested: i18nc("notification reason", "Review requested"),
-        mention: i18nc("notification reason", "Mentioned"),
-        team_mention: i18nc("notification reason", "Team mentioned"),
-        assign: i18nc("notification reason", "Assigned"),
-        author: i18nc("notification reason", "Author"),
-        comment: i18nc("notification reason", "Commented"),
-        subscribed: i18nc("notification reason", "Subscribed"),
-        manual: i18nc("notification reason", "Manual"),
-        state_change: i18nc("notification reason", "State changed"),
-        security_alert: i18nc("notification reason", "Security alert"),
-        ci_activity: i18nc("notification reason", "CI activity"),
-        approval_requested: i18nc("notification reason", "Approval requested"),
-        invitation: i18nc("notification reason", "Invitation"),
-    })
-
-    readonly property var types: ({
-        Release: i18nc("notification subject", "Release"),
-        Discussion: i18nc("notification subject", "Discussion"),
-        RepositoryDependabotAlertsThread: i18nc("notification subject", "Dependabot"),
-        RepositoryAdvisory: i18nc("notification subject", "Advisory"),
-        CheckSuite: i18nc("notification subject", "CI"),
-        Commit: i18nc("notification subject", "Commit"),
-        Repository: i18nc("notification subject", "Repository"),
-    })
-
-    function ago(date) {
-        const minutes = Math.max(0, Math.round((Date.now() - date.getTime()) / 60000));
-        if (minutes < 60) return i18np("%1 minute ago", "%1 minutes ago", minutes);
-        const hours = Math.round(minutes / 60);
-        if (hours < 48) return i18np("%1 hour ago", "%1 hours ago", hours);
-        return i18np("%1 day ago", "%1 days ago", Math.round(hours / 24));
-    }
-
-    function opensInApp(row) {
-        return (row.type === "PullRequest" || row.type === "Issue") && row.repoId > 0 && row.number > 0;
-    }
 
     // layers depth to return to with the keyboard still in the list
     property int refocusDepth: -1
@@ -84,7 +45,7 @@ ColumnLayout {
     }
 
     function open(row) {
-        if (view.opensInApp(row)) {
+        if (row.opensInApp) {
             view.refocusDepth = list.activeFocus ? view.layers.depth : -1;
             Nav.open(view.layers, "ItemDetailPage", view.detailProps(row));
         } else {
@@ -93,7 +54,7 @@ ColumnLayout {
     }
 
     function openInWindow(row) {
-        if (view.opensInApp(row)) {
+        if (row.opensInApp) {
             applicationWindow().openItemWindow("ItemDetailPage", view.detailProps(row));
         } else {
             Qt.openUrlExternally(row.url);
@@ -507,7 +468,7 @@ ColumnLayout {
                         anchors.margins: Kirigami.Units.smallSpacing
                         width: Kirigami.Units.smallSpacing
                         radius: width / 2
-                        color: row.model.known ? badge.stateColor : Kirigami.Theme.disabledTextColor
+                        color: info.stateColor
                     }
 
                     contentItem: RowLayout {
@@ -523,96 +484,12 @@ ColumnLayout {
                             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                         }
 
-                        ColumnLayout {
+                        ThreadInfo {
+                            id: info
                             Layout.fillWidth: true
-                            spacing: Kirigami.Units.smallSpacing
-
-                            RowLayout {
-                                id: titleRow
-                                Layout.fillWidth: true
-                                Rectangle {
-                                    id: unreadDot
-                                    implicitWidth: Kirigami.Units.smallSpacing * 3
-                                    implicitHeight: implicitWidth
-                                    radius: width / 2
-                                    color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.linkColor
-                                    opacity: row.model.unread ? 1 : 0
-                                }
-                                StateBadge {
-                                    id: badge
-                                    visible: row.model.known
-                                    itemState: row.model.itemState
-                                    isPr: row.model.isPr
-                                }
-                                LabelChip {
-                                    id: typeChip
-                                    visible: !row.model.known && view.types[row.model.type] !== undefined
-                                    text: view.types[row.model.type] ?? ""
-                                }
-                                // as wide as the title, at most what is left, so the icon follows the text
-                                QQC2.Label {
-                                    Layout.maximumWidth: titleRow.width - opensIcon.width - titleRow.spacing
-                                        - unreadDot.width - titleRow.spacing
-                                        - (badge.visible ? badge.width + titleRow.spacing : 0)
-                                        - (typeChip.visible ? typeChip.width + titleRow.spacing : 0)
-                                    textFormat: Text.PlainText
-                                    text: row.model.title
-                                    color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                    font.bold: row.model.unread
-                                    elide: Text.ElideRight
-                                }
-                                Kirigami.Icon {
-                                    id: opensIcon
-                                    readonly property bool inApp: view.opensInApp(row.model)
-                                    source: inApp ? "org.kde.trackberg" : "internet-services"
-                                    implicitWidth: Kirigami.Units.iconSizes.small
-                                    implicitHeight: Kirigami.Units.iconSizes.small
-                                    opacity: inApp ? 1 : 0.6
-                                    HoverHandler {
-                                        id: opensHover
-                                    }
-                                    QQC2.ToolTip.text: opensIcon.inApp ? i18n("A click opens it in Trackberg") : i18n("A click opens it in the browser")
-                                    QQC2.ToolTip.visible: opensHover.hovered
-                                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                                }
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                CategoryBadge {
-                                    login: row.model.author
-                                    isBot: row.model.isBot
-                                }
-                                HostBadge {
-                                    host: row.model.host
-                                    textColor: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                }
-                                QQC2.Label {
-                                    Layout.fillWidth: true
-                                    textFormat: Text.PlainText
-                                    text: [row.model.repo + (row.model.number > 0 ? "#" + row.model.number : ""),
-                                           view.reasons[row.model.reason] ?? row.model.reason,
-                                           Login.bare(row.model.author) + (row.model.isBot ? " " + i18n("(bot)") : ""),
-                                           view.ago(row.model.updated)].filter(s => s.trim() !== "").join(" · ")
-                                    color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                visible: row.model.labels.length > 0
-                                spacing: Kirigami.Units.smallSpacing
-                                Repeater {
-                                    model: row.model.labels
-                                    delegate: LabelChip {
-                                        required property string modelData
-                                        text: modelData
-                                        onClicked: searchField.text = (searchField.text + ` label:"${modelData}"`).trim()
-                                    }
-                                }
-                            }
+                            thread: row.model
+                            highlighted: row.highlighted
+                            onLabelClicked: label => searchField.text = (searchField.text + ` label:"${label}"`).trim()
                         }
 
                         QQC2.ToolButton {

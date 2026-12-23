@@ -235,6 +235,17 @@ Kirigami.ApplicationWindow {
         pageStack.layers.push(Qt.createComponent("org.kde.trackberg", "SettingsPage"));
     }
 
+    function openSearch() {
+        const top = pageStack.layers.currentItem;
+        const page = pageStack.layers.depth > 1 && top.focusSearch ? top : Nav.open(pageStack.layers, "SearchPage");
+        page.focusSearch();
+    }
+
+    Shortcut {
+        sequence: "Ctrl+K"
+        onActivated: root.openSearch()
+    }
+
     function addBucket() {
         closeLayers();
         pageStack.layers.push(Qt.createComponent("org.kde.trackberg", "BucketPage"), { bucketId: BucketModel.addBucket(i18n("New bucket")), isNew: true });
@@ -286,6 +297,17 @@ Kirigami.ApplicationWindow {
                     text: i18n("Buckets")
                     leftPadding: Kirigami.Units.largeSpacing
                 }
+            }
+
+            QQC2.ItemDelegate {
+                Layout.fillWidth: true
+                text: i18n("Search")
+                icon.name: "system-search"
+                font.bold: true
+                onClicked: root.openSearch()
+                QQC2.ToolTip.text: i18n("Search all buckets and notifications (Ctrl+K)")
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
 
             QQC2.ItemDelegate {
