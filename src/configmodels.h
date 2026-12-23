@@ -37,14 +37,13 @@ class BucketModel : public MapListModel
 public:
     explicit BucketModel(QObject *parent = nullptr);
 
+    Q_INVOKABLE void reload();
     Q_INVOKABLE int addBucket(const QString &name);
     Q_INVOKABLE void renameBucket(int id, const QString &name);
     Q_INVOKABLE void removeBucket(int id);
-    Q_INVOKABLE void addRepo(int bucketId, const QString &nameWithOwner);
+    // "owner/name" on GitHub or a repository URL
+    Q_INVOKABLE void addRepo(int bucketId, const QString &address);
     Q_INVOKABLE void removeRepo(int bucketId, int repoId);
-
-private:
-    void reload();
 };
 
 class ViewModel : public MapListModel
@@ -55,12 +54,10 @@ class ViewModel : public MapListModel
 public:
     explicit ViewModel(QObject *parent = nullptr);
 
+    Q_INVOKABLE void reload();
     Q_INVOKABLE int addView(const QString &name);
     Q_INVOKABLE void saveView(int id, const QVariantMap &view);
     Q_INVOKABLE void removeView(int id);
-
-private:
-    void reload();
 };
 
 class InboxFilterModel : public MapListModel
@@ -91,6 +88,8 @@ class PeopleModel : public MapListModel
 public:
     explicit PeopleModel(QObject *parent = nullptr);
 
+    Q_INVOKABLE void reload();
+
     QVariantMap categories() const;
     // "contributor" or an empty category removes the login
     Q_INVOKABLE void setCategory(const QString &login, const QString &category);
@@ -100,6 +99,6 @@ public:
     Q_INVOKABLE QString categoryName(const QString &category, bool group = true) const;
 
 private:
-    void reload();
+    int store(const QStringList &logins, const QString &category);
     QVariantMap m_categories;
 };

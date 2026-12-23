@@ -6,6 +6,7 @@ import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
 import "Nav.js" as Nav
+import "Login.js" as Login
 
 Kirigami.Page {
     id: page
@@ -62,8 +63,12 @@ Kirigami.Page {
             CategoryBadge {
                 login: contributorRow.login
             }
+            HostBadge {
+                host: Login.host(contributorRow.login)
+            }
             QQC2.Label {
                 id: authorLabel
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 font.bold: contributorRow.bold
                 elide: Text.ElideRight
@@ -148,7 +153,7 @@ Kirigami.Page {
             icon.name: "view-refresh"
             text: Syncer.running ? i18n("Syncing…") : i18n("Sync now")
             visible: !Kirigami.Settings.isMobile
-            enabled: Syncer.hasToken && !Syncer.running
+            enabled: Syncer.canSync
             onTriggered: Syncer.syncNow()
         }
     ]
@@ -225,7 +230,7 @@ Kirigami.Page {
 
             PullToRefresh {
                 flickable: statsScroll.contentItem
-                onTriggered: if (Syncer.hasToken && !Syncer.running) Syncer.syncNow()
+                onTriggered: if (Syncer.canSync) Syncer.syncNow()
             }
 
             ColumnLayout {
@@ -239,7 +244,7 @@ Kirigami.Page {
                     Layout.fillWidth: true
                     visible: page.repoIds.length === 0
                     icon.name: "folder-git"
-                    text: Syncer.hasToken ? i18n("Select a bucket or repository") : i18n("Set a GitHub token in the settings")
+                    text: Syncer.hasToken || Syncer.forgejoHosts.length > 0 ? i18n("Select a bucket or repository") : i18n("Set a GitHub token in the settings, or add a repository from a Forgejo server like Codeberg to a bucket")
                 }
 
                 Kirigami.InlineMessage {
@@ -465,7 +470,7 @@ Kirigami.Page {
                                 Layout.fillWidth: true
                                 onClicked: page.openAuthor(modelData.author)
                                 contentItem: ContributorRow {
-                                    author: modelData.author
+                                    author: Login.bare(modelData.author)
                                     login: modelData.author
                                     values: [modelData.prsMerged, modelData.prsOpened, modelData.issuesOpened]
                                 }
@@ -490,9 +495,12 @@ Kirigami.Page {
                                     CategoryBadge {
                                         login: newContributor.modelData
                                     }
+                                    HostBadge {
+                                        host: Login.host(newContributor.modelData)
+                                    }
                                     QQC2.Button {
                                         flat: true
-                                        text: newContributor.modelData
+                                        text: Login.bare(newContributor.modelData)
                                         onClicked: page.openAuthor(newContributor.modelData)
                                     }
                                 }

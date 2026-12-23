@@ -263,7 +263,7 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
     QSqlQuery q(db);
     q.prepare(QStringLiteral("SELECT i.repo_id, r.owner, r.name, i.number, i.is_pr, i.title, i.author, i.author_is_bot,"
                              " i.created_at, i.closed_at, i.merged_at, i.first_review_at, i.first_reply_at, i.is_draft,"
-                             " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number)"
+                             " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number), r.host"
                              " FROM items i JOIN repos r ON r.id = i.repo_id WHERE %1 AND %2 ORDER BY %3 DESC, i.number DESC")
                   .arg(where.sql, condition, order));
     for (const auto &b : where.binds) {
@@ -293,6 +293,7 @@ QList<Stats::Item> Stats::items(const QSqlDatabase &db, const Filter &filter, qi
         it.firstReply = q.value(12).toLongLong();
         it.isDraft = q.value(13).toBool();
         it.labels = q.value(14).toString().split(QChar(31), Qt::SkipEmptyParts);
+        it.host = q.value(15).toString();
         result << it;
     }
     return result;

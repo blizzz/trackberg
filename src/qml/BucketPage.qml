@@ -36,13 +36,13 @@ FormCard.FormCardPage {
 
     Connections {
         target: Syncer
-        function onRepoValidated(input, ok, nameWithOwner, error) {
+        function onRepoValidated(input, ok, address, error) {
             if (input !== repoField.text) {
                 return;
             }
             page.validating = false;
             if (ok) {
-                BucketModel.addRepo(page.bucketId, nameWithOwner);
+                BucketModel.addRepo(page.bucketId, address);
                 repoField.text = "";
                 page.error = "";
                 Syncer.syncNow();
@@ -72,11 +72,14 @@ FormCard.FormCardPage {
                 required property var modelData
                 background: null
                 contentItem: RowLayout {
+                    HostBadge {
+                        host: repoDelegate.modelData.host
+                    }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 0
                         QQC2.Label {
-                            text: repoDelegate.modelData.name
+                            text: repoDelegate.modelData.label
                             Layout.fillWidth: true
                         }
                         QQC2.Label {
@@ -102,7 +105,7 @@ FormCard.FormCardPage {
         FormCard.FormTextFieldDelegate {
             id: repoField
             label: i18n("Add repository")
-            placeholderText: "owner/name"
+            placeholderText: i18n("owner/name, or https://codeberg.org/owner/name")
             status: page.error ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
             statusMessage: page.error
             enabled: !page.validating

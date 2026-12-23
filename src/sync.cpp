@@ -121,6 +121,16 @@ bool storeNode(QSqlQuery &item, QSqlQuery &delLabels, QSqlQuery &label, QSqlQuer
 }
 }
 
+void Sync::saveWatermark(QSqlDatabase db, int repoId, bool isPr, qint64 watermark)
+{
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE sync_state SET watermark = ? WHERE repo_id = ? AND is_pr = ?"));
+    q.addBindValue(watermark);
+    q.addBindValue(repoId);
+    q.addBindValue(isPr);
+    q.exec();
+}
+
 Sync::Page Sync::applyPage(QSqlDatabase db, int repoId, bool isPr, State &state, const QJsonObject &data)
 {
     Page page;

@@ -22,6 +22,7 @@ Rectangle {
     QQC2.Label {
         id: label
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: chip.text
         font.pointSize: Kirigami.Theme.smallFont.pointSize
         font.strikeout: chip.filterState === -1

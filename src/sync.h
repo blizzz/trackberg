@@ -25,6 +25,9 @@ struct Page {
 qint64 ts(const QJsonValue &v);
 bool isBot(const QJsonObject &actor);
 
+// saves how far an oldest-first incremental listing got; a newest-first one only knows at its end
+void saveWatermark(QSqlDatabase db, int repoId, bool isPr, qint64 watermark);
+
 // stores one page of a successful GraphQL reply (`data`) and advances `state` and sync_state in one transaction;
 // anything that is not a repository object is an error and must never count as an empty final page
 Page applyPage(QSqlDatabase db, int repoId, bool isPr, State &state, const QJsonObject &data);

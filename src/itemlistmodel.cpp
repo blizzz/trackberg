@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "itemlistmodel.h"
+#include "forgejo.h"
 
 #include <QDateTime>
 #include <QSqlDatabase>
@@ -254,7 +255,7 @@ QVariant ItemListModel::data(const QModelIndex &index, int role) const
     case RepoIdRole:
         return it.repoId;
     case RepoRole:
-        return QStringLiteral("%1/%2").arg(it.owner, it.name);
+        return Forgejo::repoLabel({it.host, it.owner, it.name});
     case NumberRole:
         return it.number;
     case IsPrRole:
@@ -280,7 +281,7 @@ QVariant ItemListModel::data(const QModelIndex &index, int role) const
     case ItemStateRole:
         return Stats::state(it);
     case UrlRole:
-        return QStringLiteral("https://github.com/%1/%2/%3/%4").arg(it.owner, it.name, it.isPr ? QStringLiteral("pull") : QStringLiteral("issues")).arg(it.number);
+        return Forgejo::itemUrl({it.host, it.owner, it.name}, it.isPr, it.number);
     }
     return {};
 }

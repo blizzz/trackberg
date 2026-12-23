@@ -52,7 +52,7 @@ Kirigami.ApplicationWindow {
         const bucket = BucketModel.get(BucketModel.indexOfId(Number(bucketId)));
         const repo = kind === "r" ? (bucket.repos ?? []).find(r => r.id === Number(repoId)) : undefined;
         if (repo) {
-            scopeName = repo.name;
+            scopeName = repo.label;
             scopeRepoIds = [repo.id];
         } else if (bucket.id !== undefined) {
             scopeName = bucket.name;
@@ -82,6 +82,17 @@ Kirigami.ApplicationWindow {
                 return;
             }
             Nav.open(root.pageStack.layers, "ItemDetailPage", { repoId: id, number: number, url: url });
+        }
+    }
+    Connections {
+        target: Syncer
+        enabled: root.primary
+        function onForgejoHostMoved(from, error) {
+            if (!error) {
+                PeopleModel.reload();
+                ViewModel.reload();
+                BucketModel.reload();
+            }
         }
     }
     Connections {
@@ -354,10 +365,14 @@ Kirigami.ApplicationWindow {
 
                                 QQC2.ToolTip.visible: hovered
                                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                                QQC2.ToolTip.text: syncState, Syncer.repoStatusText(modelData.id)
+                                QQC2.ToolTip.text: (syncState, modelData.host === "github.com" ? "" : modelData.label + "\n") + Syncer.repoStatusText(modelData.id)
 
                                 contentItem: RowLayout {
                                     spacing: Kirigami.Units.smallSpacing
+                                    HostBadge {
+                                        host: repoRow.modelData.host
+                                        textColor: repoRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                    }
                                     QQC2.Label {
                                         Layout.fillWidth: true
                                         text: repoRow.text

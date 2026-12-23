@@ -21,6 +21,11 @@ class ForgejoTest : public QObject
         return doc.object();
     }
 
+    static Forgejo::Source source()
+    {
+        return {u"codeberg.org"_s, u"codeberg.org"_s};
+    }
+
     static QVariant value(const QString &sql)
     {
         QSqlQuery q(sql);
@@ -75,6 +80,15 @@ private Q_SLOTS:
         QCOMPARE(ref ? QStringList({ref->host, ref->owner, ref->name}).join(u' ') : QString(), expected);
     }
 
+    void testParseBody()
+    {
+        QVERIFY(Forgejo::parseBody("null\n") && Forgejo::parseBody("null\n")->isArray());
+        QVERIFY(Forgejo::parseBody("[]")->isArray());
+        QCOMPARE(Forgejo::parseBody(R"({"a": 1})")->toObject().value(u"a"_s).toInt(), 1);
+        QVERIFY(!Forgejo::parseBody("<html></html>"));
+        QVERIFY(!Forgejo::parseBody(""));
+    }
+
     void testApiUrl()
     {
         QCOMPARE(Forgejo::apiUrl(u"git.example.com:3000"_s, {u"repos"_s, u"a"_s, u"b"_s}), QUrl(u"https://git.example.com:3000/api/v1/repos/a/b"_s));
@@ -103,13 +117,21 @@ private Q_SLOTS:
     void testActor()
     {
         const auto login = [](const char *text) {
-            return Forgejo::actor(u"codeberg.org"_s, json(text)).toObject();
+            return Forgejo::actor(source(), json(text)).toObject();
         };
         QVERIFY(login(R"({"user": {"id": -1, "login": "Ghost"}})").isEmpty());
         QVERIFY(login(R"({"user": null, "team": {"name": "x"}})").isEmpty());
         QVERIFY(Sync::isBot(login(R"({"user": {"id": -2, "login": "forgejo-actions"}})")));
         QVERIFY(!Sync::isBot(login(R"({"user": {"id": 3, "login": "alice"}})")));
-        QCOMPARE(login(R"({"user": {"id": 3, "login": "importer"}, "original_author": "bob"})").value(u"login"_s).toString(), u"bob@codeberg.org"_s);
+        const auto imported = json(R"({"user": {"id": 3, "login": "importer"}, "original_author": "bob"})");
+        QCOMPARE(Forgejo::actor(Forgejo::source(u"codeberg.org"_s, {}), imported).toObject().value(u"login"_s).toString(), u"bob@codeberg.org"_s);
+        const auto from = [&](const QString &url) {
+            return Forgejo::actor(Forgejo::source(u"codeberg.org"_s, {{u"original_url"_s, url}}), imported).toObject().value(u"login"_s).toString();
+        };
+        QCOMPARE(from(u"https://github.com/o/r"_s), u"bob"_s);
+        const auto odd = json(R"({"original_author": "<img src='x'> B&b"})");
+        QCOMPARE(Forgejo::actor(Forgejo::source(u"codeberg.org"_s, {{u"original_url"_s, u"https://github.com/o/r"_s}}), odd).toObject().value(u"login"_s).toString(), u"img src=x Bb@codeberg.org"_s);
+        QCOMPARE(from(u"https://gitlab.com/o/r.git"_s), u"bob@gitlab.com"_s);
     }
 
     void testPullRequest()
@@ -126,7 +148,7 @@ private Q_SLOTS:
                                  json(R"({"user": {"id": 2, "login": "bob"}, "state": "REQUEST_CHANGES", "submitted_at": "2026-01-04T00:00:00Z"})")};
         const auto store = [&](const QJsonArray &r) {
             Sync::State state;
-            const QJsonObject conn{{u"nodes"_s, QJsonArray{Forgejo::itemNode(u"codeberg.org"_s, pr, comments, r)}}, {u"pageInfo"_s, QJsonObject{{u"hasNextPage"_s, false}}}};
+            const QJsonObject conn{{u"nodes"_s, QJsonArray{Forgejo::itemNode(source(), pr, comments, r)}}, {u"pageInfo"_s, QJsonObject{{u"hasNextPage"_s, false}}}};
             return Sync::applyPage(QSqlDatabase::database(), 1, true, state, {{u"repository"_s, QJsonObject{{u"pullRequests"_s, conn}}}}).result;
         };
         QCOMPARE(store(reviews), Sync::Page::Ok);
@@ -149,7 +171,7 @@ private Q_SLOTS:
 
     void testDraftAndReopened()
     {
-        const auto node = Forgejo::itemNode(u"codeberg.org"_s, json(R"({"number": 1, "state": "open", "closed_at": null, "pull_request": {"merged": false, "merged_at": null, "draft": true}})"), {}, {});
+        const auto node = Forgejo::itemNode(source(), json(R"({"number": 1, "state": "open", "closed_at": null, "pull_request": {"merged": false, "merged_at": null, "draft": true}})"), {}, {});
         QCOMPARE(node.value(u"state"_s).toString(), u"OPEN"_s);
         QVERIFY(node.value(u"isDraft"_s).toBool());
         QVERIFY(node.value(u"mergedAt"_s).isNull());
@@ -186,7 +208,7 @@ private Q_SLOTS:
             const int offset = (position.page - 1) * limit;
             for (int i = offset; i < std::min<int>(offset + limit, matching.size()); ++i) {
                 last = Sync::ts(matching[i].toObject().value(u"updated_at"_s));
-                nodes << Forgejo::itemNode(u"codeberg.org"_s, matching[i].toObject(), {}, {});
+                nodes << Forgejo::itemNode(source(), matching[i].toObject(), {}, {});
             }
             if (!nodes.isEmpty()) {
                 position = Forgejo::next(position, last);
@@ -211,6 +233,57 @@ private Q_SLOTS:
         QVERIFY(!Forgejo::sortedByUpdate({item(2, u"2026-01-02T00:00:00Z"_s), item(1, u"2026-01-01T00:00:00Z"_s)}));
         // offsets, not text order
         QVERIFY(Forgejo::sortedByUpdate({item(1, u"2026-01-01T02:00:00+02:00"_s), item(2, u"2026-01-01T01:00:00Z"_s)}));
+    }
+
+    void testRenameHost()
+    {
+        const auto db = QSqlDatabase::database();
+        QSqlQuery q;
+        QVERIFY(q.exec(u"INSERT INTO items (repo_id, number, is_pr, author, author_is_bot, created_at, updated_at)"
+                       " VALUES (1, 1, 0, 'a_l@codeberg.org', 0, 1, 1), (1, 2, 0, 'ghost', 0, 1, 1), (2, 1, 0, 'alice', 0, 1, 1), (2, 2, 0, 'x@notcodeberg.org', 0, 1, 1)"_s));
+        QVERIFY(q.exec(u"INSERT INTO participation VALUES (1, 1, 'bob@codeberg.org', 'comment', 2)"_s));
+        QVERIFY(q.exec(u"INSERT INTO people VALUES ('bob@codeberg.org', 'team'), ('bob', 'partner')"_s));
+        QVERIFY(q.exec(u"INSERT INTO views (id, name, excluded_authors) VALUES (1, 'v', '[\"bob\",\"Bob@Codeberg.org\"]')"_s));
+        const auto snapshot = [] {
+            return QStringList{value(u"SELECT group_concat(host || id) FROM (SELECT * FROM repos ORDER BY id)"_s).toString(),
+                               value(u"SELECT group_concat(author) FROM (SELECT * FROM items ORDER BY repo_id, number)"_s).toString(),
+                               value(u"SELECT login FROM participation"_s).toString(),
+                               value(u"SELECT group_concat(login || category) FROM (SELECT * FROM people ORDER BY category)"_s).toString(),
+                               value(u"SELECT excluded_authors FROM views"_s).toString()};
+        };
+        QCOMPARE(Forgejo::renameHost(db, u"codeberg.org"_s, u"github.com"_s), Forgejo::Rename::Failed);
+        QCOMPARE(Forgejo::renameHost(db, u"codeberg.org"_s, u"Bad Host"_s), Forgejo::Rename::Failed);
+        QCOMPARE(Forgejo::renameHost(db, u"codeberg.org"_s, u"git.example.com:3000"_s), Forgejo::Rename::Ok);
+        const QStringList expected{u"git.example.com:30001,github.com2"_s, u"a_l@git.example.com:3000,ghost,alice,x@notcodeberg.org"_s, u"bob@git.example.com:3000"_s,
+                                   u"bobpartner,bob@git.example.com:3000team"_s, u"[\"bob\",\"Bob@git.example.com:3000\"]"_s};
+        QCOMPARE(snapshot(), expected);
+
+        QVERIFY(q.exec(u"INSERT INTO repos (id, host, owner, name) VALUES (3, 'codeberg.org', 'O', 'r')"_s));
+        const auto before = snapshot();
+        QCOMPARE(Forgejo::renameHost(db, u"git.example.com:3000"_s, u"codeberg.org"_s), Forgejo::Rename::Conflict);
+        QCOMPARE(snapshot(), before);
+    }
+
+    void testDetailAndUser()
+    {
+        const auto issue = json(R"({"number": 1, "state": "open", "body": "B", "user": {"id": 1, "login": "alice"}, "assignees": [{"id": 2, "login": "bob"}]})");
+        const QJsonArray comments(json(R"({"c": [{"body": "x"}, {"body": "y"}]})").value(u"c"_s).toArray());
+        auto node = Forgejo::detailNode(source(), issue, comments, {}, {});
+        QVERIFY(!node.contains(u"reviews"_s));
+        QCOMPARE(node.value(u"comments"_s).toObject().value(u"totalCount"_s).toInt(), 2);
+        QCOMPARE(node.value(u"assignees"_s).toObject().value(u"nodes"_s).toArray().first().toObject().value(u"login"_s).toString(), u"bob@codeberg.org"_s);
+        auto pr = issue;
+        pr.insert(u"pull_request"_s, QJsonObject{});
+        node = Forgejo::detailNode(source(), pr, {}, {}, json(R"({"base": {"ref": "main"}})"));
+        QVERIFY(node.contains(u"reviews"_s));
+        QCOMPARE(node.value(u"baseRefName"_s).toString(), u"main"_s);
+
+        const auto avatar = [](const char *url) {
+            return Forgejo::userNode(u"codeberg.org"_s, {{u"avatar_url"_s, QString::fromLatin1(url)}}).value(u"avatarUrl"_s).toString();
+        };
+        QCOMPARE(avatar("https://codeberg.org/avatars/x"), u"https://codeberg.org/avatars/x"_s);
+        QCOMPARE(avatar("https://tracker.example.com/x"), QString());
+        QCOMPARE(avatar("http://codeberg.org/avatars/x"), QString());
     }
 
     void testSameLoginOnTwoHosts()

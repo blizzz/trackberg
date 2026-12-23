@@ -27,6 +27,7 @@ public:
 
     void setToken(const QString &host, const QString &token);
     bool hasToken(const QString &host) const;
+    QString token(const QString &host) const;
 
     // interactive requests (a page waiting for them) skip the wait that keeps a rate limit reserve
     QCoro::Task<Reply> get(QString host, QStringList path, QUrlQuery query = {}, bool interactive = false);

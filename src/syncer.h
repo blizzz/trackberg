@@ -8,6 +8,8 @@
 #include <QQmlEngine>
 #include <QTimer>
 
+#include <array>
+
 class Syncer : public QObject
 {
     Q_OBJECT
@@ -17,6 +19,11 @@ class Syncer : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool failed READ failed NOTIFY statusChanged)
     Q_PROPERTY(bool hasToken READ hasToken NOTIFY hasTokenChanged)
+    // a sync can be started now: GitHub and Forgejo repositories sync independently
+    Q_PROPERTY(bool canSync READ canSync NOTIFY canSyncChanged)
+    // { host, hasToken } of every Forgejo instance with a repository in a bucket or a token
+    Q_PROPERTY(QVariantList forgejoHosts READ forgejoHosts NOTIFY forgejoHostsChanged)
+    Q_PROPERTY(QString forgejoKeychainError READ forgejoKeychainError NOTIFY forgejoHostsChanged)
     Q_PROPERTY(QString keychainError READ keychainError NOTIFY keychainErrorChanged)
     Q_PROPERTY(int intervalMinutes READ intervalMinutes WRITE setIntervalMinutes NOTIFY intervalMinutesChanged)
     Q_PROPERTY(QVariantMap repoStates READ repoStates NOTIFY repoStatesChanged)
@@ -29,6 +36,9 @@ public:
     // some repository failed in the current or last run
     bool failed() const;
     bool hasToken() const;
+    bool canSync() const;
+    QVariantList forgejoHosts() const;
+    QString forgejoKeychainError() const;
     QString keychainError() const;
     int intervalMinutes() const;
     void setIntervalMinutes(int minutes);
@@ -36,6 +46,10 @@ public:
 
     Q_INVOKABLE void syncNow();
     Q_INVOKABLE void setToken(const QString &token);
+    // an empty token removes the stored one; returns false when the address is invalid
+    Q_INVOKABLE bool setForgejoToken(const QString &address, const QString &token);
+    // moves an instance to another address once the server there knows one of its repositories
+    Q_INVOKABLE void changeForgejoHost(const QString &from, const QString &address);
     Q_INVOKABLE void validateRepo(const QString &fullName);
     Q_INVOKABLE QString repoStatusText(int repoId) const;
     // returns the request id that titlesFetched carries
@@ -52,11 +66,14 @@ Q_SIGNALS:
     void runningChanged();
     void statusChanged();
     void hasTokenChanged();
+    void forgejoHostsChanged();
+    void canSyncChanged();
+    void forgejoHostMoved(const QString &from, const QString &error);
     void keychainErrorChanged();
     void intervalMinutesChanged();
     void repoStatesChanged();
     void dataChanged();
-    void repoValidated(const QString &input, bool ok, const QString &nameWithOwner, const QString &error);
+    void repoValidated(const QString &input, bool ok, const QString &address, const QString &error);
     void titlesFetched(int request, const QString &error);
     void detailsLoaded(int repoId, int number, const QVariantMap &details, const QString &error);
     void inboxItemsFetched();
@@ -72,7 +89,18 @@ private:
         QString name;
     };
 
-    QCoro::Task<> worker();
+    // separate, so a slow server or a first sync of hours does not hold up GitHub
+    enum PoolKind { GithubPool, ForgejoPool };
+    struct Pool {
+        QList<Repo> queue;
+        QStringList errors;
+        int total = 0;
+        int done = 0;
+        int workers = 0;
+    };
+
+    QCoro::Task<> worker(PoolKind kind);
+    void showProgress();
     QCoro::Task<QString> syncConnection(Repo repo, bool isPr);
     QCoro::Task<QString> syncForgejo(Repo repo, bool isPr);
     // sync_state of one connection, created on the first run
@@ -83,6 +111,14 @@ private:
     QCoro::Task<> doValidate(QString fullName);
     QCoro::Task<> doFetchTitles(int request, QVariantList items);
     QCoro::Task<> doFetchDetails(int repoId, int number);
+    QCoro::Task<> doChangeForgejoHost(QString from, QString address);
+    // host of an address typed by the user, empty when invalid
+    static QString hostFromAddress(const QString &address);
+    void storeForgejoToken(const QString &host, const QString &token);
+    QCoro::Task<> doFetchForgejoDetails(Repo repo, int number);
+    QStringList forgejoHostNames() const;
+    void keychainRead();
+    static Repo repoById(int repoId);
     QCoro::Task<> doFetchInboxItems(QVariantList items);
     QCoro::Task<> doFetchUser(QString login);
     QCoro::Task<> doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid);
@@ -95,11 +131,7 @@ private:
     GithubClient m_client;
     ForgejoClient m_forgejo;
     QTimer m_timer;
-    QList<Repo> m_queue;
-    QStringList m_errors;
-    int m_total = 0;
-    int m_done = 0;
-    int m_workers = 0;
+    std::array<Pool, 2> m_pools;
     bool m_dirty = false;
     int m_titlesRequest = 0;
     // profiles by lowercased login, for this session
@@ -108,4 +140,6 @@ private:
     QVariantMap m_repoStates;
     bool m_fetchingInboxItems = false;
     QString m_keychainError;
+    QString m_forgejoKeychainError;
+    int m_keychainJobs = 0;
 };

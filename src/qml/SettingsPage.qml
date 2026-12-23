@@ -13,6 +13,66 @@ FormCard.FormCardPage {
 
     title: i18n("Settings")
 
+    Kirigami.PromptDialog {
+        id: moveDialog
+        property string host
+        property bool busy
+        property string error
+        function openFor(oldHost) {
+            host = oldHost;
+            error = "";
+            addressField.text = "";
+            open();
+            addressField.forceActiveFocus();
+        }
+        title: i18n("Change address of %1", host)
+        subtitle: i18n("For a server that moved. Synced data, people and views are kept. The stored token is sent to the new address to check it.")
+        standardButtons: Kirigami.Dialog.NoButton
+        customFooterActions: [
+            Kirigami.Action {
+                icon.name: "dialog-ok"
+                text: moveDialog.busy ? i18n("Checking…") : i18n("Change")
+                enabled: !moveDialog.busy && addressField.text.trim() !== ""
+                onTriggered: {
+                    moveDialog.busy = true;
+                    moveDialog.error = "";
+                    Syncer.changeForgejoHost(moveDialog.host, addressField.text);
+                }
+            },
+            Kirigami.Action {
+                icon.name: "dialog-cancel"
+                text: i18n("Cancel")
+                onTriggered: moveDialog.close()
+            }
+        ]
+        ColumnLayout {
+            QQC2.TextField {
+                id: addressField
+                Layout.fillWidth: true
+                placeholderText: i18n("New server name, with a port if it is not 443")
+            }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: moveDialog.error !== ""
+                type: Kirigami.MessageType.Error
+                text: moveDialog.error
+            }
+        }
+        Connections {
+            target: Syncer
+            function onForgejoHostMoved(from, error) {
+                if (from !== moveDialog.host) {
+                    return;
+                }
+                moveDialog.busy = false;
+                moveDialog.error = error;
+                if (!error) {
+                    moveDialog.close();
+                }
+            }
+        }
+    }
+
     FormCard.FormHeader {
         title: i18n("GitHub")
     }
@@ -45,6 +105,78 @@ FormCard.FormCardPage {
             to: 1440
             value: Syncer.intervalMinutes
             onValueChanged: Syncer.intervalMinutes = value
+        }
+    }
+
+    FormCard.FormHeader {
+        title: i18n("Codeberg and other Forgejo servers")
+    }
+    FormCard.FormCard {
+        FormCard.FormTextDelegate {
+            text: i18n("Add repositories to a bucket by their address, for example https://codeberg.org/owner/name. Public ones work without a token. For private ones create a token with the read-only permissions for repository, issue and user; each token is only sent to its own server.")
+            textItem.wrapMode: Text.Wrap
+        }
+        Repeater {
+            model: Syncer.forgejoHosts
+            delegate: FormCard.FormTextDelegate {
+                id: hostDelegate
+                required property var modelData
+                text: modelData.host
+                description: modelData.hasToken ? i18n("Token stored in the keychain") : i18n("No token, public repositories only")
+                leading: HostBadge {
+                    host: hostDelegate.modelData.host
+                }
+                trailing: RowLayout {
+                    QQC2.ToolButton {
+                        icon.name: "document-edit"
+                        text: i18n("Change address…")
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: text
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        onClicked: moveDialog.openFor(hostDelegate.modelData.host)
+                    }
+                    QQC2.ToolButton {
+                        visible: hostDelegate.modelData.hasToken
+                        icon.name: "edit-delete"
+                        text: i18n("Remove token")
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: text
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        onClicked: Syncer.setForgejoToken(hostDelegate.modelData.host, "")
+                    }
+                }
+            }
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormTextFieldDelegate {
+            id: forgejoHostField
+            property bool invalid
+            label: i18n("Server")
+            placeholderText: "codeberg.org"
+            status: Kirigami.MessageType.Error
+            statusMessage: invalid ? i18n("Enter a server name like codeberg.org, with a port if it is not 443") : ""
+            onTextChanged: invalid = false
+        }
+        FormCard.FormPasswordFieldDelegate {
+            id: forgejoTokenField
+            label: i18n("Access token")
+            status: Kirigami.MessageType.Error
+            statusMessage: Syncer.forgejoKeychainError
+        }
+        FormCard.FormButtonDelegate {
+            text: i18n("Save token")
+            icon.name: "document-save"
+            enabled: forgejoHostField.text.trim().length > 0 && forgejoTokenField.text.trim().length > 0
+            onClicked: {
+                if (Syncer.setForgejoToken(forgejoHostField.text, forgejoTokenField.text)) {
+                    forgejoHostField.text = "";
+                    forgejoTokenField.text = "";
+                } else {
+                    forgejoHostField.invalid = true;
+                }
+            }
         }
     }
 

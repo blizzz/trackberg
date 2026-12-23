@@ -3,6 +3,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QSqlDatabase>
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
@@ -22,6 +23,11 @@ struct RepoRef {
 
 // "owner/name" is GitHub, otherwise an https URL of a repository (or a page below it)
 std::optional<RepoRef> parseRepo(const QString &input);
+// the form parseRepo() reads back: "owner/name" or an URL
+QString repoAddress(const RepoRef &repo);
+// for display: "owner/name" or "host/owner/name"
+QString repoLabel(const RepoRef &repo);
+QString itemUrl(const RepoRef &repo, bool isPr, int number);
 // lowercased "host" or "host:port", empty when invalid
 QString normalizeHost(const QString &input);
 
@@ -32,15 +38,32 @@ QString bareLogin(const QString &login);
 // drops a leading @ and "@github.com"; empty when invalid
 QString normalizeLogin(const QString &input);
 
+// body of a reply; empty lists may come as null; nothing when it is no JSON
+std::optional<QJsonValue> parseBody(const QByteArray &body);
 QUrl apiUrl(const QString &host, const QStringList &path, const QUrlQuery &query = {});
 
+// where a repository's API and its accounts live; `origin` is the service it was imported from (original authors are accounts there)
+struct Source {
+    QString host;
+    QString origin;
+};
+Source source(const QString &host, const QJsonObject &repo);
+
 // Forgejo's JSON in the shape of the GraphQL replies the rest of Trackberg reads
-QJsonValue actor(const QString &host, const QJsonObject &entry);
-QJsonObject commentNode(const QString &host, const QJsonObject &comment);
+QJsonValue actor(const Source &source, const QJsonObject &entry);
+QJsonObject commentNode(const Source &source, const QJsonObject &comment, bool withBody = false);
 // empty for entries that are no submitted review (review requests, pending)
-QJsonObject reviewNode(const QString &host, const QJsonObject &review);
+QJsonObject reviewNode(const Source &source, const QJsonObject &review, bool withBody = false);
 bool hasReview(const QJsonArray &timeline);
-QJsonObject itemNode(const QString &host, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews);
+QJsonObject itemNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, bool withBodies = false);
+// itemNode() plus what only the item page shows
+QJsonObject detailNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, const QJsonObject &pull);
+// the avatar is left out unless it comes from the host itself (it is loaded without asking)
+QJsonObject userNode(const QString &host, const QJsonObject &user);
+
+// moves an instance to a new address: repositories, stored logins, people and excluded authors of views, all or nothing
+enum class Rename { Ok, Conflict, Failed };
+Rename renameHost(QSqlDatabase db, const QString &from, const QString &to);
 
 // position in a listing sorted by update time, oldest first
 struct Position {

@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
 import "Nav.js" as Nav
+import "Login.js" as Login
 
 Kirigami.ScrollablePage {
     id: page
@@ -24,6 +25,8 @@ Kirigami.ScrollablePage {
     property var details: ({})
     property string error
     property var requestedImages: []
+    // address used in the text by absolute address, Forgejo's attachments are relative
+    property var imageLinks: ({})
     property bool loading: true
     property var localImages: ({})
     readonly property bool isPr: details.reviews !== undefined
@@ -72,7 +75,7 @@ Kirigami.ScrollablePage {
 
     function login(actor) {
         const name = actor?.login;
-        return name ? `<a href="trackberg-author:${escaped(name)}">${escaped(name)}</a>` : "ghost";
+        return name ? `<a href="trackberg-author:${escaped(name)}">${escaped(Login.bare(name))}</a>` : "ghost";
     }
 
     function openAuthor(login) {
@@ -118,7 +121,7 @@ Kirigami.ScrollablePage {
         target: Markdown
         function onImageReady(url, localUrl) {
             const images = Object.assign({}, page.localImages);
-            images[url] = localUrl;
+            images[page.imageLinks[url] ?? url] = localUrl;
             page.localImages = images;
         }
         function onImageFailed(url, error) {
@@ -135,8 +138,10 @@ Kirigami.ScrollablePage {
         }
         const image = Markdown.imageUrl(link);
         if (image) {
-            page.requestedImages = page.requestedImages.concat([image]);
-            Markdown.fetchImage(image, bodyLabel.width);
+            const source = Markdown.openableUrl(image, page.url) || image;
+            page.imageLinks[source] = image;
+            page.requestedImages = page.requestedImages.concat([source]);
+            Markdown.fetchImage(source, bodyLabel.width);
             return;
         }
         const target = Markdown.openableUrl(link, page.url);
@@ -423,7 +428,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             icon.name: "internet-services"
-            text: i18n("Open on GitHub")
+            text: page.url.startsWith("https://github.com/") ? i18n("Open on GitHub") : i18n("Open in Browser")
             onTriggered: Qt.openUrlExternally(page.url)
         },
         Kirigami.Action {

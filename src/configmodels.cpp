@@ -105,14 +105,17 @@ void BucketModel::reload()
     QList<QVariantMap> rows;
     QSqlQuery q(QStringLiteral("SELECT id, name FROM buckets ORDER BY sort, name COLLATE NOCASE"));
     QSqlQuery r;
-    r.prepare(QStringLiteral("SELECT r.id, r.owner || '/' || r.name AS full FROM bucket_repos b JOIN repos r ON r.id = b.repo_id"
+    r.prepare(QStringLiteral("SELECT r.id, r.owner || '/' || r.name AS full, r.host, r.owner, r.name FROM bucket_repos b JOIN repos r ON r.id = b.repo_id"
                              " WHERE b.bucket_id = ? ORDER BY full COLLATE NOCASE"));
     while (q.next()) {
         QVariantList repos, repoIds;
         r.addBindValue(q.value(0));
         exec(r);
         while (r.next()) {
-            repos << QVariantMap{{QStringLiteral("id"), r.value(0)}, {QStringLiteral("name"), r.value(1)}};
+            repos << QVariantMap{{QStringLiteral("id"), r.value(0)},
+                                 {QStringLiteral("name"), r.value(1)},
+                                 {QStringLiteral("host"), r.value(2)},
+                                 {QStringLiteral("label"), Forgejo::repoLabel({r.value(2).toString(), r.value(3).toString(), r.value(4).toString()})}};
             repoIds << r.value(0);
         }
         rows << QVariantMap{{QStringLiteral("id"), q.value(0)}, {QStringLiteral("name"), q.value(1)}, {QStringLiteral("repos"), repos}, {QStringLiteral("repoIds"), repoIds}};
@@ -149,21 +152,23 @@ void BucketModel::removeBucket(int id)
     reload();
 }
 
-void BucketModel::addRepo(int bucketId, const QString &nameWithOwner)
+void BucketModel::addRepo(int bucketId, const QString &address)
 {
-    const auto parts = nameWithOwner.split(QLatin1Char('/'));
-    if (parts.size() != 2) {
+    const auto repo = Forgejo::parseRepo(address);
+    if (!repo) {
         return;
     }
     QSqlQuery q;
-    q.prepare(QStringLiteral("INSERT INTO repos (owner, name) VALUES (?, ?)"));
-    q.addBindValue(parts[0]);
-    q.addBindValue(parts[1]);
+    q.prepare(QStringLiteral("INSERT INTO repos (host, owner, name) VALUES (?, ?, ?)"));
+    q.addBindValue(repo->host);
+    q.addBindValue(repo->owner);
+    q.addBindValue(repo->name);
     exec(q);
-    q.prepare(QStringLiteral("INSERT OR IGNORE INTO bucket_repos SELECT ?, id FROM repos WHERE owner = ? AND name = ?"));
+    q.prepare(QStringLiteral("INSERT OR IGNORE INTO bucket_repos SELECT ?, id FROM repos WHERE host = ? AND owner = ? AND name = ?"));
     q.addBindValue(bucketId);
-    q.addBindValue(parts[0]);
-    q.addBindValue(parts[1]);
+    q.addBindValue(repo->host);
+    q.addBindValue(repo->owner);
+    q.addBindValue(repo->name);
     exec(q);
     reload();
 }
@@ -315,22 +320,30 @@ QVariantMap PeopleModel::categories() const
 
 void PeopleModel::setCategory(const QString &login, const QString &category)
 {
-    addMany(login, category);
+    store({login}, category);
 }
 
 int PeopleModel::addMany(const QString &text, const QString &category)
 {
     static const QRegularExpression separators(QStringLiteral("[\\s,;]+"));
+    QStringList logins;
+    for (const QString &entry : text.split(separators, Qt::SkipEmptyParts)) {
+        const QString login = Forgejo::normalizeLogin(entry);
+        if (!login.isEmpty()) {
+            logins << login;
+        }
+    }
+    return store(logins, category);
+}
+
+int PeopleModel::store(const QStringList &logins, const QString &category)
+{
     const bool remove = category.isEmpty() || category == QLatin1String("contributor");
     QSqlQuery q;
     q.prepare(remove ? QStringLiteral("DELETE FROM people WHERE login = ?") : QStringLiteral("INSERT OR REPLACE INTO people (login, category) VALUES (?, ?)"));
     int count = 0;
     QSqlDatabase::database().transaction();
-    for (const QString &entry : text.split(separators, Qt::SkipEmptyParts)) {
-        const QString login = Forgejo::normalizeLogin(entry);
-        if (login.isEmpty()) {
-            continue;
-        }
+    for (const QString &login : logins) {
         q.addBindValue(login);
         if (!remove) {
             q.addBindValue(category);

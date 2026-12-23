@@ -107,6 +107,7 @@ enum class Kind { IssuesOpened, IssuesClosed, PrsOpened, PrsMerged, PrsClosed, I
 
 struct Item {
     int repoId = 0;
+    QString host;
     QString owner;
     QString name;
     int number = 0;

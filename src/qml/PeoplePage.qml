@@ -22,7 +22,7 @@ FormCard.FormCardPage {
         FormCard.FormDelegateSeparator {}
         FormCard.FormTextAreaDelegate {
             id: loginsField
-            label: i18n("GitHub logins (separated by spaces, commas or new lines)")
+            label: i18n("Logins, other than GitHub as name@codeberg.org (separated by spaces, commas or new lines)")
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormComboBoxDelegate {
@@ -63,6 +63,7 @@ FormCard.FormCardPage {
                 required property string login
                 required property string category
                 text: login
+                textItem.textFormat: Text.PlainText
                 description: PeopleModel.categoryName(category, false)
                 trailing: QQC2.ToolButton {
                     icon.name: "edit-delete"

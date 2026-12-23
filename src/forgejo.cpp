@@ -3,7 +3,10 @@
 #include "sync.h"
 
 #include <QDateTime>
+#include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QTimeZone>
 
 #include <algorithm>
@@ -78,6 +81,23 @@ std::optional<Forgejo::RepoRef> Forgejo::parseRepo(const QString &input)
     return RepoRef{host, parts[0], name};
 }
 
+QString Forgejo::repoAddress(const RepoRef &repo)
+{
+    return repo.host == github ? repoLabel(repo) : QStringLiteral("https://") + repoLabel(repo);
+}
+
+QString Forgejo::repoLabel(const RepoRef &repo)
+{
+    const QString name = repo.owner + QLatin1Char('/') + repo.name;
+    return repo.host == github ? name : repo.host + QLatin1Char('/') + name;
+}
+
+QString Forgejo::itemUrl(const RepoRef &repo, bool isPr, int number)
+{
+    const QString kind = !isPr ? QStringLiteral("issues") : repo.host == github ? QStringLiteral("pull") : QStringLiteral("pulls");
+    return QStringLiteral("https://%1/%2/%3/%4/%5").arg(repo.host, repo.owner, repo.name, kind).arg(number);
+}
+
 QString Forgejo::qualifiedLogin(const QString &host, const QString &login)
 {
     return host == github || login.isEmpty() ? login : login + QLatin1Char('@') + host;
@@ -114,6 +134,19 @@ QString Forgejo::normalizeLogin(const QString &input)
     return githubLogin.match(login).hasMatch() ? login : QString();
 }
 
+std::optional<QJsonValue> Forgejo::parseBody(const QByteArray &body)
+{
+    if (body.trimmed() == "null") {
+        return QJsonArray();
+    }
+    QJsonParseError error;
+    const auto doc = QJsonDocument::fromJson(body, &error);
+    if (error.error != QJsonParseError::NoError) {
+        return {};
+    }
+    return doc.isArray() ? QJsonValue(doc.array()) : QJsonValue(doc.object());
+}
+
 QUrl Forgejo::apiUrl(const QString &host, const QStringList &path, const QUrlQuery &query)
 {
     if (host == github || host.isEmpty() || normalizeHost(host) != host) {
@@ -131,29 +164,44 @@ QUrl Forgejo::apiUrl(const QString &host, const QStringList &path, const QUrlQue
     return url;
 }
 
-QJsonValue Forgejo::actor(const QString &host, const QJsonObject &entry)
+Forgejo::Source Forgejo::source(const QString &host, const QJsonObject &repo)
+{
+    const QUrl url(repo.value(QStringLiteral("original_url")).toString());
+    const QString origin = normalizeHost(url.port() == -1 ? url.host() : QStringLiteral("%1:%2").arg(url.host()).arg(url.port()));
+    return {host, origin.isEmpty() ? host : origin};
+}
+
+QJsonValue Forgejo::actor(const Source &source, const QJsonObject &entry)
 {
     // migrated from elsewhere: `user` is whoever ran the migration
     const QString original = entry.value(QStringLiteral("original_author")).toString();
     const auto user = entry.value(QStringLiteral("user")).toObject();
-    const QString login = original.isEmpty() ? user.value(QStringLiteral("login")).toString() : original;
+    QString login = original.isEmpty() ? user.value(QStringLiteral("login")).toString() : original;
+    // free text from the server: nothing that could be taken for markup
+    static const QRegularExpression unsafe(QStringLiteral("[<>&\"'\\x00-\\x1f]"));
+    login = login.remove(unsafe).trimmed();
     // built-in accounts: -1 is the deleted user, -2 Forgejo Actions
     const int id = original.isEmpty() ? user.value(QStringLiteral("id")).toInt() : 0;
     if (login.isEmpty() || id == -1) {
         return QJsonValue::Null;
     }
+    // a name GitHub does not allow is no GitHub account
+    const QString account = original.isEmpty() || (source.origin == github && normalizeLogin(login) != login) ? source.host : source.origin;
     const bool bot = id < -1 || login == QLatin1String("forgejo-actions") || login.endsWith(QLatin1String("[bot]"));
-    return QJsonObject{{QStringLiteral("login"), qualifiedLogin(host, login)}, {QStringLiteral("__typename"), bot ? QStringLiteral("Bot") : QStringLiteral("User")}};
+    return QJsonObject{{QStringLiteral("login"), qualifiedLogin(account, login)}, {QStringLiteral("__typename"), bot ? QStringLiteral("Bot") : QStringLiteral("User")}};
 }
 
-QJsonObject Forgejo::commentNode(const QString &host, const QJsonObject &comment)
+QJsonObject Forgejo::commentNode(const Source &source, const QJsonObject &comment, bool withBody)
 {
-    return {{QStringLiteral("author"), actor(host, comment)},
-            {QStringLiteral("createdAt"), comment.value(QStringLiteral("created_at"))},
-            {QStringLiteral("body"), comment.value(QStringLiteral("body")).toString()}};
+    QJsonObject node{{QStringLiteral("author"), actor(source, comment)},
+            {QStringLiteral("createdAt"), comment.value(QStringLiteral("created_at"))}};
+    if (withBody) {
+        node.insert(QStringLiteral("body"), comment.value(QStringLiteral("body")).toString());
+    }
+    return node;
 }
 
-QJsonObject Forgejo::reviewNode(const QString &host, const QJsonObject &review)
+QJsonObject Forgejo::reviewNode(const Source &source, const QJsonObject &review, bool withBody)
 {
     static const QHash<QString, QString> states{{QStringLiteral("APPROVED"), QStringLiteral("APPROVED")},
                                                 {QStringLiteral("REQUEST_CHANGES"), QStringLiteral("CHANGES_REQUESTED")},
@@ -165,10 +213,13 @@ QJsonObject Forgejo::reviewNode(const QString &host, const QJsonObject &review)
     if (review.value(QStringLiteral("dismissed")).toBool()) {
         state = QStringLiteral("DISMISSED");
     }
-    return {{QStringLiteral("author"), actor(host, review)},
+    QJsonObject node{{QStringLiteral("author"), actor(source, review)},
             {QStringLiteral("submittedAt"), review.value(QStringLiteral("submitted_at"))},
-            {QStringLiteral("state"), state},
-            {QStringLiteral("body"), review.value(QStringLiteral("body")).toString()}};
+            {QStringLiteral("state"), state}};
+    if (withBody) {
+        node.insert(QStringLiteral("body"), review.value(QStringLiteral("body")).toString());
+    }
+    return node;
 }
 
 bool Forgejo::hasReview(const QJsonArray &timeline)
@@ -178,17 +229,17 @@ bool Forgejo::hasReview(const QJsonArray &timeline)
     });
 }
 
-QJsonObject Forgejo::itemNode(const QString &host, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews)
+QJsonObject Forgejo::itemNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, bool withBodies)
 {
     QJsonArray labels, commentNodes, reviewNodes;
     for (const auto &l : item.value(QStringLiteral("labels")).toArray()) {
         labels << QJsonObject{{QStringLiteral("name"), l.toObject().value(QStringLiteral("name"))}};
     }
     for (const auto &c : comments) {
-        commentNodes << commentNode(host, c.toObject());
+        commentNodes << commentNode(source, c.toObject(), withBodies);
     }
     for (const auto &r : reviews) {
-        const auto node = reviewNode(host, r.toObject());
+        const auto node = reviewNode(source, r.toObject(), withBodies);
         if (!node.isEmpty()) {
             reviewNodes << node;
         }
@@ -204,10 +255,107 @@ QJsonObject Forgejo::itemNode(const QString &host, const QJsonObject &item, cons
             {QStringLiteral("closedAt"), item.value(QStringLiteral("closed_at"))},
             {QStringLiteral("mergedAt"), merged ? pr.value(QStringLiteral("merged_at")) : QJsonValue()},
             {QStringLiteral("isDraft"), pr.value(QStringLiteral("draft")).toBool()},
-            {QStringLiteral("author"), actor(host, item)},
+            {QStringLiteral("author"), actor(source, item)},
             {QStringLiteral("labels"), QJsonObject{{QStringLiteral("nodes"), labels}}},
             {QStringLiteral("comments"), nodes(commentNodes, QStringLiteral("createdAt"))},
             {QStringLiteral("reviews"), nodes(reviewNodes, QStringLiteral("submittedAt"))}};
+}
+
+QJsonObject Forgejo::detailNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, const QJsonObject &pull)
+{
+    constexpr int maxComments = 100;
+    auto node = itemNode(source, item, comments, reviews, true);
+    auto shown = node.value(QStringLiteral("comments")).toObject().value(QStringLiteral("nodes")).toArray();
+    while (shown.size() > maxComments) {
+        shown.removeLast();
+    }
+    node.insert(QStringLiteral("comments"), QJsonObject{{QStringLiteral("totalCount"), comments.size()}, {QStringLiteral("nodes"), shown}});
+    node.insert(QStringLiteral("body"), item.value(QStringLiteral("body")).toString());
+    QJsonArray assignees;
+    for (const auto &a : item.value(QStringLiteral("assignees")).toArray()) {
+        assignees << actor(source, {{QStringLiteral("user"), a}});
+    }
+    node.insert(QStringLiteral("assignees"), QJsonObject{{QStringLiteral("nodes"), assignees}});
+    if (!item.value(QStringLiteral("pull_request")).isObject()) {
+        // the item page tells pull requests by their reviews
+        node.remove(QStringLiteral("reviews"));
+        return node;
+    }
+    node.insert(QStringLiteral("baseRefName"), pull.value(QStringLiteral("base")).toObject().value(QStringLiteral("ref")).toString());
+    return node;
+}
+
+QJsonObject Forgejo::userNode(const QString &host, const QJsonObject &user)
+{
+    const QUrl avatar(user.value(QStringLiteral("avatar_url")).toString());
+    const bool own = avatar.scheme() == QLatin1String("https") && avatar.userInfo().isEmpty()
+        && normalizeHost(avatar.port() == -1 ? avatar.host() : QStringLiteral("%1:%2").arg(avatar.host()).arg(avatar.port())) == host;
+    return {{QStringLiteral("name"), user.value(QStringLiteral("full_name"))},
+            {QStringLiteral("location"), user.value(QStringLiteral("location"))},
+            {QStringLiteral("bio"), user.value(QStringLiteral("description"))},
+            {QStringLiteral("createdAt"), user.value(QStringLiteral("created"))},
+            {QStringLiteral("avatarUrl"), own ? avatar.toString(QUrl::FullyEncoded) : QString()}};
+}
+
+Forgejo::Rename Forgejo::renameHost(QSqlDatabase db, const QString &from, const QString &to)
+{
+    if (from == to || from == github || to == github || normalizeHost(from) != from || normalizeHost(to) != to) {
+        return Rename::Failed;
+    }
+    const QString suffix = QLatin1Char('@') + from;
+    const auto run = [&db](const QString &sql, const QVariantList &values) {
+        QSqlQuery q(db);
+        q.prepare(sql);
+        for (const auto &value : values) {
+            q.addBindValue(value);
+        }
+        if (!q.exec()) {
+            qWarning() << "Changing the address failed:" << q.lastError().text();
+            return false;
+        }
+        return true;
+    };
+    if (!db.transaction()) {
+        return Rename::Failed;
+    }
+    {
+        // the unique constraint would silently skip such rows
+        QSqlQuery conflict(db);
+        conflict.prepare(QStringLiteral("SELECT 1 FROM repos a JOIN repos b ON a.owner = b.owner COLLATE NOCASE AND a.name = b.name COLLATE NOCASE WHERE a.host = ? AND b.host = ?"));
+        conflict.addBindValue(from);
+        conflict.addBindValue(to);
+        if (!conflict.exec() || conflict.next()) {
+            conflict.finish();
+            db.rollback();
+            return Rename::Conflict;
+        }
+    }
+    bool ok = run(QStringLiteral("UPDATE repos SET host = ? WHERE host = ?"), {to, from});
+    for (const auto &[table, column] : {std::pair{"items", "author"}, std::pair{"participation", "login"}, std::pair{"people", "login"}}) {
+        ok = ok
+            && run(QStringLiteral("UPDATE OR REPLACE %1 SET %2 = substr(%2, 1, length(%2) - ?) || ? WHERE substr(%2, -?) = ?").arg(QLatin1String(table), QLatin1String(column)),
+                   {suffix.size(), QString(QLatin1Char('@') + to), suffix.size(), suffix});
+    }
+    QList<std::pair<int, QString>> views;
+    QSqlQuery q(db);
+    ok = ok && q.exec(QStringLiteral("SELECT id, excluded_authors FROM views"));
+    while (ok && q.next()) {
+        QJsonArray authors;
+        for (const auto &v : QJsonDocument::fromJson(q.value(1).toByteArray()).array()) {
+            const QString login = v.toString();
+            authors << (login.endsWith(suffix, Qt::CaseInsensitive) ? qualifiedLogin(to, bareLogin(login)) : login);
+        }
+        views << std::pair{q.value(0).toInt(), QString::fromUtf8(QJsonDocument(authors).toJson(QJsonDocument::Compact))};
+    }
+    q.finish();
+    for (const auto &[id, authors] : std::as_const(views)) {
+        ok = ok && run(QStringLiteral("UPDATE views SET excluded_authors = ? WHERE id = ?"), {authors, id});
+    }
+    if (!ok || !db.commit()) {
+        db.rollback();
+        return Rename::Failed;
+    }
+    return Rename::Ok;
 }
 
 QString Forgejo::cursor(qint64 since)

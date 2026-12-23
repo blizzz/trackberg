@@ -37,6 +37,12 @@ qt_add_qml_module(trackberg
         qml/PullToRefresh.qml
         qml/Card.qml
         qml/LinkLabel.qml
+        qml/HostBadge.qml
+        qml/Login.js
+    RESOURCES
+        logos/codeberg-blue.svg
+        logos/codeberg-white.svg
+        logos/forgejo.svg
 )
 
 target_link_libraries(trackberg PRIVATE

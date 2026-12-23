@@ -65,15 +65,23 @@ private Q_SLOTS:
         QCOMPARE(value("SELECT COUNT(*) FROM item_labels").toInt(), 0);
     }
 
-    void testBrokenReferencesRollBack()
+    // a leftover from outside must not lock the user out
+    void testOldOrphansDoNotBlock()
     {
         const auto db = QSqlDatabase::database();
         QVERIFY(Database::migrate(db, 15));
         run("PRAGMA foreign_keys = OFF");
         run("INSERT INTO sync_state (repo_id, is_pr) VALUES (99, 0)");
+        QVERIFY(Database::migrate(db));
+        QCOMPARE(value("SELECT COUNT(*) FROM pragma_table_info('repos') WHERE name = 'host'").toInt(), 1);
+    }
+
+    void testNewerSchemaIsRefused()
+    {
+        const auto db = QSqlDatabase::database();
+        QVERIFY(Database::migrate(db));
+        run("PRAGMA user_version = 999");
         QVERIFY(!Database::migrate(db));
-        QCOMPARE(value("PRAGMA user_version").toInt(), 15);
-        QCOMPARE(value("SELECT COUNT(*) FROM pragma_table_info('repos') WHERE name = 'host'").toInt(), 0);
     }
 };
 

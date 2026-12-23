@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
 import "Nav.js" as Nav
+import "Login.js" as Login
 
 Kirigami.ScrollablePage {
     id: page
@@ -320,6 +321,7 @@ Kirigami.ScrollablePage {
                     }
                     QQC2.Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: row.model.title || (page.titlesFetching ? i18n("#%1 (loading title…)", row.model.number) : "#" + row.model.number)
                         font.bold: true
                         elide: Text.ElideRight
@@ -333,7 +335,8 @@ Kirigami.ScrollablePage {
                     }
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: `#${row.model.number} · ${row.model.repo} · ${row.model.author}` + (row.model.isBot ? " " + i18n("(bot)") : "")
+                        textFormat: Text.PlainText
+                        text: `#${row.model.number} · ${row.model.repo} · ${Login.bare(row.model.author)}` + (row.model.isBot ? " " + i18n("(bot)") : "")
                         color: Kirigami.Theme.disabledTextColor
                         elide: Text.ElideRight
                     }

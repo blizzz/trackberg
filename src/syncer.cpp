@@ -5,6 +5,7 @@
 
 #include <KLocalizedString>
 #include <QJsonArray>
+#include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -18,6 +19,7 @@ constexpr int concurrency = 3;
 constexpr qint64 watermarkMargin = 10 * 60;
 constexpr int minPageSize = 10;
 constexpr int forgejoPageSize = 50;
+constexpr int maxReviewPages = 20;
 
 const auto itemFields = QStringLiteral("number title state createdAt closedAt updatedAt author { __typename login } labels(first: 30) { nodes { name } }");
 
@@ -41,7 +43,7 @@ QVariantMap readRepoState(int repoId)
     q.prepare(QStringLiteral("SELECT r.last_sync, r.last_error,"
                              " (SELECT COUNT(*) FROM items i WHERE i.repo_id = r.id),"
                              " COALESCE(r.issue_total, 0) + COALESCE(r.pr_total, 0),"
-                             " (SELECT COUNT(*) FROM sync_state s WHERE s.repo_id = r.id AND s.full_done = 1)"
+                             " (SELECT COUNT(*) > 0 AND MIN(s.full_done) = 1 FROM sync_state s WHERE s.repo_id = r.id)"
                              " FROM repos r WHERE r.id = ?"));
     q.addBindValue(repoId);
     if (!q.exec() || !q.next()) {
@@ -54,20 +56,16 @@ QVariantMap readRepoState(int repoId)
         {QStringLiteral("error"), error},
         {QStringLiteral("fetched"), q.value(2).toInt()},
         {QStringLiteral("total"), q.value(3).toInt()},
-        {QStringLiteral("fullDone"), q.value(4).toInt() == 2},
+        {QStringLiteral("fullDone"), q.value(4).toBool()},
     };
 }
 
-std::pair<QString, QString> repoName(int repoId)
+QString forgejoTokenKey(const QString &host)
 {
-    QSqlQuery q;
-    q.prepare(QStringLiteral("SELECT owner, name FROM repos WHERE id = ?"));
-    q.addBindValue(repoId);
-    if (q.exec() && q.next()) {
-        return {q.value(0).toString(), q.value(1).toString()};
-    }
-    return {};
+    return QStringLiteral("forgejo-token:") + host;
 }
+
+const auto tokenHostsSetting = QStringLiteral("Forgejo/tokenHosts");
 
 const auto detailFields = QStringLiteral(
     "title state url body createdAt closedAt author { login } assignees(first: 20) { nodes { login } }"
@@ -81,6 +79,8 @@ Syncer::Syncer(QObject *parent)
     connect(&m_client, &GithubClient::waiting, this, &Syncer::setStatus);
     connect(&m_forgejo, &ForgejoClient::waiting, this, &Syncer::setStatus);
     connect(&m_timer, &QTimer::timeout, this, &Syncer::syncNow);
+    connect(this, &Syncer::forgejoHostsChanged, this, &Syncer::canSyncChanged);
+    connect(this, &Syncer::runningChanged, this, &Syncer::canSyncChanged);
     loadRepoStates();
 
     auto *job = new QKeychain::ReadPasswordJob(keychainService, this);
@@ -89,18 +89,194 @@ Syncer::Syncer(QObject *parent)
         if (job->error() == QKeychain::NoError) {
             m_client.setToken(job->textData());
             Q_EMIT hasTokenChanged();
-            syncNow();
+            Q_EMIT forgejoHostsChanged();
         } else if (job->error() != QKeychain::EntryNotFound) {
             setKeychainError(i18n("Cannot read token from the keychain: %1", job->errorString()));
             setStatus(m_keychainError);
         }
+        keychainRead();
+    });
+    const auto hosts = forgejoHostNames();
+    m_keychainJobs = 1 + int(hosts.size());
+    job->start();
+    for (const auto &host : hosts) {
+        auto *read = new QKeychain::ReadPasswordJob(keychainService, this);
+        read->setKey(forgejoTokenKey(host));
+        connect(read, &QKeychain::Job::finished, this, [this, read, host] {
+            if (read->error() == QKeychain::NoError) {
+                m_forgejo.setToken(host, read->textData());
+            } else if (read->error() != QKeychain::EntryNotFound) {
+                m_forgejoKeychainError = i18n("Cannot read token from the keychain: %1", read->errorString());
+            }
+            Q_EMIT forgejoHostsChanged();
+            keychainRead();
+        });
+        read->start();
+    }
+}
+
+// the first sync waits for all tokens, or private repositories would fail
+void Syncer::keychainRead()
+{
+    if (--m_keychainJobs == 0) {
+        syncNow();
+    }
+}
+
+QStringList Syncer::forgejoHostNames() const
+{
+    QStringList hosts = QSettings().value(tokenHostsSetting).toStringList();
+    QSqlQuery q(QStringLiteral("SELECT DISTINCT host FROM repos WHERE host <> 'github.com' AND id IN (SELECT repo_id FROM bucket_repos)"));
+    while (q.next()) {
+        hosts << q.value(0).toString();
+    }
+    hosts.removeDuplicates();
+    hosts.sort();
+    return hosts;
+}
+
+QVariantList Syncer::forgejoHosts() const
+{
+    QVariantList result;
+    for (const auto &host : forgejoHostNames()) {
+        result << QVariantMap{{QStringLiteral("host"), host}, {QStringLiteral("hasToken"), m_forgejo.hasToken(host)}};
+    }
+    return result;
+}
+
+bool Syncer::canSync() const
+{
+    return (m_pools[GithubPool].workers == 0 && hasToken()) || (m_pools[ForgejoPool].workers == 0 && !forgejoHostNames().isEmpty());
+}
+
+QString Syncer::forgejoKeychainError() const
+{
+    return m_forgejoKeychainError;
+}
+
+QString Syncer::hostFromAddress(const QString &address)
+{
+    QString text = address.trimmed();
+    if (text.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)) {
+        text = text.mid(8);
+    }
+    while (text.endsWith(QLatin1Char('/'))) {
+        text.chop(1);
+    }
+    const QString host = Forgejo::normalizeHost(text);
+    return host == Forgejo::github ? QString() : host;
+}
+
+bool Syncer::setForgejoToken(const QString &address, const QString &token)
+{
+    const QString host = hostFromAddress(address);
+    if (host.isEmpty()) {
+        return false;
+    }
+    storeForgejoToken(host, token);
+    syncNow();
+    return true;
+}
+
+void Syncer::changeForgejoHost(const QString &from, const QString &address)
+{
+    doChangeForgejoHost(from, address);
+}
+
+QCoro::Task<> Syncer::doChangeForgejoHost(QString from, QString address)
+{
+    const QString to = hostFromAddress(address);
+    if (to.isEmpty() || to == from) {
+        Q_EMIT forgejoHostMoved(from, i18n("Enter another server name like codeberg.org, with a port if it is not 443"));
+        co_return;
+    }
+    const QString token = m_forgejo.token(from);
+    const QString previous = m_forgejo.token(to);
+    if (previous.isEmpty()) {
+        m_forgejo.setToken(to, token);
+    }
+    QStringList path{QStringLiteral("version")};
+    QSqlQuery q;
+    q.prepare(QStringLiteral("SELECT owner, name FROM repos WHERE host = ? AND id IN (SELECT repo_id FROM bucket_repos) LIMIT 1"));
+    q.addBindValue(from);
+    if (q.exec() && q.next()) {
+        path = {QStringLiteral("repos"), q.value(0).toString(), q.value(1).toString()};
+    }
+    q.finish();
+    const auto reply = co_await m_forgejo.get(to, path, {}, true);
+    QString error = reply.error;
+    if (error.isEmpty() && !reply.data.toObject().contains(path.size() == 1 ? QStringLiteral("version") : QStringLiteral("full_name"))) {
+        error = i18n("%1 did not answer like a Forgejo server", to);
+    }
+    // a running sync still stores logins with the old address
+    if (error.isEmpty() && m_pools[ForgejoPool].workers > 0) {
+        error = i18n("A sync is running, try again when it is done");
+    }
+    if (error.isEmpty()) {
+        const auto result = Forgejo::renameHost(QSqlDatabase::database(), from, to);
+        if (result == Forgejo::Rename::Conflict) {
+            error = i18n("%1 already has some of these repositories in Trackberg", to);
+        } else if (result != Forgejo::Rename::Ok) {
+            error = i18n("Storing the new address failed");
+        }
+    }
+    if (!error.isEmpty()) {
+        m_forgejo.setToken(to, previous);
+        Q_EMIT forgejoHostMoved(from, error);
+        co_return;
+    }
+    if (!token.isEmpty()) {
+        storeForgejoToken(to, m_forgejo.token(to));
+        storeForgejoToken(from, {});
+    }
+    m_users.clear();
+    loadRepoStates();
+    Q_EMIT forgejoHostMoved(from, {});
+    Q_EMIT forgejoHostsChanged();
+    Q_EMIT dataChanged();
+}
+
+void Syncer::storeForgejoToken(const QString &host, const QString &token)
+{
+    m_forgejo.setToken(host, token);
+    QSettings settings;
+    auto hosts = settings.value(tokenHostsSetting).toStringList();
+    hosts.removeAll(host);
+    QKeychain::Job *job = nullptr;
+    if (token.trimmed().isEmpty()) {
+        job = new QKeychain::DeletePasswordJob(keychainService, this);
+    } else {
+        hosts << host;
+        auto *write = new QKeychain::WritePasswordJob(keychainService, this);
+        write->setTextData(token.trimmed());
+        job = write;
+    }
+    settings.setValue(tokenHostsSetting, hosts);
+    job->setKey(forgejoTokenKey(host));
+    connect(job, &QKeychain::Job::finished, this, [this, job] {
+        m_forgejoKeychainError = job->error() == QKeychain::NoError || job->error() == QKeychain::EntryNotFound
+            ? QString()
+            : i18n("Cannot store token in the keychain: %1", job->errorString());
+        Q_EMIT forgejoHostsChanged();
     });
     job->start();
+    Q_EMIT forgejoHostsChanged();
+}
+
+Syncer::Repo Syncer::repoById(int repoId)
+{
+    QSqlQuery q;
+    q.prepare(QStringLiteral("SELECT id, host, owner, name FROM repos WHERE id = ?"));
+    q.addBindValue(repoId);
+    if (q.exec() && q.next()) {
+        return {q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString()};
+    }
+    return {};
 }
 
 bool Syncer::running() const
 {
-    return m_workers > 0;
+    return m_pools[GithubPool].workers > 0 || m_pools[ForgejoPool].workers > 0;
 }
 
 QString Syncer::status() const
@@ -191,7 +367,7 @@ QString Syncer::repoStatusText(int repoId) const
 
 bool Syncer::failed() const
 {
-    return !m_errors.isEmpty();
+    return !m_pools[GithubPool].errors.isEmpty() || !m_pools[ForgejoPool].errors.isEmpty();
 }
 
 void Syncer::setStatus(const QString &status)
@@ -204,6 +380,7 @@ void Syncer::setToken(const QString &token)
 {
     m_client.setToken(token);
     Q_EMIT hasTokenChanged();
+    Q_EMIT forgejoHostsChanged();
 
     auto *job = new QKeychain::WritePasswordJob(keychainService, this);
     job->setKey(keychainKey);
@@ -222,55 +399,67 @@ void Syncer::setToken(const QString &token)
 
 void Syncer::syncNow()
 {
-    if (running()) {
-        return;
-    }
-    m_queue.clear();
-    m_errors.clear();
-    QSqlQuery q(QStringLiteral("SELECT DISTINCT r.id, r.host, r.owner, r.name FROM repos r JOIN bucket_repos b ON b.repo_id = r.id ORDER BY r.id"));
-    while (q.next()) {
-        const Repo repo{q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString()};
-        if (repo.host != Forgejo::github || hasToken()) {
-            m_queue << repo;
+    Q_EMIT forgejoHostsChanged();
+    std::array<bool, 2> start{};
+    for (PoolKind kind : {GithubPool, ForgejoPool}) {
+        auto &pool = m_pools[kind];
+        if (pool.workers > 0) {
+            continue;
+        }
+        pool = {};
+        QSqlQuery q;
+        q.prepare(QStringLiteral("SELECT DISTINCT r.id, r.host, r.owner, r.name FROM repos r JOIN bucket_repos b ON b.repo_id = r.id WHERE (r.host = 'github.com') = ? ORDER BY r.id"));
+        q.addBindValue(kind == GithubPool);
+        q.exec();
+        while (q.next() && (kind == ForgejoPool || hasToken())) {
+            pool.queue << Repo{q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString()};
+        }
+        pool.total = int(pool.queue.size());
+        pool.workers = std::min(concurrency, pool.total);
+        start[kind] = pool.workers > 0;
+        for (const auto &repo : std::as_const(pool.queue)) {
+            setRepoState(repo.id, QStringLiteral("queued"));
         }
     }
-    m_total = m_queue.size();
-    m_done = 0;
-    if (m_queue.isEmpty()) {
+    if (!start[GithubPool] && !start[ForgejoPool]) {
         return;
     }
-    loadRepoStates();
-    for (const auto &repo : std::as_const(m_queue)) {
-        auto map = m_repoStates.value(QString::number(repo.id)).toMap();
-        map.insert(QStringLiteral("state"), QStringLiteral("queued"));
-        m_repoStates.insert(QString::number(repo.id), map);
-    }
-    Q_EMIT repoStatesChanged();
-    setStatus(i18n("Syncing… %1 of %2 repositories done", 0, m_total));
-    m_workers = std::min<int>(concurrency, m_queue.size());
+    showProgress();
     Q_EMIT runningChanged();
-    for (int i = 0; i < m_workers; ++i) {
-        worker();
+    for (PoolKind kind : {GithubPool, ForgejoPool}) {
+        for (int i = start[kind] ? m_pools[kind].workers : 0; i > 0; --i) {
+            worker(kind);
+        }
     }
 }
 
-QCoro::Task<> Syncer::worker()
+void Syncer::showProgress()
 {
-    while (!m_queue.isEmpty()) {
-        const Repo repo = m_queue.takeFirst();
+    setStatus(i18n("Syncing… %1 of %2 repositories done", m_pools[GithubPool].done + m_pools[ForgejoPool].done, m_pools[GithubPool].total + m_pools[ForgejoPool].total));
+}
+
+QCoro::Task<> Syncer::worker(PoolKind kind)
+{
+    auto &pool = m_pools[kind];
+    while (!pool.queue.isEmpty()) {
+        const Repo repo = pool.queue.takeFirst();
         setRepoState(repo.id, QStringLiteral("syncing"));
         QString error;
+        if (repo.host == Forgejo::github) {
+            readState(repo.id, false);
+            readState(repo.id, true);
+        }
         for (bool isPr : {false, true}) {
             error = co_await (repo.host == Forgejo::github ? syncConnection(repo, isPr) : syncForgejo(repo, isPr));
             if (!error.isEmpty()) {
-                m_errors << QStringLiteral("%1/%2: %3").arg(repo.owner, repo.name, error);
+                pool.errors << QStringLiteral("%1: %2").arg(Forgejo::repoLabel({repo.host, repo.owner, repo.name}), error);
                 break;
             }
         }
         if (error.isEmpty() && repo.host == Forgejo::github) {
             error = co_await syncDrafts(repo);
             if (!error.isEmpty()) {
-                m_errors << QStringLiteral("%1/%2: %3").arg(repo.owner, repo.name, error);
+                pool.errors << QStringLiteral("%1: %2").arg(Forgejo::repoLabel({repo.host, repo.owner, repo.name}), error);
             }
         }
         QSqlQuery result;
@@ -284,19 +473,21 @@ QCoro::Task<> Syncer::worker()
         result.addBindValue(repo.id);
         result.exec();
         setRepoState(repo.id);
-        ++m_done;
-        if (m_done < m_total) {
-            setStatus(i18n("Syncing… %1 of %2 repositories done", m_done, m_total));
-        }
+        ++pool.done;
+        showProgress();
         if (std::exchange(m_dirty, false)) {
             Q_EMIT dataChanged();
         }
     }
 
-    if (--m_workers == 0) {
+    --pool.workers;
+    if (!running()) {
+        const auto failures = m_pools[GithubPool].errors.size() + m_pools[ForgejoPool].errors.size();
         const auto time = QLocale().toString(QTime::currentTime(), QLocale::ShortFormat);
-        setStatus(m_errors.isEmpty() ? i18n("Last sync at %1", time)
-                                     : i18np("Last sync at %2 · %1 repository failed", "Last sync at %2 · %1 repositories failed", m_errors.size(), time));
+        setStatus(failures == 0 ? i18n("Last sync at %1", time)
+                                     : i18np("Last sync at %2 · %1 repository failed", "Last sync at %2 · %1 repositories failed", failures, time));
+    }
+    if (pool.workers == 0) {
         Q_EMIT runningChanged();
     }
 }
@@ -333,13 +524,12 @@ void Syncer::pageStored(int repoId, bool stored, int pages)
         Q_EMIT dataChanged();
     }
     setRepoState(repoId, QStringLiteral("syncing"));
-    setStatus(i18n("Syncing… %1 of %2 repositories done", m_done, m_total));
+    showProgress();
 }
 
 QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
 {
     const auto db = QSqlDatabase::database();
-    auto sync = readState(repo.id, isPr);
     const QStringList base{QStringLiteral("repos"), repo.owner, repo.name};
     const auto listQuery = [](bool pulls, int limit) {
         return QUrlQuery{{QStringLiteral("type"), pulls ? QStringLiteral("pulls") : QStringLiteral("issues")},
@@ -358,9 +548,15 @@ QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
     if (!enabled(isPr)) {
         co_return QString();
     }
+    // both states exist from the start, "fully synced" means neither is unfinished
+    if (enabled(!isPr)) {
+        readState(repo.id, !isPr);
+    }
+    auto sync = readState(repo.id, isPr);
+    const auto source = Forgejo::source(repo.host, info.data.toObject());
 
     QJsonObject totals;
-    if (!sync.fullDone && !isPr) {
+    if (!sync.fullDone && (!isPr || !enabled(false))) {
         for (bool pulls : {false, true}) {
             if (!enabled(pulls)) {
                 continue;
@@ -374,6 +570,7 @@ QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
     }
 
     Forgejo::Position position;
+    QJsonArray previous;
     position.since = sync.fullDone ? sync.watermark : sync.cursor.isEmpty() ? 0 : Sync::ts(sync.cursor);
     for (int pages = 1;; ++pages) {
         auto query = listQuery(isPr, forgejoPageSize);
@@ -388,6 +585,10 @@ QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
             co_return i18n("Unexpected reply from %1", repo.host);
         }
         const auto items = list.data.toArray();
+        if (position.page > 1 && items == previous) {
+            co_return i18n("%1 repeats the same page of results", repo.host);
+        }
+        previous = items;
         if (!Forgejo::sortedByUpdate(items)) {
             co_return i18n("The Forgejo version on %1 is too old: it cannot sort issues by update time", repo.host);
         }
@@ -414,7 +615,7 @@ QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
                 const auto events = reply.data.toArray();
                 reviewed = reply.hasNext || reply.total > events.size() || Forgejo::hasReview(events);
             }
-            for (int page = 1; reviewed; ++page) {
+            for (int page = 1; reviewed && page <= maxReviewPages; ++page) {
                 const auto reply = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("pulls"), number, QStringLiteral("reviews")},
                                                           {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}});
                 if (!reply.error.isEmpty()) {
@@ -428,7 +629,7 @@ QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
                     break;
                 }
             }
-            nodes << Forgejo::itemNode(repo.host, item, comments, reviews);
+            nodes << Forgejo::itemNode(source, item, comments, reviews);
         }
         const bool hasNext = list.hasNext && !items.isEmpty();
         if (!items.isEmpty()) {
@@ -441,6 +642,10 @@ QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
         const auto page = Sync::applyPage(db, repo.id, isPr, sync, {{QStringLiteral("repository"), repository}});
         if (page.result != Sync::Page::Ok) {
             co_return i18n("Storing items failed");
+        }
+        // oldest first: everything up to here is stored, also at the end of a full sync
+        if ((sync.fullDone || !page.hasNext) && position.since > 0) {
+            Sync::saveWatermark(db, repo.id, isPr, position.since);
         }
         pageStored(repo.id, page.stored, pages);
         if (!page.hasNext) {
@@ -546,9 +751,20 @@ void Syncer::validateRepo(const QString &fullName)
 
 QCoro::Task<> Syncer::doValidate(QString fullName)
 {
-    const auto parts = fullName.trimmed().split(QLatin1Char('/'));
-    if (parts.size() != 2 || parts[0].isEmpty() || parts[1].isEmpty()) {
-        Q_EMIT repoValidated(fullName, false, {}, i18n("Use the form owner/name"));
+    auto repo = Forgejo::parseRepo(fullName);
+    if (!repo) {
+        Q_EMIT repoValidated(fullName, false, {}, i18n("Use the form owner/name for GitHub, or the https address of a repository on a Forgejo server"));
+        co_return;
+    }
+    if (repo->host != Forgejo::github) {
+        const auto reply = co_await m_forgejo.get(repo->host, {QStringLiteral("repos"), repo->owner, repo->name}, {}, true);
+        // the spelling the server uses
+        const auto canonical = Forgejo::parseRepo(QStringLiteral("https://%1/%2").arg(repo->host, reply.data.toObject().value(QStringLiteral("full_name")).toString()));
+        QString error = reply.error;
+        if (error.isEmpty() && !canonical) {
+            error = i18n("%1 did not answer like a Forgejo server", repo->host);
+        }
+        Q_EMIT repoValidated(fullName, error.isEmpty(), error.isEmpty() ? Forgejo::repoAddress(*canonical) : QString(), error);
         co_return;
     }
     if (!hasToken()) {
@@ -556,7 +772,7 @@ QCoro::Task<> Syncer::doValidate(QString fullName)
         co_return;
     }
     const auto reply = co_await m_client.query(QStringLiteral("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { nameWithOwner } }"),
-                                               {{QStringLiteral("owner"), parts[0]}, {QStringLiteral("name"), parts[1]}}, true, true);
+                                               {{QStringLiteral("owner"), repo->owner}, {QStringLiteral("name"), repo->name}}, true, true);
     const auto canonical = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("nameWithOwner")).toString();
     Q_EMIT repoValidated(fullName, !canonical.isEmpty(), canonical, reply.error);
 }
@@ -573,18 +789,23 @@ int Syncer::fetchTitles(const QVariantList &items)
 
 QCoro::Task<> Syncer::doFetchTitles(int request, QVariantList items)
 {
-    if (!hasToken()) {
-        Q_EMIT titlesFetched(request, i18n("Set a GitHub token first"));
-        co_return;
-    }
     QMap<int, QList<int>> byRepo;
     for (const auto &v : std::as_const(items)) {
         const auto map = v.toMap();
         byRepo[map.value(QStringLiteral("repoId")).toInt()] << map.value(QStringLiteral("number")).toInt();
     }
+    // Forgejo items always have their title from the sync
+    byRepo.removeIf([](const auto &entry) {
+        return repoById(entry.key()).host != Forgejo::github;
+    });
+    if (!byRepo.isEmpty() && !hasToken()) {
+        Q_EMIT titlesFetched(request, i18n("Set a GitHub token first"));
+        co_return;
+    }
     QString error;
     for (auto it = byRepo.cbegin(); it != byRepo.cend(); ++it) {
-        const auto [owner, name] = repoName(it.key());
+        const auto repo = repoById(it.key());
+        const QString owner = repo.owner, name = repo.name;
         for (qsizetype offset = 0; offset < it.value().size(); offset += 100) {
             QStringList aliases;
             for (int number : it.value().mid(offset, 100)) {
@@ -619,13 +840,47 @@ void Syncer::fetchDetails(int repoId, int number)
     doFetchDetails(repoId, number);
 }
 
+QCoro::Task<> Syncer::doFetchForgejoDetails(Repo repo, int number)
+{
+    const QStringList base{QStringLiteral("repos"), repo.owner, repo.name};
+    const auto pullPath = base + QStringList{QStringLiteral("pulls"), QString::number(number)};
+    const auto issuePath = base + QStringList{QStringLiteral("issues"), QString::number(number)};
+    const auto item = co_await m_forgejo.get(repo.host, issuePath, {}, true);
+    if (!item.error.isEmpty()) {
+        Q_EMIT detailsLoaded(repo.id, number, {}, item.error);
+        co_return;
+    }
+    const auto object = item.data.toObject();
+    const auto info = co_await m_forgejo.get(repo.host, base, {}, true);
+    QString error;
+    const auto comments = co_await m_forgejo.get(repo.host, issuePath + QStringList{QStringLiteral("comments")}, {}, true);
+    error = comments.error;
+    QJsonArray reviews;
+    QJsonObject pull;
+    if (object.value(QStringLiteral("pull_request")).isObject()) {
+        const auto reply = co_await m_forgejo.get(repo.host, pullPath + QStringList{QStringLiteral("reviews")}, {{QStringLiteral("limit"), QString::number(forgejoPageSize)}}, true);
+        reviews = reply.data.toArray();
+        if (error.isEmpty()) {
+            error = reply.error;
+        }
+        pull = (co_await m_forgejo.get(repo.host, pullPath, {}, true)).data.toObject();
+    }
+    // without owner and name: Claude works on GitHub repositories only
+    Q_EMIT detailsLoaded(repo.id, number, Forgejo::detailNode(Forgejo::source(repo.host, info.data.toObject()), object, comments.data.toArray(), reviews, pull).toVariantMap(), error);
+}
+
 QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)
 {
+    const auto repo = repoById(repoId);
+    if (repo.host != Forgejo::github) {
+        co_await doFetchForgejoDetails(repo, number);
+        co_return;
+    }
     if (!hasToken()) {
         Q_EMIT detailsLoaded(repoId, number, {}, i18n("Set a GitHub token first"));
         co_return;
     }
-    const auto [owner, name] = repoName(repoId);
+    const QString owner = repo.owner, name = repo.name;
     const auto reply = co_await m_client.query(
         QStringLiteral("query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { isPrivate"
                        " issueOrPullRequest(number: $number) { ... on Issue { %1 }"
@@ -768,13 +1023,30 @@ void Syncer::fetchUser(const QString &login)
 
 QCoro::Task<> Syncer::doFetchUser(QString login)
 {
-    if (!hasToken()) {
-        Q_EMIT userLoaded(login, {}, i18n("Set a GitHub token first"));
-        co_return;
-    }
     const auto cached = m_users.constFind(login.toLower());
     if (cached != m_users.cend()) {
-        Q_EMIT userLoaded(login, *cached, {});
+        const auto user = *cached;
+        Q_EMIT userLoaded(login, user, {});
+        co_return;
+    }
+    const QString host = Forgejo::loginHost(login);
+    if (host != Forgejo::github) {
+        // authors of imported items may live on servers that were never added: those are not contacted
+        if (!forgejoHostNames().contains(host)) {
+            Q_EMIT userLoaded(login, {}, {});
+            co_return;
+        }
+        const auto reply = co_await m_forgejo.get(host, {QStringLiteral("users"), Forgejo::bareLogin(login)}, {}, true);
+        QVariantMap user;
+        if (reply.error.isEmpty()) {
+            user = Forgejo::userNode(host, reply.data.toObject()).toVariantMap();
+            m_users.insert(login.toLower(), user);
+        }
+        Q_EMIT userLoaded(login, user, reply.error);
+        co_return;
+    }
+    if (!hasToken()) {
+        Q_EMIT userLoaded(login, {}, i18n("Set a GitHub token first"));
         co_return;
     }
     const auto reply = co_await m_client.query(QStringLiteral("query($login: String!) { user(login: $login) { name company location bio createdAt avatarUrl(size: 160) } }"),

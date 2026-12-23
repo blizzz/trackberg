@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
 import "Nav.js" as Nav
+import "Login.js" as Login
 
 ItemListPage {
     id: page
@@ -17,7 +18,8 @@ ItemListPage {
     property bool profileRequested
     property string avatar
     readonly property bool ghost: login === "ghost"
-    readonly property string profileUrl: ghost ? "" : bot ? "https://github.com/apps/" + login.replace(/\[bot\]$/, "") : "https://github.com/" + login
+    readonly property string host: Login.host(login)
+    readonly property string profileUrl: ghost ? "" : host !== "github.com" ? (bot ? "" : `https://${host}/${encodeURIComponent(Login.bare(login))}`) : bot ? "https://github.com/apps/" + login.replace(/\[bot\]$/, "") : "https://github.com/" + login
 
     // seeded from the dashboard, never written back
     property int initialRangeIndex: 3
@@ -27,7 +29,7 @@ ItemListPage {
     readonly property var authorFilter: Object.assign({}, filter, { author: login, participant: login })
     readonly property var participantFilter: Object.assign({}, filter, { participant: login })
 
-    title: login
+    title: Login.bare(login)
     kind: ItemListModel.AuthorActivity
     author: login
     start: authorStats.rangeStart
@@ -110,7 +112,7 @@ ItemListPage {
         Kirigami.Action {
             visible: page.profileUrl !== ""
             icon.name: "internet-services"
-            text: i18n("Open on GitHub")
+            text: page.host === "github.com" ? i18n("Open on GitHub") : i18n("Open in Browser")
             onTriggered: Qt.openUrlExternally(page.profileUrl)
         },
         Kirigami.Action {
@@ -157,12 +159,19 @@ ItemListPage {
 
                     Kirigami.Heading {
                         level: 2
-                        text: page.user.name || page.login
+                        textFormat: Text.PlainText
+                        text: page.user.name || Login.bare(page.login)
                     }
-                    QQC2.Label {
-                        visible: !!page.user.name
-                        text: page.login
-                        color: Kirigami.Theme.disabledTextColor
+                    RowLayout {
+                        visible: !!page.user.name || page.host !== "github.com"
+                        HostBadge {
+                            host: page.host
+                        }
+                        QQC2.Label {
+                            textFormat: Text.PlainText
+                            text: page.login
+                            color: Kirigami.Theme.disabledTextColor
+                        }
                     }
                     QQC2.Label {
                         visible: page.bot || page.ghost
@@ -196,7 +205,7 @@ ItemListPage {
                         wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                         text: [page.user.company, page.user.location,
-                            page.user.createdAt ? i18n("on GitHub since %1", new Date(page.user.createdAt).toLocaleDateString(Qt.locale(), Locale.ShortFormat)) : ""]
+                            page.user.createdAt ? i18n("on %1 since %2", page.host === "github.com" ? "GitHub" : page.host, new Date(page.user.createdAt).toLocaleDateString(Qt.locale(), Locale.ShortFormat)) : ""]
                             .filter(t => !!t).join(" · ")
                         visible: text !== ""
                     }

@@ -5,7 +5,6 @@
 #include <KLocalizedString>
 #include <QCoroNetworkReply>
 #include <QCoroTimer>
-#include <QJsonDocument>
 #include <QNetworkReply>
 #include <QRegularExpression>
 
@@ -17,8 +16,8 @@ namespace
 {
 constexpr int minRateBudget = 20;
 constexpr int maxAttempts = 4;
-constexpr qint64 maxReplySize = 64 * 1024 * 1024;
-constexpr int maxWait = 3600;
+constexpr qint64 maxReplySize = 16 * 1024 * 1024;
+constexpr int maxWait = 300;
 // limits are sliding windows: some budget is back long before the announced reset
 constexpr int maxBudgetWait = 60;
 }
@@ -26,6 +25,11 @@ constexpr int maxBudgetWait = 60;
 void ForgejoClient::setToken(const QString &host, const QString &token)
 {
     m_tokens.insert(host, token.trimmed().toUtf8());
+}
+
+QString ForgejoClient::token(const QString &host) const
+{
+    return QString::fromUtf8(m_tokens.value(host));
 }
 
 bool ForgejoClient::hasToken(const QString &host) const
@@ -70,8 +74,10 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
             r->deleteLater();
         });
         auto *raw = reply.get();
-        connect(raw, &QNetworkReply::downloadProgress, raw, [raw](qint64 received) {
+        bool tooLarge = false;
+        connect(raw, &QNetworkReply::downloadProgress, raw, [raw, &tooLarge](qint64 received) {
             if (received > maxReplySize) {
+                tooLarge = true;
                 raw->abort();
             }
         });
@@ -89,9 +95,13 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
         result.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const int status = result.status;
         const bool failed = reply->error() != QNetworkReply::NoError;
-        const bool tooLarge = reply->error() == QNetworkReply::OperationCanceledError && reply->bytesAvailable() > maxReplySize;
-        if (tooLarge) {
+        // the progress signal is throttled and may miss a fast reply
+        if (tooLarge || reply->bytesAvailable() > maxReplySize) {
             result.error = i18n("The reply of %1 is too large", host);
+            co_return result;
+        }
+        if (reply->error() == QNetworkReply::SslHandshakeFailedError) {
+            result.error = i18n("No secure connection to %1: %2", host, reply->errorString());
             co_return result;
         }
         if (status == 401 || status == 403) {
@@ -111,7 +121,9 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
         // a 2xx whose transfer broke off is a transport error too
         if (status == 429 || status >= 500 || (failed && (status == 0 || status == 200))) {
             if (attempt >= maxAttempts) {
-                result.error = i18n("Request to %1 failed after %2 attempts: HTTP %3 %4", host, attempt, status, reply->errorString());
+                // errorString() would repeat text the server chose
+                result.error = status == 0 ? i18n("Request to %1 failed after %2 attempts: %3", host, attempt, reply->errorString())
+                                           : i18n("Request to %1 failed after %2 attempts: HTTP %3", host, attempt, status);
                 co_return result;
             }
             int wait = status == 429 ? 60 * attempt : 5 * attempt;
@@ -126,13 +138,12 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
             result.error = i18n("Unexpected HTTP status %1", status);
             co_return result;
         }
-        QJsonParseError parseError;
-        const auto doc = QJsonDocument::fromJson(reply->readAll(), &parseError);
-        if (parseError.error != QJsonParseError::NoError) {
+        const auto body = Forgejo::parseBody(reply->readAll());
+        if (!body) {
             result.error = i18n("%1 did not answer like a Forgejo server", host);
             co_return result;
         }
-        result.data = doc.isArray() ? QJsonValue(doc.array()) : QJsonValue(doc.object());
+        result.data = *body;
         result.hasNext = reply->rawHeader("link").contains("rel=\"next\"");
         result.total = reply->rawHeader("x-total-count").toInt();
         co_return result;

@@ -132,6 +132,20 @@ bool Database::migrate(QSqlDatabase db, int upTo)
         qWarning() << "Cannot read the schema version";
         return false;
     }
+    if (version > steps.size()) {
+        qWarning() << "The database was written by a newer version of Trackberg (schema" << version << ")";
+        return false;
+    }
+    const auto violations = [&q] {
+        int count = 0;
+        q.exec(QStringLiteral("PRAGMA foreign_key_check"));
+        while (q.next()) {
+            ++count;
+        }
+        q.finish();
+        return count;
+    };
+    const int before = version < steps.size() ? violations() : 0;
     for (int v = version; v < std::min<qsizetype>(steps.size(), upTo); ++v) {
         db.transaction();
         for (const char *stmt : steps[v]) {
@@ -141,9 +155,8 @@ bool Database::migrate(QSqlDatabase db, int upTo)
                 return false;
             }
         }
-        if (!q.exec(QStringLiteral("PRAGMA foreign_key_check")) || q.next()) {
-            qWarning() << "Migration to schema" << v + 1 << "would break references" << q.value(0).toString() << q.lastError().text();
-            q.finish();
+        if (violations() > before) {
+            qWarning() << "Migration to schema" << v + 1 << "would break references";
             db.rollback();
             return false;
         }
