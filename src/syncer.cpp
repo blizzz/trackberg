@@ -886,10 +886,20 @@ QCoro::Task<> Syncer::doFetchForgejoDetails(Repo repo, int number)
         if (error.isEmpty()) {
             error = reply.error;
         }
-        pull = (co_await m_forgejo.get(repo.host, pullPath, {}, true)).data.toObject();
+        const auto details = co_await m_forgejo.get(repo.host, pullPath, {}, true);
+        pull = details.data.toObject();
+        if (error.isEmpty()) {
+            error = details.error;
+        }
     }
-    // without owner and name: Claude works on GitHub repositories only
-    Q_EMIT detailsLoaded(repo.id, number, Forgejo::detailNode(Forgejo::source(repo.host, info.data.toObject()), object, comments.data.toArray(), reviews, pull).toVariantMap(), error);
+    const auto repository = info.data.toObject();
+    auto map = Forgejo::detailNode(Forgejo::source(repo.host, repository), object, comments.data.toArray(), reviews, pull).toVariantMap();
+    // Claude clones without an account, so it is only offered with a repository everyone can see; a pull request also needs its commits
+    const bool isPublic = !repository.value(QStringLiteral("private")).toBool(true) && !repository.value(QStringLiteral("internal")).toBool();
+    if (isPublic && (!object.value(QStringLiteral("pull_request")).isObject() || !map.value(QStringLiteral("baseRefOid")).toString().isEmpty())) {
+        map.insert({{QStringLiteral("host"), repo.host}, {QStringLiteral("owner"), repo.owner}, {QStringLiteral("name"), repo.name}, {QStringLiteral("isPrivate"), false}});
+    }
+    Q_EMIT detailsLoaded(repo.id, number, map, error);
 }
 
 QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)

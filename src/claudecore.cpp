@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "claudecore.h"
+#include "forgejo.h"
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -64,6 +65,11 @@ QString defaultInstructions(const QString &kind)
                           "Answer in Markdown. Be concise.");
 }
 
+QString ownerKey(const QString &host, const QString &owner)
+{
+    return host.isEmpty() || host == Forgejo::github ? owner : host + QLatin1Char('/') + owner;
+}
+
 bool validName(const QString &name)
 {
     static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9_.-]{1,100}$"));
@@ -117,6 +123,16 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
     r.number = o.value(QLatin1String("number")).toInt();
     if (!validName(r.owner) || !validName(r.repo) || r.number <= 0) {
         return fail(QStringLiteral("invalid repository or number"));
+    }
+    if (o.contains(QLatin1String("host"))) {
+        r.host = str(o, "host");
+        if (r.host.isEmpty() || Forgejo::normalizeHost(r.host) != r.host) {
+            return fail(QStringLiteral("invalid host"));
+        }
+    }
+    if (r.host != Forgejo::github
+        && ((r.kind != QLatin1String("analyze") && r.kind != QLatin1String("review")) || o.value(QLatin1String("isPrivate")).toBool())) {
+        return fail(QStringLiteral("only analyses and reviews of public repositories work outside github.com"));
     }
     if (r.kind == QLatin1String("answer")) {
         r.answer = str(o, "answer");
@@ -213,6 +229,9 @@ QJsonObject toJson(const Request &r)
     QJsonObject o{{QStringLiteral("kind"), r.kind}};
     if (r.kind == QLatin1String("check") || r.kind == QLatin1String("status")) {
         return o;
+    }
+    if (r.host != Forgejo::github) {
+        o.insert(QStringLiteral("host"), r.host);
     }
     o.insert(QStringLiteral("owner"), r.owner);
     o.insert(QStringLiteral("repo"), r.repo);

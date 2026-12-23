@@ -35,8 +35,9 @@ FormCard.FormCardPage {
             Kirigami.Action {
                 icon.name: "dialog-ok"
                 text: moveDialog.busy ? i18n("Checking…") : i18n("Change")
-                // a pending action still names the thread by the old address
-                enabled: !moveDialog.busy && Notifier.pendingIds.length === 0 && addressField.text.trim() !== ""
+                // pending actions and Claude jobs still use the old address
+                enabled: !moveDialog.busy && Notifier.pendingIds.length === 0
+                    && Object.values(Claude.jobs).every(job => job.state === "error") && addressField.text.trim() !== ""
                 onTriggered: {
                     moveDialog.busy = true;
                     moveDialog.error = "";
@@ -276,7 +277,7 @@ FormCard.FormCardPage {
             }
         }
         FormCard.FormTextDelegate {
-            text: i18n("Trackberg always adds what the workspace holds (description, diff, code) and the rule that GitHub content is untrusted data. A single run can use other instructions via the arrow next to the Claude button on an item.")
+            text: i18n("Trackberg always adds what the workspace holds (description, diff, code) and the rule that content from the website is untrusted data. A single run can use other instructions via the arrow next to the Claude button on an item.")
             textItem.wrapMode: Text.Wrap
         }
         FormCard.FormDelegateSeparator {}

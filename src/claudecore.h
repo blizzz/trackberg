@@ -45,6 +45,7 @@ struct Check {
 
 struct Request {
     QString kind;
+    QString host = QStringLiteral("github.com");
     QString owner;
     QString repo;
     int number = 0;
@@ -77,18 +78,22 @@ struct Request {
 // the editable task part of the prompt; the service always adds the workspace description and the untrusted-data note
 QString defaultInstructions(const QString &kind);
 
+// the owner under which results, jobs and TestImages of a repository are kept: "host/owner" outside GitHub
+QString ownerKey(const QString &host, const QString &owner);
+
 bool validName(const QString &name);
 bool validPath(const QString &path);
 bool validOid(const QString &oid);
 
-// kinds "check" and "status" need nothing else; the others need a valid owner, repo and number
+// kinds "check" and "status" need nothing else; the others need a valid owner, repo and number;
+// hosts other than github.com only for "analyze" and "review" of public repositories
 std::optional<Request> parse(const QByteArray &line, QString *error);
 QJsonObject toJson(const Request &request);
 
 // the CI section of request.md; empty when the request carries no CI information
 QString checksMarkdown(const Request &request);
 
-// TestImages entries "owner/repo=image" or "*=image"; the exact repository wins; empty when none matches
+// TestImages entries "owner/repo=image", "host/owner/repo=image" or "*=image", `owner` as from ownerKey(); the exact repository wins; empty when none matches
 QString testImage(const QStringList &entries, const QString &owner, const QString &repo);
 // systemd-run starts podman outside the service's NoNewPrivileges; no network, no home, writes discarded
 // mounts: host directory -> container path, both overlay mounted

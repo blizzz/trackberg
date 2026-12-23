@@ -61,7 +61,7 @@ QJsonObject detailNode(const Source &source, const QJsonObject &item, const QJso
 // the avatar is left out unless it comes from the host itself (it is loaded without asking)
 QJsonObject userNode(const QString &host, const QJsonObject &user);
 
-// moves an instance to a new address: repositories, stored logins, people, excluded authors of views and notifications, all or nothing
+// moves an instance to a new address: repositories, stored logins, people, excluded authors of views, notifications and Claude results, all or nothing
 enum class Rename { Ok, Conflict, Failed };
 Rename renameHost(QSqlDatabase db, const QString &from, const QString &to);
 

@@ -30,7 +30,10 @@ Kirigami.ScrollablePage {
     property bool loading: true
     property var localImages: ({})
     readonly property bool isPr: details.reviews !== undefined
-    readonly property string claudeKey: details.owner ? Claude.key(details.owner, details.name, number) : ""
+    readonly property bool onGithub: (details.host ?? "github.com") === "github.com"
+    // as Claude keeps results and jobs
+    readonly property string claudeOwner: !details.owner ? "" : onGithub ? details.owner : details.host + "/" + details.owner
+    readonly property string claudeKey: claudeOwner ? Claude.key(claudeOwner, details.name, number) : ""
     readonly property var claudeJob: claudeKey ? (Claude.jobs[claudeKey] ?? null) : null
     readonly property bool claudeBusy: preparingClaude || (claudeJob !== null && claudeJob.state !== "error")
     property var claudeResult: ({})
@@ -230,7 +233,7 @@ Kirigami.ScrollablePage {
     }
 
     function loadClaudeResult() {
-        page.claudeResult = page.details.owner ? Claude.result(page.details.owner, page.details.name, page.number) : {};
+        page.claudeResult = page.claudeOwner ? Claude.result(page.claudeOwner, page.details.name, page.number) : {};
     }
 
     readonly property string claudeKind: page.isPr ? "review" : "analyze"
@@ -255,6 +258,7 @@ Kirigami.ScrollablePage {
         const kind = question ? page.claudeResult.kind : page.claudeKind;
         const request = {
             kind: kind,
+            host: d.host ?? "github.com",
             owner: d.owner,
             repo: d.name,
             number: page.number,
@@ -282,7 +286,7 @@ Kirigami.ScrollablePage {
             request.previous = page.claudeResult.text;
             request.thread = page.followUps.map(f => ({ question: f.question, answer: f.answer }));
         }
-        if (page.isPr && request.headOid) {
+        if (page.isPr && request.headOid && page.onGithub) {
             page.claudeRequest = request;
             page.preparingText = i18n("Fetching the CI results…");
             page.preparingClaude = true;
@@ -342,12 +346,13 @@ Kirigami.ScrollablePage {
         }
     }
 
-    // links in Claude's answer could carry data out, so only GitHub links open
+    // links in Claude's answer could carry data out, so only links to GitHub and the item's own server open
     function openClaudeLink(link) {
-        if (!link || Markdown.imageUrl(link) || link.startsWith("https://github.com/")) {
+        const hosts = page.onGithub ? ["github.com"] : ["github.com", page.details.host];
+        if (!link || Markdown.imageUrl(link) || hosts.some(host => link.startsWith(`https://${host}/`))) {
             page.openLink(link);
         } else {
-            page.claudeError = i18n("Not opened, only github.com links from Claude's answer open: %1", link);
+            page.claudeError = i18n("Not opened, from Claude's answer only links to %1 open: %2", hosts.join(", "), link);
         }
     }
 
@@ -415,7 +420,7 @@ Kirigami.ScrollablePage {
             }
         },
         Kirigami.Action {
-            visible: Claude.enabled && Claude.fullAccess && page.details.owner !== undefined && !page.isPr
+            visible: Claude.enabled && Claude.fullAccess && page.onGithub && page.details.owner !== undefined && !page.isPr
             enabled: !page.implementing && !page.details.isPrivate
             icon.name: "run-build"
             text: i18n("Implement…")
@@ -479,7 +484,7 @@ Kirigami.ScrollablePage {
             QQC2.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: i18n("Only for this run; the setting stays unchanged. Trackberg adds what the workspace holds and the rule that GitHub content is untrusted data.")
+                text: i18n("Only for this run; the setting stays unchanged. Trackberg adds what the workspace holds and the rule that content from the website is untrusted data.")
             }
             QQC2.ScrollView {
                 Layout.fillWidth: true
@@ -721,7 +726,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             visible: (page.claudeResult.warnings ?? []).length > 0
             type: Kirigami.MessageType.Warning
-            text: i18n("The content contains %1, which GitHub does not show but Claude reads. Check it for hidden instructions.", (page.claudeResult.warnings ?? []).join(", "))
+            text: i18n("The content contains %1, which the website does not show but Claude reads. Check it for hidden instructions.", (page.claudeResult.warnings ?? []).join(", "))
         }
 
         Kirigami.AbstractCard {
@@ -784,7 +789,7 @@ Kirigami.ScrollablePage {
                     // every follow-up checks the same content again, so only new findings are shown
                     visible: (modelData.warnings ?? []).length > 0 && (modelData.warnings ?? []).join() !== (page.claudeResult.warnings ?? []).join()
                     type: Kirigami.MessageType.Warning
-                    text: i18n("The content contains %1, which GitHub does not show but Claude reads. Check it for hidden instructions.", (modelData.warnings ?? []).join(", "))
+                    text: i18n("The content contains %1, which the website does not show but Claude reads. Check it for hidden instructions.", (modelData.warnings ?? []).join(", "))
                 }
                 Kirigami.AbstractCard {
                     Layout.fillWidth: true

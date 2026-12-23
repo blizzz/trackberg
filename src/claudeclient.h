@@ -49,6 +49,7 @@ public:
     int implementMaxRounds() const;
     void setImplementMaxRounds(int rounds);
 
+    // `owner` is "host/owner" outside GitHub, also in result() and finished()
     Q_INVOKABLE static QString key(const QString &owner, const QString &repo, int number);
     // request as in ClaudeCore::parse; returns an error, or an empty string when queued
     Q_INVOKABLE QString run(const QVariantMap &request);
@@ -91,6 +92,8 @@ private:
     };
 
     QCoro::Task<Reply> send(QJsonObject request);
+    // why the service cannot work on repositories of `host`, empty when it can
+    QCoro::Task<QString> hostError(QString host);
     QCoro::Task<> work();
     QCoro::Task<> doCheck();
     void setJob(const QString &key, const QString &state, const QString &error = {});

@@ -135,7 +135,7 @@ QString ClaudeClient::run(const QVariantMap &request)
     if (!parsed) {
         return error;
     }
-    const QString k = key(parsed->owner, parsed->repo, parsed->number);
+    const QString k = key(ClaudeCore::ownerKey(parsed->host, parsed->owner), parsed->repo, parsed->number);
     const QString state = m_jobs.value(k).toMap().value(QStringLiteral("state")).toString();
     if (state == QLatin1String("queued") || state == QLatin1String("running")) {
         return {};
@@ -197,16 +197,40 @@ QCoro::Task<ClaudeClient::Reply> ClaudeClient::send(QJsonObject request)
     co_return Reply{reply, {}, 0};
 }
 
+QCoro::Task<QString> ClaudeClient::hostError(QString host)
+{
+    const auto status = co_await send({{QStringLiteral("kind"), QStringLiteral("status")}});
+    if (!status.error.isEmpty()) {
+        co_return status.error;
+    }
+    if (!status.data.value(QStringLiteral("hosts")).isArray()) {
+        co_return i18n("The Claude account runs an older trackberg-claude that only knows GitHub. Update it there.");
+    }
+    if (!status.data.value(QStringLiteral("hosts")).toArray().contains(host)) {
+        co_return i18n("The Claude account does not allow %1 yet. Add it to AllowedHosts in ~/.config/trackberg-claude.conf of %2.", host, account());
+    }
+    co_return QString();
+}
+
 QCoro::Task<> ClaudeClient::work()
 {
     m_working = true;
     while (!m_queue.isEmpty()) {
         const auto request = m_queue.takeFirst();
-        const QString owner = request.value(QStringLiteral("owner")).toString();
+        const QString host = request.value(QStringLiteral("host")).toString();
+        const QString owner = ClaudeCore::ownerKey(host, request.value(QStringLiteral("owner")).toString());
         const QString repo = request.value(QStringLiteral("repo")).toString();
         const int number = request.value(QStringLiteral("number")).toInt();
         const QString k = key(owner, repo, number);
         setJob(k, QStringLiteral("running"));
+        if (!host.isEmpty()) {
+            // an older service would ignore the host and take the repository of the same name on GitHub
+            const QString error = co_await hostError(host);
+            if (!error.isEmpty()) {
+                setJob(k, QStringLiteral("error"), error);
+                continue;
+            }
+        }
         const auto reply = co_await send(request);
         if (!reply.error.isEmpty()) {
             setJob(k, QStringLiteral("error"), reply.error);

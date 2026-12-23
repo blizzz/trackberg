@@ -281,6 +281,9 @@ QJsonObject Forgejo::detailNode(const Source &source, const QJsonObject &item, c
         node.remove(QStringLiteral("reviews"));
         return node;
     }
+    node.insert(QStringLiteral("headRefOid"), pull.value(QStringLiteral("head")).toObject().value(QStringLiteral("sha")).toString());
+    // the recorded base moves with the branch, the merge base does not
+    node.insert(QStringLiteral("baseRefOid"), pull.value(QStringLiteral("merge_base")).toString());
     node.insert(QStringLiteral("baseRefName"), pull.value(QStringLiteral("base")).toObject().value(QStringLiteral("ref")).toString());
     return node;
 }
@@ -341,6 +344,11 @@ Forgejo::Rename Forgejo::renameHost(QSqlDatabase db, const QString &from, const 
     for (const char *table : {"notifications", "notifications_done", "notifications_seen"}) {
         ok = ok
             && run(QStringLiteral("UPDATE OR REPLACE %1 SET thread_id = ? || substr(thread_id, ?) WHERE substr(thread_id, 1, ?) = ?").arg(QLatin1String(table)),
+                   {QString(to + QLatin1Char('/')), prefix.size() + 1, prefix.size(), prefix});
+    }
+    for (const char *table : {"analyses", "analysis_followups"}) {
+        ok = ok
+            && run(QStringLiteral("UPDATE OR REPLACE %1 SET repo_owner = ? || substr(repo_owner, ?) WHERE substr(repo_owner, 1, ?) = ?").arg(QLatin1String(table)),
                    {QString(to + QLatin1Char('/')), prefix.size() + 1, prefix.size(), prefix});
     }
     QList<std::pair<int, QString>> views;

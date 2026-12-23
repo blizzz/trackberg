@@ -89,6 +89,40 @@ private Q_SLOTS:
         QVERIFY(!parse(QByteArray(maxRequestSize + 1, ' '), &error));
     }
 
+    void testHost()
+    {
+        const auto parsed = [](const char *json) {
+            QString error;
+            return parse(json, &error);
+        };
+        QCOMPARE(parsed(R"({"kind":"review","owner":"o","repo":"r","number":1})")->host, QStringLiteral("github.com"));
+        const auto forgejo = parsed(R"({"kind":"review","host":"git.example.com:3000","owner":"o","repo":"r","number":1})");
+        QVERIFY(forgejo);
+        QCOMPARE(toJson(*forgejo).value(QStringLiteral("host")).toString(), QStringLiteral("git.example.com:3000"));
+        QVERIFY(!toJson(*parsed(R"({"kind":"review","host":"github.com","owner":"o","repo":"r","number":1})")).contains(QStringLiteral("host")));
+        for (const char *host : {"", "Codeberg.org", "codeberg.org/x", "https://codeberg.org", "a@codeberg.org", "-x", "codeberg.org:443"}) {
+            const auto json = QJsonObject{{QStringLiteral("kind"), QStringLiteral("review")}, {QStringLiteral("host"), QLatin1String(host)},
+                                          {QStringLiteral("owner"), QStringLiteral("o")}, {QStringLiteral("repo"), QStringLiteral("r")}, {QStringLiteral("number"), 1}};
+            QVERIFY2(!parsed(QJsonDocument(json).toJson().constData()), host);
+        }
+        QVERIFY(!parsed(R"({"kind":"review","host":7,"owner":"o","repo":"r","number":1})"));
+        QVERIFY(!parsed(R"({"kind":"review","host":"codeberg.org","owner":"o","repo":"r","number":1,"isPrivate":true})"));
+        for (const char *kind : {"implement", "answer", "cancel", "resume"}) {
+            const auto json = QJsonObject{{QStringLiteral("kind"), QLatin1String(kind)}, {QStringLiteral("host"), QStringLiteral("codeberg.org")},
+                                          {QStringLiteral("owner"), QStringLiteral("o")}, {QStringLiteral("repo"), QStringLiteral("r")},
+                                          {QStringLiteral("number"), 1}, {QStringLiteral("answer"), QStringLiteral("a")}};
+            QString error;
+            QVERIFY2(!parse(QJsonDocument(json).toJson(), &error), kind);
+            QVERIFY(error.contains(QLatin1String("github.com")));
+        }
+        QCOMPARE(ownerKey(QStringLiteral("github.com"), QStringLiteral("o")), QStringLiteral("o"));
+        QCOMPARE(ownerKey(QStringLiteral("codeberg.org"), QStringLiteral("o")), QStringLiteral("codeberg.org/o"));
+        const QStringList images{QStringLiteral("o/r=github"), QStringLiteral("codeberg.org/o/r=codeberg")};
+        QCOMPARE(testImage(images, QStringLiteral("o"), QStringLiteral("r")), QStringLiteral("github"));
+        QCOMPARE(testImage(images, QStringLiteral("codeberg.org/o"), QStringLiteral("r")), QStringLiteral("codeberg"));
+        QVERIFY(testImage(images, QStringLiteral("git.example.com/o"), QStringLiteral("r")).isEmpty());
+    }
+
     void testChecks()
     {
         QString error;
