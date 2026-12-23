@@ -20,6 +20,11 @@ qt_add_qml_module(trackberg
         qml/DashboardPage.qml
         qml/ChartCard.qml
         qml/SettingsPage.qml
+        qml/SettingsListPage.qml
+        qml/AccountsPage.qml
+        qml/ClaudePage.qml
+        qml/ClaudePromptPage.qml
+        qml/ClaudeStagePage.qml
         qml/BucketPage.qml
         qml/ViewPage.qml
         qml/ItemListPage.qml
@@ -58,10 +63,10 @@ if(ANDROID)
     include(ECMAddAndroidApk)
     ecm_add_android_apk(trackberg ANDROID_DIR ${CMAKE_SOURCE_DIR}/android)
     kirigami_package_breeze_icons(ICONS
-        checkmark dialog-cancel dialog-error dialog-ok arrow-down dialog-warning document-edit document-save document-send documentinfo
+        checkmark dialog-cancel dialog-error dialog-ok arrow-down dialog-password dialog-warning document-edit document-save document-send documentinfo
         edit-clear-all edit-copy edit-delete edit-undo edit-none edit-select-all edit-select-none folder folder-git
         internet-services list-add list-remove mail-mark-read mail-unread notifications notifications-disabled
-        overflow-menu settings-configure system-search tools-wizard view-refresh
+        overflow-menu settings-configure system-search system-users tools-wizard view-filter view-refresh view-visible
     )
     install(TARGETS trackberg ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
     return()

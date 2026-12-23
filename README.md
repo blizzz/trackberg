@@ -15,7 +15,7 @@ Requires Qt 6, KF6 (Kirigami, I18n, QuickCharts, DBusAddons, WindowSystem), Kiri
 
 ## Usage
 
-1. Open Settings, paste a GitHub personal access token (read-only access to public repositories is enough). It is stored in the system keychain.
+1. Open Settings → Accounts, paste a GitHub personal access token (read-only access to public repositories is enough). It is stored in the system keychain.
 2. Add a bucket and its repositories (`owner/name`).
 3. Optionally add views to filter out authors, bots, draft pull requests or labels.
 
@@ -23,7 +23,7 @@ Data is cached in `~/.local/share/trackberg/trackberg.sqlite`. The first sync fe
 
 ## Codeberg and other Forgejo servers
 
-Add a repository to a bucket by its address, for example `https://codeberg.org/owner/name`; a port is fine, the server has to use https and must not live under a subpath. Public repositories need no token, not even a GitHub one. For private ones create an access token on the server with read permission for repository, issue and user, and save it under Settings.
+Add a repository to a bucket by its address, for example `https://codeberg.org/owner/name`; a port is fine, the server has to use https and must not live under a subpath. Public repositories need no token, not even a GitHub one. For private ones create an access token on the server with read permission for repository, issue and user, and save it under Settings → Accounts.
 
 To get the server's notifications in the inbox, the token also needs write permission for notification: "Done" marks a thread as read on the server, the only thing Trackberg changes there. Forgejo does not say why you were notified, so `reason:` filters never match these threads. Muting does not exist there; unsubscribe on the website.
 

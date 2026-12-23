@@ -235,6 +235,11 @@ Kirigami.ApplicationWindow {
         pageStack.layers.push(Qt.createComponent("org.kde.trackberg", "SettingsPage"));
     }
 
+    function addBucket() {
+        closeLayers();
+        pageStack.layers.push(Qt.createComponent("org.kde.trackberg", "BucketPage"), { bucketId: BucketModel.addBucket(i18n("New bucket")), isNew: true });
+    }
+
     function selectScope(newScope) {
         scope = newScope;
         if (primary) {
@@ -421,7 +426,7 @@ Kirigami.ApplicationWindow {
                         helpfulAction: Kirigami.Action {
                             icon.name: "list-add"
                             text: i18n("Add bucket…")
-                            onTriggered: root.openSettings()
+                            onTriggered: root.addBucket()
                         }
                     }
                 }

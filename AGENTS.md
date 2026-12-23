@@ -39,7 +39,7 @@ src/claudeservice.cpp     `trackberg-claude` executable (QtCore only), runs as t
 src/trackberg-claude.socket, trackberg-claude@.service.in   systemd *user* units for the Claude account
 src/trackberg-claude-implement.service.in, .timer           runner unit + timer that resumes implementation jobs
 src/trackberg.notifyrc    KNotification event `implement`
-src/qml/                  Main, DashboardPage, ChartCard, SettingsPage, BucketPage, ViewPage, PeoplePage, ItemListPage, ItemDetailPage, AuthorPage, InboxView, InboxFilterPage, CountLabel, HostBadge, Login.js, StateBadge, LabelChip, CategoryBadge, RangeBar, LinkLabel
+src/qml/                  Main, DashboardPage, ChartCard, SettingsPage (overview), SettingsListPage (buckets, views, inbox filters), AccountsPage, ClaudePage, ClaudePromptPage, ClaudeStagePage, BucketPage, ViewPage, PeoplePage, ItemListPage, ItemDetailPage, AuthorPage, InboxView, InboxFilterPage, CountLabel, HostBadge, Login.js, StateBadge, LabelChip, CategoryBadge, RangeBar, LinkLabel
 autotests/databasetest.cpp QtTest for migrations keeping data
 autotests/statstest.cpp   QtTest for stats (in-memory SQLite fixture)
 autotests/forgejotest.cpp QtTest for Forgejo addresses, conversion, paging, address change
@@ -80,7 +80,7 @@ install -Dm644 /home/nexx/repos/trackberg/src/trackberg.notifyrc /usr/local/shar
 
 The first three are the same files `cmake --install build-release` installs (that also works, but leaves a root-owned `install_manifest.txt` in the build dir). The window icon on Wayland comes from the desktop file (`setDesktopFileName("org.kde.trackberg")`). After installing or changing the desktop file or icon, a running Plasma doesn't pick them up even after `kbuildsycoca6`: restart it as the desktop user (`systemctl --user restart plasma-plasmashell`, and `plasma-krunner` for KRunner) or log in again. Diagnose with `kbuildsycoca6 --menutest | grep trackberg` (needs `XDG_MENU_PREFIX=plasma-`, set in Plasma sessions).
 
-Never build as root. Runtime files (per user): `~/.local/share/trackberg/trackberg.sqlite`, `~/.config/trackberg/trackberg.conf`, token in KWallet service `trackberg`. Keychain read/write failures stay visible as `Syncer.keychainError`/`Notifier.keychainError` under the token fields in Settings (status texts get overwritten by the next sync/poll; a failed write means the token is gone after a restart).
+Never build as root. Runtime files (per user): `~/.local/share/trackberg/trackberg.sqlite`, `~/.config/trackberg/trackberg.conf`, token in KWallet service `trackberg`. Keychain read/write failures stay visible as `Syncer.keychainError`/`Notifier.keychainError` under the token fields in Settings → Accounts, and as a warning on the settings overview (status texts get overwritten by the next sync/poll; a failed write means the token is gone after a restart).
 
 ## Android (experimental)
 

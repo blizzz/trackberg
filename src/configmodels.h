@@ -7,6 +7,7 @@
 class MapListModel : public QAbstractListModel
 {
     Q_OBJECT
+    Q_PROPERTY(int count READ rowCount NOTIFY rowsUpdated)
     QML_ANONYMOUS
 public:
     MapListModel(const QByteArrayList &keys, QObject *parent = nullptr);
@@ -84,7 +85,6 @@ class PeopleModel : public MapListModel
     QML_SINGLETON
     // lowercased login -> team/company/partner
     Q_PROPERTY(QVariantMap categories READ categories NOTIFY rowsUpdated)
-    Q_PROPERTY(int count READ rowCount NOTIFY rowsUpdated)
 public:
     explicit PeopleModel(QObject *parent = nullptr);
 
