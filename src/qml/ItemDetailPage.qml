@@ -334,6 +334,7 @@ Kirigami.ScrollablePage {
     function startImplement(notes) {
         const d = page.details;
         page.implementError = Claude.implement({
+            host: d.host ?? "github.com",
             owner: d.owner,
             repo: d.name,
             number: page.number,
@@ -448,7 +449,7 @@ Kirigami.ScrollablePage {
             }
         },
         Kirigami.Action {
-            visible: Claude.enabled && Claude.fullAccess && page.onGithub && page.details.owner !== undefined && !page.isPr
+            visible: Claude.enabled && Claude.fullAccess && page.claudeUsable && !page.isPr
             enabled: !page.implementing && !page.details.isPrivate
             icon.name: "run-build"
             text: i18n("Implement…")
@@ -698,14 +699,14 @@ Kirigami.ScrollablePage {
                     text: page.implementation?.status === "waiting-quota" ? i18n("Retry Now") : i18n("Resume")
                     onTriggered: {
                         page.implementError = "";
-                        Claude.resumeImplementation(page.details.owner, page.details.name, page.number);
+                        Claude.resumeImplementation(page.details.host ?? "github.com", page.details.owner, page.details.name, page.number);
                     }
                 },
                 Kirigami.Action {
                     visible: page.implementing
                     icon.name: "dialog-cancel"
                     text: i18n("Cancel Implementation")
-                    onTriggered: Claude.cancelImplementation(page.details.owner, page.details.name, page.number)
+                    onTriggered: Claude.cancelImplementation(page.details.host ?? "github.com", page.details.owner, page.details.name, page.number)
                 }
             ]
         }
@@ -745,7 +746,7 @@ Kirigami.ScrollablePage {
                         return;
                     }
                     page.implementError = "";
-                    Claude.answerImplementation(page.details.owner, page.details.name, page.number, answerField.text.trim());
+                    Claude.answerImplementation(page.details.host ?? "github.com", page.details.owner, page.details.name, page.number, answerField.text.trim());
                 }
             }
         }

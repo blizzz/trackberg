@@ -177,6 +177,32 @@ private Q_SLOTS:
         QVERIFY(!jobFromJson(broken));
     }
 
+    void testHost()
+    {
+        Job j;
+        j.owner = QStringLiteral("Owner");
+        j.repo = QStringLiteral("Repo");
+        j.number = 3;
+        j.stages = defaultStages();
+        QCOMPARE(ownerDirectory(j.host, j.owner), QStringLiteral("owner"));
+        QCOMPARE(unitName(j), QStringLiteral("trackberg-implement-owner-repo-3"));
+        QCOMPARE(containerLabel(j), QStringLiteral("trackberg.implement=owner/repo#3"));
+        QCOMPARE(summary(j).value(QStringLiteral("owner")).toString(), QStringLiteral("Owner"));
+        auto old = toJson(j);
+        old.remove(QStringLiteral("host"));
+        QCOMPARE(jobFromJson(old)->host, QStringLiteral("github.com"));
+
+        j.host = QStringLiteral("git.example.com:3000");
+        QCOMPARE(ownerDirectory(j.host, j.owner), QStringLiteral("git.example.com_3000@owner"));
+        QCOMPARE(unitName(j), QStringLiteral("trackberg-implement-git.example.com_3000-owner-repo-3"));
+        QCOMPARE(containerLabel(j), QStringLiteral("trackberg.implement=git.example.com:3000/owner/repo#3"));
+        QCOMPARE(summary(j).value(QStringLiteral("owner")).toString(), QStringLiteral("git.example.com:3000/Owner"));
+        QCOMPARE(jobFromJson(toJson(j))->host, j.host);
+        auto broken = toJson(j);
+        broken.insert(QStringLiteral("host"), QStringLiteral("../x"));
+        QVERIFY(!jobFromJson(broken));
+    }
+
     void testStages()
     {
         QString error;

@@ -69,6 +69,7 @@ Usage usage(const QByteArray &claudeOutput);
 QString describe(const Usage &usage);
 
 struct Job {
+    QString host = QStringLiteral("github.com");
     QString owner;
     QString repo;
     int number = 0;
@@ -132,6 +133,10 @@ bool answer(Job &job, const QString &text);
 // claude's output when the usage limit is reached: the time to retry, nothing for other failures
 std::optional<qint64> quotaRetry(const QString &output, qint64 now);
 
+// the owner in directory names; no ":" because podman cannot mount such paths
+QString ownerDirectory(const QString &host, const QString &owner);
+QString unitName(const Job &job);
+QString containerLabel(const Job &job);
 // the directory below ImplDir: <repo>-<number>
 QString outputName(const QString &repo, int number);
 }

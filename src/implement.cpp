@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "implement.h"
 
+#include "claudecore.h"
+#include "forgejo.h"
+
 #include <QJsonDocument>
 #include <QRegularExpression>
 
@@ -146,6 +149,7 @@ QJsonObject toJson(const Job &job)
         history << QJsonObject{{QStringLiteral("findings"), toJson(r.findings)}, {QStringLiteral("answer"), r.answer}};
     }
     return {
+        {QStringLiteral("host"), job.host},
         {QStringLiteral("owner"), job.owner},
         {QStringLiteral("repo"), job.repo},
         {QStringLiteral("number"), job.number},
@@ -182,6 +186,7 @@ std::optional<Job> jobFromJson(const QJsonObject &o)
         return std::nullopt;
     }
     Job job;
+    job.host = o.value(QLatin1String("host")).toString(Forgejo::github);
     job.owner = str(o, "owner");
     job.repo = str(o, "repo");
     job.number = number(o, "number");
@@ -220,7 +225,7 @@ std::optional<Job> jobFromJson(const QJsonObject &o)
     job.retryAt = time(o, "retryAt");
     job.createdAt = time(o, "createdAt");
     job.updatedAt = time(o, "updatedAt");
-    if (job.owner.isEmpty() || job.repo.isEmpty() || job.number <= 0 || job.stage < 0 || job.stage >= job.stages.size() || job.status.isEmpty()) {
+    if (job.host.isEmpty() || Forgejo::normalizeHost(job.host) != job.host || job.owner.isEmpty() || job.repo.isEmpty() || job.number <= 0 || job.stage < 0 || job.stage >= job.stages.size() || job.status.isEmpty()) {
         return std::nullopt;
     }
     return job;
@@ -229,7 +234,7 @@ std::optional<Job> jobFromJson(const QJsonObject &o)
 QJsonObject summary(const Job &job)
 {
     return {
-        {QStringLiteral("owner"), job.owner},
+        {QStringLiteral("owner"), ClaudeCore::ownerKey(job.host, job.owner)},
         {QStringLiteral("repo"), job.repo},
         {QStringLiteral("number"), job.number},
         {QStringLiteral("title"), job.title},
@@ -409,6 +414,26 @@ std::optional<qint64> quotaRetry(const QString &output, qint64 now)
     const auto m = epoch.match(output);
     const qint64 reset = m.hasMatch() ? m.captured(1).toLongLong() + 60 : 0;
     return reset > now ? reset : now + quotaRetrySeconds;
+}
+
+QString ownerDirectory(const QString &host, const QString &owner)
+{
+    if (host == Forgejo::github) {
+        return owner.toLower();
+    }
+    return (QString(host).replace(QLatin1Char(':'), QLatin1Char('_')) + QLatin1Char('@') + owner).toLower();
+}
+
+QString unitName(const Job &job)
+{
+    // "@" would make it an instance of a template unit
+    const QString owner = ownerDirectory(job.host, job.owner).replace(QLatin1Char('@'), QLatin1Char('-'));
+    return QStringLiteral("trackberg-implement-%1-%2-%3").arg(owner, job.repo.toLower()).arg(job.number);
+}
+
+QString containerLabel(const Job &job)
+{
+    return QStringLiteral("trackberg.implement=%1/%2#%3").arg(ClaudeCore::ownerKey(job.host, job.owner).toLower(), job.repo.toLower()).arg(job.number);
 }
 
 QString outputName(const QString &repo, int number)

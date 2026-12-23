@@ -111,9 +111,14 @@ private Q_SLOTS:
             const auto json = QJsonObject{{QStringLiteral("kind"), QLatin1String(kind)}, {QStringLiteral("host"), QStringLiteral("codeberg.org")},
                                           {QStringLiteral("owner"), QStringLiteral("o")}, {QStringLiteral("repo"), QStringLiteral("r")},
                                           {QStringLiteral("number"), 1}, {QStringLiteral("answer"), QStringLiteral("a")}};
+            auto request = json;
+            request.insert(QStringLiteral("stages"), Implement::toJson(Implement::defaultStages()));
             QString error;
-            QVERIFY2(!parse(QJsonDocument(json).toJson(), &error), kind);
-            QVERIFY(error.contains(QLatin1String("github.com")));
+            const auto r = parse(QJsonDocument(request).toJson(), &error);
+            QVERIFY2(r, kind);
+            QCOMPARE(toJson(*r).value(QStringLiteral("host")).toString(), QStringLiteral("codeberg.org"));
+            request.insert(QStringLiteral("isPrivate"), true);
+            QCOMPARE(parse(QJsonDocument(request).toJson(), &error).has_value(), qstrcmp(kind, "implement") != 0);
         }
         QCOMPARE(ownerKey(QStringLiteral("github.com"), QStringLiteral("o")), QStringLiteral("o"));
         QCOMPARE(ownerKey(QStringLiteral("codeberg.org"), QStringLiteral("o")), QStringLiteral("codeberg.org/o"));

@@ -65,11 +65,11 @@ public:
     Q_INVOKABLE static QVariantList defaultImplementStages();
     // request as for run(), without kind; the stages and round limit come from the settings. Returns an error, or an empty string when sent
     Q_INVOKABLE QString implement(QVariantMap request);
-    Q_INVOKABLE void answerImplementation(const QString &owner, const QString &repo, int number, const QString &answer);
-    Q_INVOKABLE void cancelImplementation(const QString &owner, const QString &repo, int number);
-    Q_INVOKABLE void resumeImplementation(const QString &owner, const QString &repo, int number);
+    Q_INVOKABLE void answerImplementation(const QString &host, const QString &owner, const QString &repo, int number, const QString &answer);
+    Q_INVOKABLE void cancelImplementation(const QString &host, const QString &owner, const QString &repo, int number);
+    Q_INVOKABLE void resumeImplementation(const QString &host, const QString &owner, const QString &repo, int number);
     Q_INVOKABLE void refreshImplementations();
-    // -1 when the repository is not in Trackberg's database
+    // owner as in key(); -1 when the repository is not in Trackberg's database
     Q_INVOKABLE static int repoId(const QString &owner, const QString &repo);
 
 Q_SIGNALS:
@@ -92,8 +92,8 @@ private:
     };
 
     QCoro::Task<Reply> send(QJsonObject request);
-    // why the service cannot work on repositories of `host`, empty when it can
-    QCoro::Task<QString> hostError(QString host, bool isPrivate);
+    // why the service cannot handle a request for a repository outside GitHub, empty when it can
+    QCoro::Task<QString> hostError(QJsonObject request);
     QCoro::Task<> work();
     QCoro::Task<> doCheck();
     void setJob(const QString &key, const QString &state, const QString &error = {});

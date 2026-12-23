@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "claudeclient.h"
 #include "claudecore.h"
+#include "forgejo.h"
 
 #include <KLocalizedString>
 #include <QCoroLocalSocket>
@@ -197,8 +198,14 @@ QCoro::Task<ClaudeClient::Reply> ClaudeClient::send(QJsonObject request)
     co_return Reply{reply, {}, 0};
 }
 
-QCoro::Task<QString> ClaudeClient::hostError(QString host, bool isPrivate)
+QCoro::Task<QString> ClaudeClient::hostError(QJsonObject request)
 {
+    const QString host = request.value(QStringLiteral("host")).toString();
+    if (host.isEmpty()) {
+        co_return QString();
+    }
+    const QString kind = request.value(QStringLiteral("kind")).toString();
+    const bool analysis = kind == QLatin1String("analyze") || kind == QLatin1String("review");
     const auto status = co_await send({{QStringLiteral("kind"), QStringLiteral("status")}});
     // the first release does not even know "status"
     const bool unknownKind = status.failedStep == 0 && status.data.value(QStringLiteral("error")).toString() == QLatin1String("unknown kind");
@@ -208,10 +215,14 @@ QCoro::Task<QString> ClaudeClient::hostError(QString host, bool isPrivate)
     if (!status.data.value(QStringLiteral("hosts")).isArray()) {
         co_return i18n("The Claude account runs an older trackberg-claude that only knows GitHub. Update it there.");
     }
-    if (isPrivate && !status.data.value(QStringLiteral("privateHosts")).toBool()) {
+    if (request.value(QStringLiteral("isPrivate")).toBool() && !status.data.value(QStringLiteral("privateHosts")).toBool()) {
         co_return i18n("The Claude account runs an older trackberg-claude that knows private repositories only on GitHub. Update it there.");
     }
-    if (!status.data.value(QStringLiteral("hosts")).toArray().contains(host)) {
+    if (!analysis && !status.data.value(QStringLiteral("implementHosts")).toBool()) {
+        co_return i18n("The Claude account runs an older trackberg-claude that implements only GitHub issues. Update it there.");
+    }
+    // the others concern a job that exists; cancelling must always work
+    if ((analysis || kind == QLatin1String("implement")) && !status.data.value(QStringLiteral("hosts")).toArray().contains(host)) {
         co_return i18n("The Claude account does not allow %1 yet. Add it to AllowedHosts in ~/.config/trackberg-claude.conf of %2.", host, account());
     }
     co_return QString();
@@ -228,13 +239,10 @@ QCoro::Task<> ClaudeClient::work()
         const int number = request.value(QStringLiteral("number")).toInt();
         const QString k = key(owner, repo, number);
         setJob(k, QStringLiteral("running"));
-        if (!host.isEmpty()) {
-            // an older service would ignore the host and take the repository of the same name on GitHub
-            const QString error = co_await hostError(host, request.value(QStringLiteral("isPrivate")).toBool());
-            if (!error.isEmpty()) {
-                setJob(k, QStringLiteral("error"), error);
-                continue;
-            }
+        // an older service would ignore the host and take the repository of the same name on GitHub
+        if (const QString error = co_await hostError(request); !error.isEmpty()) {
+            setJob(k, QStringLiteral("error"), error);
+            continue;
         }
         const auto reply = co_await send(request);
         if (!reply.error.isEmpty()) {
@@ -366,8 +374,9 @@ void ClaudeClient::setImplementMaxRounds(int rounds)
 int ClaudeClient::repoId(const QString &owner, const QString &repo)
 {
     QSqlQuery q;
-    q.prepare(QStringLiteral("SELECT id FROM repos WHERE host = 'github.com' AND owner = ? COLLATE NOCASE AND name = ? COLLATE NOCASE"));
-    q.addBindValue(owner);
+    q.prepare(QStringLiteral("SELECT id FROM repos WHERE host = ? AND owner = ? COLLATE NOCASE AND name = ? COLLATE NOCASE"));
+    q.addBindValue(owner.contains(QLatin1Char('/')) ? owner.section(QLatin1Char('/'), 0, 0) : Forgejo::github);
+    q.addBindValue(owner.section(QLatin1Char('/'), -1));
     q.addBindValue(repo);
     return q.exec() && q.next() ? q.value(0).toInt() : -1;
 }
@@ -386,28 +395,37 @@ QString ClaudeClient::implement(QVariantMap request)
     return {};
 }
 
-void ClaudeClient::answerImplementation(const QString &owner, const QString &repo, int number, const QString &answer)
+void ClaudeClient::answerImplementation(const QString &host, const QString &owner, const QString &repo, int number, const QString &answer)
 {
     command({{QStringLiteral("kind"), QStringLiteral("answer")},
+             {QStringLiteral("host"), host},
              {QStringLiteral("owner"), owner},
              {QStringLiteral("repo"), repo},
              {QStringLiteral("number"), number},
              {QStringLiteral("answer"), answer}});
 }
 
-void ClaudeClient::cancelImplementation(const QString &owner, const QString &repo, int number)
+void ClaudeClient::cancelImplementation(const QString &host, const QString &owner, const QString &repo, int number)
 {
-    command({{QStringLiteral("kind"), QStringLiteral("cancel")}, {QStringLiteral("owner"), owner}, {QStringLiteral("repo"), repo}, {QStringLiteral("number"), number}});
+    command({{QStringLiteral("kind"), QStringLiteral("cancel")}, {QStringLiteral("host"), host}, {QStringLiteral("owner"), owner}, {QStringLiteral("repo"), repo}, {QStringLiteral("number"), number}});
 }
 
-void ClaudeClient::resumeImplementation(const QString &owner, const QString &repo, int number)
+void ClaudeClient::resumeImplementation(const QString &host, const QString &owner, const QString &repo, int number)
 {
-    command({{QStringLiteral("kind"), QStringLiteral("resume")}, {QStringLiteral("owner"), owner}, {QStringLiteral("repo"), repo}, {QStringLiteral("number"), number}});
+    command({{QStringLiteral("kind"), QStringLiteral("resume")}, {QStringLiteral("host"), host}, {QStringLiteral("owner"), owner}, {QStringLiteral("repo"), repo}, {QStringLiteral("number"), number}});
 }
 
 QCoro::Task<> ClaudeClient::command(QJsonObject request)
 {
-    const QString k = key(request.value(QStringLiteral("owner")).toString(), request.value(QStringLiteral("repo")).toString(), request.value(QStringLiteral("number")).toInt());
+    if (request.value(QStringLiteral("host")).toString() == Forgejo::github) {
+        request.remove(QStringLiteral("host"));
+    }
+    const QString k = key(ClaudeCore::ownerKey(request.value(QStringLiteral("host")).toString(), request.value(QStringLiteral("owner")).toString()), request.value(QStringLiteral("repo")).toString(), request.value(QStringLiteral("number")).toInt());
+    // as in work()
+    if (const QString error = co_await hostError(request); !error.isEmpty()) {
+        Q_EMIT implementationError(k, error);
+        co_return;
+    }
     const auto reply = co_await send(request);
     if (!reply.error.isEmpty()) {
         Q_EMIT implementationError(k, reply.error);

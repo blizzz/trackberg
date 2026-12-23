@@ -75,10 +75,14 @@ Kirigami.ApplicationWindow {
         target: Claude
         enabled: root.primary
         function onOpenRequested(owner, repo, number) {
-            const url = `https://github.com/${owner}/${repo}/issues/${number}`;
+            const onGithub = !owner.includes("/");
+            const url = `https://${onGithub ? "github.com/" : ""}${owner}/${repo}/issues/${number}`;
             const id = Claude.repoId(owner, repo);
             if (id < 0) {
-                Qt.openUrlExternally(url);
+                // the address comes from the Claude account: no unknown servers
+                if (onGithub) {
+                    Qt.openUrlExternally(url);
+                }
                 return;
             }
             Nav.open(root.pageStack.layers, "ItemDetailPage", { repoId: id, number: number, url: url });

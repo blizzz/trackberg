@@ -130,9 +130,6 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
             return fail(QStringLiteral("invalid host"));
         }
     }
-    if (r.host != Forgejo::github && r.kind != QLatin1String("analyze") && r.kind != QLatin1String("review")) {
-        return fail(QStringLiteral("only analyses and reviews work outside github.com"));
-    }
     if (r.kind == QLatin1String("answer")) {
         r.answer = str(o, "answer");
         if (r.answer.trimmed().isEmpty() || r.answer.size() > maxInstructionsSize) {
