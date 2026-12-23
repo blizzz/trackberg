@@ -15,6 +15,7 @@ All notable changes to Trackberg are documented here. The format follows
 ### Added
 
 - Repositories on Codeberg and self-hosted Forgejo servers: add them to a bucket by their address, next to GitHub ones. Public repositories work without a token; tokens for private ones are kept per server. Accounts outside GitHub count as separate people (`name@codeberg.org`) and show the service's logo. A server's address can be changed in the settings without losing data. The database changes its format: older versions of Trackberg must not be used with it afterwards.
+- "Implement…" for issues of public repositories on Codeberg and Forgejo servers; needs the new `trackberg-claude`.
 - Notifications from Codeberg and Forgejo servers in the inbox, when the server's token has write permission for notifications. "Done" marks them as read on the server; mute and unsubscribe are GitHub only.
 - Claude analyses, reviews and follow-up questions for repositories on Codeberg and Forgejo servers, with the CI results of pull requests. For private repositories Trackberg sends the changed files, its token stays with it.
 - Reviews of private repositories (GitHub too) tell Claude which changed files it did not get (binary, too large, not UTF-8), and a pull request's own `.gitignore` or `.gitattributes` can no longer hide changes from the diff. The Claude account decides which servers it contacts (`AllowedHosts` in `trackberg-claude.conf`, empty by default) and needs the new `trackberg-claude`.
