@@ -244,18 +244,26 @@ private Q_SLOTS:
         QVERIFY(q.exec(u"INSERT INTO participation VALUES (1, 1, 'bob@codeberg.org', 'comment', 2)"_s));
         QVERIFY(q.exec(u"INSERT INTO people VALUES ('bob@codeberg.org', 'team'), ('bob', 'partner')"_s));
         QVERIFY(q.exec(u"INSERT INTO views (id, name, excluded_authors) VALUES (1, 'v', '[\"bob\",\"Bob@Codeberg.org\"]')"_s));
+        QVERIFY(q.exec(u"INSERT INTO notifications (thread_id, host, repo_owner, repo_name, subject_type, title, reason, updated_at) VALUES"
+                       " ('5', 'github.com', 'o', 'r', 'Issue', '', '', 1), ('codeberg.org/5', 'codeberg.org', 'o', 'r', 'Issue', '', '', 1)"_s));
+        QVERIFY(q.exec(u"INSERT INTO notifications_done VALUES ('codeberg.org/5', 1), ('5', 1)"_s));
+        QVERIFY(q.exec(u"INSERT INTO notifications_seen VALUES ('codeberg.org/5', 1), ('5', 1)"_s));
         const auto snapshot = [] {
             return QStringList{value(u"SELECT group_concat(host || id) FROM (SELECT * FROM repos ORDER BY id)"_s).toString(),
                                value(u"SELECT group_concat(author) FROM (SELECT * FROM items ORDER BY repo_id, number)"_s).toString(),
                                value(u"SELECT login FROM participation"_s).toString(),
                                value(u"SELECT group_concat(login || category) FROM (SELECT * FROM people ORDER BY category)"_s).toString(),
-                               value(u"SELECT excluded_authors FROM views"_s).toString()};
+                               value(u"SELECT excluded_authors FROM views"_s).toString(),
+                               value(u"SELECT group_concat(host || ' ' || thread_id) FROM (SELECT * FROM notifications ORDER BY thread_id)"_s).toString(),
+                               value(u"SELECT group_concat(thread_id) FROM (SELECT * FROM notifications_done ORDER BY thread_id)"_s).toString(),
+                               value(u"SELECT group_concat(thread_id) FROM (SELECT * FROM notifications_seen ORDER BY thread_id)"_s).toString()};
         };
         QCOMPARE(Forgejo::renameHost(db, u"codeberg.org"_s, u"github.com"_s), Forgejo::Rename::Failed);
         QCOMPARE(Forgejo::renameHost(db, u"codeberg.org"_s, u"Bad Host"_s), Forgejo::Rename::Failed);
         QCOMPARE(Forgejo::renameHost(db, u"codeberg.org"_s, u"git.example.com:3000"_s), Forgejo::Rename::Ok);
         const QStringList expected{u"git.example.com:30001,github.com2"_s, u"a_l@git.example.com:3000,ghost,alice,x@notcodeberg.org"_s, u"bob@git.example.com:3000"_s,
-                                   u"bobpartner,bob@git.example.com:3000team"_s, u"[\"bob\",\"Bob@git.example.com:3000\"]"_s};
+                                   u"bobpartner,bob@git.example.com:3000team"_s, u"[\"bob\",\"Bob@git.example.com:3000\"]"_s,
+                                   u"github.com 5,git.example.com:3000 git.example.com:3000/5"_s, u"5,git.example.com:3000/5"_s, u"5,git.example.com:3000/5"_s};
         QCOMPARE(snapshot(), expected);
 
         QVERIFY(q.exec(u"INSERT INTO repos (id, host, owner, name) VALUES (3, 'codeberg.org', 'O', 'r')"_s));

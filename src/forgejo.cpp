@@ -336,6 +336,13 @@ Forgejo::Rename Forgejo::renameHost(QSqlDatabase db, const QString &from, const 
             && run(QStringLiteral("UPDATE OR REPLACE %1 SET %2 = substr(%2, 1, length(%2) - ?) || ? WHERE substr(%2, -?) = ?").arg(QLatin1String(table), QLatin1String(column)),
                    {suffix.size(), QString(QLatin1Char('@') + to), suffix.size(), suffix});
     }
+    ok = ok && run(QStringLiteral("UPDATE notifications SET host = ? WHERE host = ?"), {to, from});
+    const QString prefix = from + QLatin1Char('/');
+    for (const char *table : {"notifications", "notifications_done", "notifications_seen"}) {
+        ok = ok
+            && run(QStringLiteral("UPDATE OR REPLACE %1 SET thread_id = ? || substr(thread_id, ?) WHERE substr(thread_id, 1, ?) = ?").arg(QLatin1String(table)),
+                   {QString(to + QLatin1Char('/')), prefix.size() + 1, prefix.size(), prefix});
+    }
     QList<std::pair<int, QString>> views;
     QSqlQuery q(db);
     ok = ok && q.exec(QStringLiteral("SELECT id, excluded_authors FROM views"));

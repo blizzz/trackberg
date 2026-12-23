@@ -384,6 +384,94 @@ private Q_SLOTS:
         QVERIFY(replaceAll(db, {}));
         QVERIFY(q.exec(QStringLiteral("SELECT COUNT(*) FROM notifications_done")) && q.next());
         QCOMPARE(q.value(0).toInt(), 0);
+        db.close();
+    }
+
+    void testForgejoThread()
+    {
+        const auto parse = [](const char *id, const char *owner, const char *type, const char *url) {
+            const auto json = QStringLiteral("{\"id\":%1,\"unread\":true,\"updated_at\":\"2026-12-23T15:57:07Z\",\"repository\":{\"name\":\"r\",\"owner\":{\"login\":\"%2\"}},"
+                                             "\"subject\":{\"type\":\"%3\",\"title\":\"T\",\"url\":\"%4\"}}")
+                                  .arg(QLatin1String(id), QLatin1String(owner), QLatin1String(type), QLatin1String(url));
+            return fromForgejo(QStringLiteral("codeberg.org"), QJsonDocument::fromJson(json.toUtf8()).object());
+        };
+        const auto pr = parse("9007199254740993", "o", "Pull", "https://codeberg.org/api/v1/repos/o/r/pulls/7");
+        QVERIFY(pr);
+        QCOMPARE(pr->id, QStringLiteral("codeberg.org/9007199254740993"));
+        QCOMPARE(pr->type, QStringLiteral("PullRequest"));
+        QCOMPARE(pr->number, 7);
+        QCOMPARE(htmlUrl(*pr), QStringLiteral("https://codeberg.org/o/r/pulls/7"));
+        QCOMPARE(threadHost(pr->id), QStringLiteral("codeberg.org"));
+        QCOMPARE(threadNumber(pr->id), 9007199254740993LL);
+        // addresses are built from the host asked, never taken from the reply
+        const auto commit = parse("1", "o", "Commit", "https://evil.example/x");
+        QCOMPARE(htmlUrl(*commit), QStringLiteral("https://codeberg.org/o/r"));
+        QVERIFY(!parse("1", "../x", "Issue", ""));
+        QVERIFY(!parse("0", "o", "Issue", ""));
+        QCOMPARE(threadHost(QStringLiteral("5")), QStringLiteral("github.com"));
+        QCOMPARE(threadNumber(QStringLiteral("h/x")), 0LL);
+    }
+
+    void testForgejoStorage()
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("forgejo"));
+        db.setDatabaseName(QStringLiteral(":memory:"));
+        QVERIFY(db.open());
+        QVERIFY(Database::migrate(db));
+        QSqlQuery q(db);
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO repos (id, host, owner, name) VALUES (1, 'github.com', 'o', 'r'), (2, 'codeberg.org', 'o', 'r')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO buckets (id, name) VALUES (1, 'b')")));
+        QVERIFY(q.exec(QStringLiteral("INSERT INTO bucket_repos VALUES (1, 1), (1, 2)")));
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        const auto make = [now](const QString &host, const QString &id) {
+            auto t = thread("o", "r", "Issue", "");
+            t.host = host;
+            t.id = id;
+            t.updated = now;
+            t.reason = QString();
+            return t;
+        };
+        const auto codeberg = QStringLiteral("codeberg.org");
+        const auto a = make(QStringLiteral("github.com"), QStringLiteral("1"));
+        auto b = make(codeberg, QStringLiteral("codeberg.org/1"));
+        const auto c = make(codeberg, QStringLiteral("codeberg.org/2"));
+        const auto d = make(QStringLiteral("git.example.com"), QStringLiteral("git.example.com/1"));
+        QVERIFY(replaceAll(db, {a}));
+        QVERIFY(storeUnread(db, codeberg, {b, c}));
+        QVERIFY(storeUnread(db, d.host, {d}));
+        const auto unread = [&db] {
+            QMap<QString, bool> result;
+            for (const auto &t : load(db)) {
+                result.insert(t.id, t.unread);
+            }
+            return result;
+        };
+        QCOMPARE(unread(), (QMap<QString, bool>{{a.id, true}, {b.id, true}, {c.id, true}, {d.id, true}}));
+        for (const auto &t : load(db)) {
+            QCOMPARE(t.repoId, t.host == codeberg ? 2 : t.host == d.host ? 0 : 1);
+        }
+
+        // read on the server: listed as read, other hosts untouched, also by GitHub's replacement
+        QVERIFY(storeUnread(db, codeberg, {b}));
+        QVERIFY(replaceAll(db, {}));
+        QCOMPARE(unread(), (QMap<QString, bool>{{b.id, true}, {c.id, false}, {d.id, true}}));
+
+        QVERIFY(markDone(db, {b.id}));
+        QVERIFY(storeUnread(db, codeberg, {b}));
+        QVERIFY(!unread().contains(b.id));
+        b.updated = now + 5;
+        QVERIFY(storeUnread(db, codeberg, {b}));
+        QVERIFY(unread().value(b.id));
+
+        // old read ones go, old unread ones stay
+        QVERIFY(q.exec(QStringLiteral("UPDATE notifications SET updated_at = 1")));
+        QVERIFY(q.exec(QStringLiteral("DELETE FROM notifications_done")));
+        b.updated = 1;
+        QVERIFY(storeUnread(db, codeberg, {b}));
+        QCOMPARE(unread().keys(), (QStringList{b.id, d.id}));
+
+        QVERIFY(removeHost(db, codeberg));
+        QCOMPARE(unread().keys(), QStringList{d.id});
     }
 };
 

@@ -11,10 +11,14 @@
 #include <QStringList>
 #include <QUrl>
 
+#include <optional>
+
 namespace Inbox
 {
 struct Thread {
+    // unique across hosts: GitHub's plain number, "host/number" elsewhere
     QString id;
+    QString host = QStringLiteral("github.com");
     QString owner;
     QString repo;
     QString type;
@@ -60,6 +64,11 @@ bool allowedUrl(const QUrl &url);
 int subjectNumber(const QString &apiUrl);
 QString htmlUrl(const Thread &thread);
 Thread fromJson(const QJsonObject &json);
+// nothing when the reply has no usable id or repository
+std::optional<Thread> fromForgejo(const QString &host, const QJsonObject &json);
+QString threadHost(const QString &threadId);
+// the server's own number of a thread, 0 when invalid
+qint64 threadNumber(const QString &threadId);
 
 // item data for repositories outside the buckets, fetched on demand and kept in memory only
 struct RemoteItem {
@@ -89,7 +98,11 @@ struct Diff {
 };
 Diff diff(const QStringList &from, const QStringList &to);
 
+// all of GitHub's threads; those of other hosts stay
 bool replaceAll(const QSqlDatabase &db, const QList<Thread> &threads);
+// `threads` are all unread ones of a Forgejo host: its other stored threads have been read
+bool storeUnread(const QSqlDatabase &db, const QString &host, const QList<Thread> &threads);
+bool removeHost(const QSqlDatabase &db, const QString &host);
 // hidden by load() until GitHub reports newer activity on the thread
 bool markDone(const QSqlDatabase &db, const QStringList &threadIds);
 QList<Thread> load(const QSqlDatabase &db);

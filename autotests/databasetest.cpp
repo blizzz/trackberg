@@ -65,6 +65,17 @@ private Q_SLOTS:
         QCOMPARE(value("SELECT COUNT(*) FROM item_labels").toInt(), 0);
     }
 
+    void testNotificationsKeepTheirPlace()
+    {
+        const auto db = QSqlDatabase::database();
+        QVERIFY(Database::migrate(db, 16));
+        run("INSERT INTO notifications (thread_id, repo_owner, repo_name, subject_type, title, reason, updated_at) VALUES ('5', 'o', 'r', 'Issue', 't', 'mention', 1)");
+        run("INSERT INTO notifications_done VALUES ('5', 1)");
+        QVERIFY(Database::migrate(db));
+        QCOMPARE(value("SELECT host || thread_id || title FROM notifications").toString(), QStringLiteral("github.com5t"));
+        QCOMPARE(value("SELECT COUNT(*) FROM notifications_done").toInt(), 1);
+    }
+
     // a leftover from outside must not lock the user out
     void testOldOrphansDoNotBlock()
     {

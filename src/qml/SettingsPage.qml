@@ -117,7 +117,7 @@ FormCard.FormCardPage {
     }
     FormCard.FormCard {
         FormCard.FormTextDelegate {
-            text: i18n("Add repositories to a bucket by their address, for example https://codeberg.org/owner/name. Public ones work without a token. For private ones create a token with the read-only permissions for repository, issue and user; each token is only sent to its own server.")
+            text: i18n("Add repositories to a bucket by their address, for example https://codeberg.org/owner/name. Public ones work without a token. For private ones create a token with read permission for repository, issue and user. For notifications it also needs write permission for notification, to mark them as read when you are done. Each token is only sent to its own server.")
             textItem.wrapMode: Text.Wrap
         }
         Repeater {
@@ -126,7 +126,8 @@ FormCard.FormCardPage {
                 id: hostDelegate
                 required property var modelData
                 text: modelData.host
-                description: modelData.hasToken ? i18n("Token stored in the keychain") : i18n("No token, public repositories only")
+                description: !modelData.hasToken ? i18n("No token, public repositories only")
+                    : Notifier.deniedHosts.includes(modelData.host) ? i18n("Token stored in the keychain, without permission for notifications") : i18n("Token stored in the keychain")
                 leading: HostBadge {
                     host: hostDelegate.modelData.host
                 }

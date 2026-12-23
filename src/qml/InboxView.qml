@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.trackberg
+import "Login.js" as Login
 import "Nav.js" as Nav
 
 ColumnLayout {
@@ -40,6 +41,7 @@ ColumnLayout {
         RepositoryAdvisory: i18nc("notification subject", "Advisory"),
         CheckSuite: i18nc("notification subject", "CI"),
         Commit: i18nc("notification subject", "Commit"),
+        Repository: i18nc("notification subject", "Repository"),
     })
 
     function ago(date) {
@@ -170,6 +172,8 @@ ColumnLayout {
     }
 
     // in display order (Object.keys would sort numeric ids ascending), so rows go away top down
+    readonly property bool canMuteSelection: (selected, inbox.totalCount, Notifier.canMute(selectedIds()))
+
     function selectedIds() {
         return inbox.threadIds().filter(id => selected[id] === true);
     }
@@ -269,7 +273,7 @@ ColumnLayout {
                     icon.name: "view-refresh"
                     text: i18n("Refresh notifications")
                     display: QQC2.AbstractButton.IconOnly
-                    enabled: Notifier.hasToken && !Notifier.running
+                    enabled: Notifier.active && !Notifier.running
                     QQC2.ToolTip.text: Notifier.status || text
                     QQC2.ToolTip.visible: hovered
                     onClicked: Notifier.refresh()
@@ -300,11 +304,13 @@ ColumnLayout {
                 QQC2.ToolButton {
                     icon.name: "notifications-disabled"
                     text: i18n("Mute")
+                    enabled: view.canMuteSelection
                     onClicked: Notifier.mute(view.selectedIds())
                 }
                 QQC2.ToolButton {
                     icon.name: "list-remove"
                     text: i18n("Unsubscribe")
+                    enabled: view.canMuteSelection
                     onClicked: {
                         unsubscribeDialog.ids = view.selectedIds();
                         if (unsubscribeDialog.ids.length > 1) {
@@ -355,8 +361,8 @@ ColumnLayout {
         Layout.margins: Kirigami.Units.smallSpacing
         visible: inbox.uncheckedCount > 0 && inbox.queryError === ""
         type: Kirigami.MessageType.Information
-        text: i18np("%1 notification could not be checked for author, labels or state, so this result may be incomplete. Usually the read-only GitHub token has no access to its repository (e.g. a private one).",
-                    "%1 notifications could not be checked for author, labels or state, so this result may be incomplete. Usually the read-only GitHub token has no access to their repositories (e.g. private ones).",
+        text: i18np("%1 notification could not be checked for author, labels or state, so this result may be incomplete. Usually the read-only token has no access to its repository (e.g. a private one).",
+                    "%1 notifications could not be checked for author, labels or state, so this result may be incomplete. Usually the read-only token has no access to their repositories (e.g. private ones).",
                     inbox.uncheckedCount)
     }
 
@@ -374,7 +380,7 @@ ColumnLayout {
 
                 PullToRefresh {
                     flickable: list
-                    onTriggered: if (Notifier.hasToken && !Notifier.running) Notifier.refresh()
+                    onTriggered: if (Notifier.active && !Notifier.running) Notifier.refresh()
                 }
                 clip: true
                 focus: true
@@ -416,7 +422,11 @@ ColumnLayout {
                     } else if (event.key === Qt.Key_E && view.targets().length > 0) {
                         Notifier.markDone(view.targets());
                     } else if (event.key === Qt.Key_M && view.targets().length > 0) {
-                        Notifier.mute(view.targets());
+                        if (Notifier.canMute(view.targets())) {
+                            Notifier.mute(view.targets());
+                        } else {
+                            applicationWindow().showPassiveNotification(i18n("Notifications from Forgejo servers cannot be muted"));
+                        }
                     } else if (event.key === Qt.Key_C && view.targets().length > 0) {
                         view.copyLinks(view.targets());
                     } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && currentItem) {
@@ -431,8 +441,8 @@ ColumnLayout {
                     anchors.centerIn: parent
                     width: parent.width - Kirigami.Units.gridUnit * 4
                     visible: list.count === 0
-                    icon.name: Notifier.hasToken ? "checkmark" : "notifications"
-                    text: !Notifier.hasToken ? i18n("Set a notifications token in the settings")
+                    icon.name: Notifier.active ? "checkmark" : "notifications"
+                    text: !Notifier.active ? i18n("Set a notifications token in the settings")
                         : inbox.totalCount > 0 ? i18n("No notifications match")
                         : i18n("No notifications")
                 }
@@ -575,11 +585,16 @@ ColumnLayout {
                                     login: row.model.author
                                     isBot: row.model.isBot
                                 }
+                                HostBadge {
+                                    host: row.model.host
+                                    textColor: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                }
                                 QQC2.Label {
                                     Layout.fillWidth: true
+                                    textFormat: Text.PlainText
                                     text: [row.model.repo + (row.model.number > 0 ? "#" + row.model.number : ""),
                                            view.reasons[row.model.reason] ?? row.model.reason,
-                                           row.model.author + (row.model.isBot ? " " + i18n("(bot)") : ""),
+                                           Login.bare(row.model.author) + (row.model.isBot ? " " + i18n("(bot)") : ""),
                                            view.ago(row.model.updated)].filter(s => s.trim() !== "").join(" · ")
                                     color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
                                     elide: Text.ElideRight
@@ -603,7 +618,7 @@ ColumnLayout {
                         QQC2.ToolButton {
                             focusPolicy: Qt.NoFocus
                             icon.name: "internet-services"
-                            text: i18n("Open on GitHub")
+                            text: i18n("Open in browser")
                             display: QQC2.AbstractButton.IconOnly
                             QQC2.ToolTip.text: text
                             QQC2.ToolTip.visible: hovered
@@ -640,11 +655,13 @@ ColumnLayout {
                                 QQC2.MenuItem {
                                     icon.name: "notifications-disabled"
                                     text: i18n("Mute thread (M)")
+                                    enabled: Notifier.canMute([row.model.threadId])
                                     onTriggered: Notifier.mute([row.model.threadId])
                                 }
                                 QQC2.MenuItem {
                                     icon.name: "list-remove"
                                     text: i18n("Unsubscribe")
+                                    enabled: Notifier.canMute([row.model.threadId])
                                     onTriggered: Notifier.unsubscribe([row.model.threadId])
                                 }
                             }
@@ -670,7 +687,7 @@ ColumnLayout {
             }
             contentItem: RowLayout {
                 QQC2.Label {
-                    text: i18n("Updating notifications on GitHub… %1 of %2", Notifier.actionDone, Notifier.actionTotal)
+                    text: i18n("Updating notifications… %1 of %2", Notifier.actionDone, Notifier.actionTotal)
                 }
                 QQC2.ProgressBar {
                     Layout.fillWidth: true
@@ -691,7 +708,7 @@ ColumnLayout {
     Kirigami.PromptDialog {
         id: doneAllDialog
         title: i18n("Mark as done")
-        subtitle: i18np("Mark the shown notification as done on GitHub?", "Mark all %1 shown notifications as done on GitHub?", list.count)
+        subtitle: i18np("Mark the shown notification as done?", "Mark all %1 shown notifications as done?", list.count)
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: Notifier.markDone(inbox.threadIds())
     }

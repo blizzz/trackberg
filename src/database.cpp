@@ -110,6 +110,9 @@ bool Database::migrate(QSqlDatabase db, int upTo)
             "DROP TABLE repos",
             "ALTER TABLE repos_new RENAME TO repos",
         },
+        {
+            "ALTER TABLE notifications ADD COLUMN host TEXT NOT NULL DEFAULT 'github.com'",
+        },
     };
 
     QSqlQuery q(db);

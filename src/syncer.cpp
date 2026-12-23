@@ -77,7 +77,12 @@ Syncer::Syncer(QObject *parent)
     : QObject(parent)
 {
     connect(&m_client, &GithubClient::waiting, this, &Syncer::setStatus);
-    connect(&m_forgejo, &ForgejoClient::waiting, this, &Syncer::setStatus);
+    connect(&m_forgejo, &ForgejoClient::waiting, this, [this](const QString &reason) {
+        // also emitted for notifications, nothing would replace the text after those
+        if (m_pools[ForgejoPool].workers > 0) {
+            setStatus(reason);
+        }
+    });
     connect(&m_timer, &QTimer::timeout, this, &Syncer::syncNow);
     connect(this, &Syncer::forgejoHostsChanged, this, &Syncer::canSyncChanged);
     connect(this, &Syncer::runningChanged, this, &Syncer::canSyncChanged);
@@ -1076,8 +1081,83 @@ QCoro::Task<> Syncer::doFetchUser(QString login)
 
 void Syncer::fetchInboxItems(const QVariantList &items)
 {
-    if (!m_fetchingInboxItems && hasToken() && !items.isEmpty()) {
-        doFetchInboxItems(items);
+    QVariantList github, forgejo;
+    for (const auto &item : items) {
+        const QString host = item.toMap().value(QStringLiteral("host")).toString();
+        if (host == Forgejo::github) {
+            github << item;
+        } else if (m_forgejo.hasToken(host)) {
+            forgejo << item;
+        }
+    }
+    if (!m_fetchingInboxItems && hasToken() && !github.isEmpty()) {
+        doFetchInboxItems(github);
+    }
+    if (!m_fetchingForgejoInboxItems && !forgejo.isEmpty()) {
+        doFetchForgejoInboxItems(forgejo);
+    }
+}
+
+Inbox::RemoteItem Syncer::remoteItem(const QJsonObject &node)
+{
+    Inbox::RemoteItem item;
+    if (node.isEmpty()) {
+        return item;
+    }
+    const auto author = node.value(QStringLiteral("author")).toObject();
+    item.found = true;
+    item.state = node.value(QStringLiteral("state")).toString().toLower();
+    if (item.state == QLatin1String("open") && node.value(QStringLiteral("isDraft")).toBool()) {
+        item.state = QStringLiteral("draft");
+    }
+    item.author = author.isEmpty() ? QStringLiteral("ghost") : author.value(QStringLiteral("login")).toString();
+    item.isBot = !author.isEmpty() && Sync::isBot(author);
+    for (const auto &l : node.value(QStringLiteral("labels")).toObject().value(QStringLiteral("nodes")).toArray()) {
+        item.labels << l.toObject().value(QStringLiteral("name")).toString();
+    }
+    return item;
+}
+
+QCoro::Task<> Syncer::doFetchForgejoInboxItems(QVariantList items)
+{
+    m_fetchingForgejoInboxItems = true;
+    // repository info by address, needed to tell where imported authors belong
+    QHash<QString, QJsonObject> repos;
+    QSet<QString> unreachable;
+    bool stored = false;
+    // the inbox asks again for what is left after each batch
+    for (const auto &v : items.mid(0, 50)) {
+        const auto map = v.toMap();
+        const QString host = map.value(QStringLiteral("host")).toString();
+        const QStringList base{QStringLiteral("repos"), map.value(QStringLiteral("owner")).toString(), map.value(QStringLiteral("repo")).toString()};
+        if (unreachable.contains(host)) {
+            continue;
+        }
+        const auto missing = [](const ForgejoClient::Reply &reply) {
+            return reply.status == 403 || reply.status == 404;
+        };
+        const auto issue = co_await m_forgejo.get(host, base + QStringList{QStringLiteral("issues"), map.value(QStringLiteral("number")).toString()});
+        if (!issue.error.isEmpty() && !missing(issue)) {
+            unreachable << host;
+            continue;
+        }
+        const QString address = host + QLatin1Char('/') + base.mid(1).join(QLatin1Char('/'));
+        if (issue.error.isEmpty() && !repos.contains(address)) {
+            const auto info = co_await m_forgejo.get(host, base);
+            if (!info.error.isEmpty() && !missing(info)) {
+                unreachable << host;
+                continue;
+            }
+            repos.insert(address, info.data.toObject());
+        }
+        const auto data = issue.data.toObject();
+        Inbox::storeRemote(map.value(QStringLiteral("key")).toString(),
+                           data.isEmpty() ? Inbox::RemoteItem{} : remoteItem(Forgejo::itemNode(Forgejo::source(host, repos.value(address)), data, {}, {})));
+        stored = true;
+    }
+    m_fetchingForgejoInboxItems = false;
+    if (stored) {
+        Q_EMIT inboxItemsFetched();
     }
 }
 
@@ -1112,22 +1192,8 @@ QCoro::Task<> Syncer::doFetchInboxItems(QVariantList items)
             for (const auto &v : chunk) {
                 const auto map = v.toMap();
                 const auto node = repository.value(QStringLiteral("n%1").arg(map.value(QStringLiteral("number")).toInt())).toObject();
-                Inbox::RemoteItem item;
-                if (!node.isEmpty()) {
-                    const auto author = node.value(QStringLiteral("author")).toObject();
-                    item.found = true;
-                    item.state = node.value(QStringLiteral("state")).toString().toLower();
-                    if (item.state == QLatin1String("open") && node.value(QStringLiteral("isDraft")).toBool()) {
-                        item.state = QStringLiteral("draft");
-                    }
-                    item.author = author.isEmpty() ? QStringLiteral("ghost") : author.value(QStringLiteral("login")).toString();
-                    item.isBot = !author.isEmpty() && Sync::isBot(author);
-                    for (const auto &l : node.value(QStringLiteral("labels")).toObject().value(QStringLiteral("nodes")).toArray()) {
-                        item.labels << l.toObject().value(QStringLiteral("name")).toString();
-                    }
-                }
                 // not found or no access (e.g. private repository): remembered, so it is not asked for again
-                Inbox::storeRemote(map.value(QStringLiteral("key")).toString(), item);
+                Inbox::storeRemote(map.value(QStringLiteral("key")).toString(), remoteItem(node));
             }
         }
     }

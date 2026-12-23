@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "inbox.h"
+#include "forgejo.h"
+#include "sync.h"
 
 #include <QDateTime>
 #include <QRegularExpression>
@@ -258,6 +260,11 @@ int Inbox::subjectNumber(const QString &apiUrl)
 
 QString Inbox::htmlUrl(const Thread &t)
 {
+    if (t.host != Forgejo::github) {
+        const bool isPr = t.type == QLatin1String("PullRequest");
+        return t.number > 0 && (isPr || t.type == QLatin1String("Issue")) ? Forgejo::itemUrl({t.host, t.owner, t.repo}, isPr, t.number)
+                                                                         : QStringLiteral("https://%1/%2/%3").arg(t.host, t.owner, t.repo);
+    }
     const QString repo = QStringLiteral("https://github.com/%1/%2").arg(t.owner, t.repo);
     if (t.number > 0 && t.type == QLatin1String("Issue")) {
         return repo + QStringLiteral("/issues/%1").arg(t.number);
@@ -297,6 +304,43 @@ Inbox::Thread Inbox::fromJson(const QJsonObject &json)
     return t;
 }
 
+std::optional<Inbox::Thread> Inbox::fromForgejo(const QString &host, const QJsonObject &json)
+{
+    const auto repository = json.value(QStringLiteral("repository")).toObject();
+    const auto subject = json.value(QStringLiteral("subject")).toObject();
+    const qint64 id = json.value(QStringLiteral("id")).toInteger();
+    Thread t;
+    t.host = host;
+    t.id = host + QLatin1Char('/') + QString::number(id);
+    t.owner = repository.value(QStringLiteral("owner")).toObject().value(QStringLiteral("login")).toString();
+    t.repo = repository.value(QStringLiteral("name")).toString();
+    // the names end up in addresses
+    if (id <= 0 || !Forgejo::apiUrl(host, {QStringLiteral("repos"), t.owner, t.repo}).isValid()) {
+        return {};
+    }
+    t.type = subject.value(QStringLiteral("type")).toString();
+    if (t.type == QLatin1String("Pull")) {
+        t.type = QStringLiteral("PullRequest");
+    }
+    static const QRegularExpression number(QStringLiteral("/(?:issues|pulls)/(\\d+)$"));
+    t.number = number.match(subject.value(QStringLiteral("url")).toString()).captured(1).toInt();
+    t.title = subject.value(QStringLiteral("title")).toString();
+    t.unread = json.value(QStringLiteral("unread")).toBool(true);
+    t.updated = Sync::ts(json.value(QStringLiteral("updated_at")));
+    return t;
+}
+
+QString Inbox::threadHost(const QString &threadId)
+{
+    const auto slash = threadId.indexOf(QLatin1Char('/'));
+    return slash < 0 ? Forgejo::github : threadId.left(slash);
+}
+
+qint64 Inbox::threadNumber(const QString &threadId)
+{
+    return std::max(threadId.section(QLatin1Char('/'), -1).toLongLong(), 0LL);
+}
+
 QHash<QString, Inbox::RemoteItem> &Inbox::remoteItems()
 {
     static QHash<QString, RemoteItem> items;
@@ -305,7 +349,7 @@ QHash<QString, Inbox::RemoteItem> &Inbox::remoteItems()
 
 QString Inbox::remoteKey(const Thread &t)
 {
-    return QStringLiteral("%1/%2#%3@%4").arg(t.owner, t.repo).arg(t.number).arg(t.updated).toLower();
+    return QStringLiteral("%1/%2/%3#%4@%5").arg(t.host, t.owner, t.repo).arg(t.number).arg(t.updated).toLower();
 }
 
 void Inbox::storeRemote(const QString &key, const RemoteItem &item)
@@ -376,38 +420,77 @@ Inbox::Diff Inbox::diff(const QStringList &from, const QStringList &to)
     return d;
 }
 
-bool Inbox::replaceAll(const QSqlDatabase &db, const QList<Thread> &threads)
+namespace
 {
-    QSqlDatabase conn = db;
-    conn.transaction();
-    QSqlQuery q(conn);
-    bool ok = q.exec(QStringLiteral("DELETE FROM notifications"));
-    q.prepare(QStringLiteral("INSERT OR REPLACE INTO notifications (thread_id, repo_owner, repo_name, subject_type, number, title, reason, updated_at, unread) VALUES (?,?,?,?,?,?,?,?,?)"));
+bool insertThreads(QSqlQuery &q, const QList<Inbox::Thread> &threads)
+{
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO notifications (thread_id, repo_owner, repo_name, subject_type, number, title, reason, updated_at, unread, host) VALUES (?,?,?,?,?,?,?,?,?,?)"));
     for (const auto &t : threads) {
-        if (!ok) {
-            break;
-        }
         q.addBindValue(t.id);
         q.addBindValue(t.owner);
         q.addBindValue(t.repo);
         q.addBindValue(t.type);
         q.addBindValue(t.number > 0 ? QVariant(t.number) : QVariant(QMetaType::fromType<int>()));
         q.addBindValue(t.title);
-        q.addBindValue(t.reason);
+        // a null string would violate NOT NULL
+        q.addBindValue(t.reason.isNull() ? QStringLiteral("") : t.reason);
         q.addBindValue(t.updated);
         q.addBindValue(t.unread);
-        ok = q.exec();
+        q.addBindValue(t.host);
+        if (!q.exec()) {
+            return false;
+        }
     }
+    return true;
+}
+
+bool runForHost(QSqlQuery &q, const char *sql, const QString &host)
+{
+    q.prepare(QString::fromLatin1(sql));
+    q.addBindValue(host);
+    return q.exec();
+}
+
+// records what was seen unread and forgets threads that are no longer listed
+bool finishStoring(QSqlDatabase &db, QSqlQuery &q, bool ok)
+{
     ok = ok && q.exec(QStringLiteral("INSERT OR REPLACE INTO notifications_seen (thread_id, updated_at) SELECT thread_id, updated_at FROM notifications WHERE unread"));
-    // the thread left GitHub's retention
     ok = ok && q.exec(QStringLiteral("DELETE FROM notifications_done WHERE thread_id NOT IN (SELECT thread_id FROM notifications)"));
     ok = ok && q.exec(QStringLiteral("DELETE FROM notifications_seen WHERE thread_id NOT IN (SELECT thread_id FROM notifications)"));
     if (!ok) {
         qWarning() << "Storing notifications failed:" << q.lastError().text();
-        conn.rollback();
+        db.rollback();
         return false;
     }
-    return conn.commit();
+    return db.commit();
+}
+}
+
+bool Inbox::replaceAll(const QSqlDatabase &db, const QList<Thread> &threads)
+{
+    QSqlDatabase conn = db;
+    conn.transaction();
+    QSqlQuery q(conn);
+    const bool ok = runForHost(q, "DELETE FROM notifications WHERE host = ?", Forgejo::github) && insertThreads(q, threads);
+    return finishStoring(conn, q, ok);
+}
+
+bool Inbox::storeUnread(const QSqlDatabase &db, const QString &host, const QList<Thread> &threads)
+{
+    QSqlDatabase conn = db;
+    conn.transaction();
+    QSqlQuery q(conn);
+    const bool ok = runForHost(q, "UPDATE notifications SET unread = 0 WHERE host = ?", host) && insertThreads(q, threads)
+        && runForHost(q, "DELETE FROM notifications WHERE host = ? AND NOT unread AND updated_at < CAST(strftime('%s', 'now') AS INTEGER) - 90 * 86400", host);
+    return finishStoring(conn, q, ok);
+}
+
+bool Inbox::removeHost(const QSqlDatabase &db, const QString &host)
+{
+    QSqlDatabase conn = db;
+    conn.transaction();
+    QSqlQuery q(conn);
+    return finishStoring(conn, q, runForHost(q, "DELETE FROM notifications WHERE host = ?", host));
 }
 
 bool Inbox::markDone(const QSqlDatabase &db, const QStringList &threadIds)
@@ -430,10 +513,10 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
     if (!q.exec(QStringLiteral("SELECT n.thread_id, n.repo_owner, n.repo_name, n.subject_type, n.number, n.title, n.reason, n.updated_at,"
                                " r.id, i.number IS NOT NULL, i.closed_at IS NULL, i.merged_at IS NOT NULL, i.author, i.author_is_bot, i.is_draft,"
                                " (SELECT group_concat(l.label, char(31)) FROM item_labels l WHERE l.repo_id = i.repo_id AND l.number = i.number),"
-                               " n.unread, s.updated_at"
+                               " n.unread, s.updated_at, n.host"
                                " FROM notifications n"
                                " JOIN notifications_seen s ON s.thread_id = n.thread_id"
-                               " LEFT JOIN repos r ON r.host = 'github.com' AND r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
+                               " LEFT JOIN repos r ON r.host = n.host AND r.owner = n.repo_owner COLLATE NOCASE AND r.name = n.repo_name COLLATE NOCASE"
                                " AND r.id IN (SELECT repo_id FROM bucket_repos)"
                                " LEFT JOIN items i ON i.repo_id = r.id AND i.number = n.number"
                                " WHERE NOT EXISTS (SELECT 1 FROM notifications_done d WHERE d.thread_id = n.thread_id AND d.updated_at >= s.updated_at)"
@@ -453,6 +536,7 @@ QList<Inbox::Thread> Inbox::load(const QSqlDatabase &db)
         t.updated = q.value(7).toLongLong();
         t.unread = q.value(16).toBool();
         t.activity = q.value(17).toLongLong();
+        t.host = q.value(18).toString();
         t.repoId = q.value(8).toInt();
         t.known = q.value(9).toBool();
         if (t.known) {

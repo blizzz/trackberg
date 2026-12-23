@@ -181,7 +181,7 @@ QVariantList InboxModel::missingItems() const
     QVariantList list;
     for (const auto &t : m_all) {
         if (Inbox::needsRemote(t)) {
-            list << QVariantMap{{QStringLiteral("owner"), t.owner}, {QStringLiteral("repo"), t.repo}, {QStringLiteral("number"), t.number}, {QStringLiteral("key"), Inbox::remoteKey(t)}};
+            list << QVariantMap{{QStringLiteral("host"), t.host}, {QStringLiteral("owner"), t.owner}, {QStringLiteral("repo"), t.repo}, {QStringLiteral("number"), t.number}, {QStringLiteral("key"), Inbox::remoteKey(t)}};
         }
     }
     return list;
@@ -231,6 +231,8 @@ QVariant InboxModel::data(const QModelIndex &index, int role) const
         return Inbox::htmlUrl(t);
     case UnreadRole:
         return t.unread;
+    case HostRole:
+        return t.host;
     }
     return {};
 }
@@ -254,5 +256,6 @@ QHash<int, QByteArray> InboxModel::roleNames() const
         {LabelsRole, "labels"},
         {UrlRole, "url"},
         {UnreadRole, "unread"},
+        {HostRole, "host"},
     };
 }

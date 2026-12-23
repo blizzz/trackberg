@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "notifier.h"
+#include "forgejo.h"
 #include "inbox.h"
 
 #include <KLocalizedString>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QDateTime>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSqlDatabase>
 #include <QTime>
@@ -18,6 +20,7 @@ const auto keychainKey = QStringLiteral("notifications-token");
 constexpr int pollSeconds = 15 * 60;
 // GitHub allows about 180 changes per minute; more workers would only run into its secondary rate limit
 constexpr int actionWorkers = 2;
+constexpr int maxForgejoPages = 200;
 const auto api = QStringLiteral("https://api.github.com/notifications");
 }
 
@@ -25,11 +28,17 @@ Notifier::Notifier(QObject *parent)
     : QObject(parent)
 {
     m_timer.setInterval(pollSeconds * 1000);
-    connect(&m_timer, &QTimer::timeout, this, &Notifier::refresh);
+    connect(&m_timer, &QTimer::timeout, this, &Notifier::pollGithub);
     m_countsTimer.setSingleShot(true);
     m_countsTimer.setInterval(300);
     connect(&m_countsTimer, &QTimer::timeout, this, &Notifier::reloadCounts);
     reloadCounts();
+
+    connect(&m_forgejo, &ForgejoClient::tokenChanged, this, &Notifier::forgejoTokenChanged);
+    m_forgejoTimer.setInterval(pollSeconds * 1000);
+    connect(&m_forgejoTimer, &QTimer::timeout, this, &Notifier::refreshForgejo);
+    m_forgejoTimer.start();
+    refreshForgejo();
 
     auto *job = new QKeychain::ReadPasswordJob(keychainService, this);
     job->setKey(keychainKey);
@@ -37,7 +46,7 @@ Notifier::Notifier(QObject *parent)
         if (job->error() == QKeychain::NoError) {
             m_client.setToken(job->textData());
             Q_EMIT hasTokenChanged();
-            refresh();
+            pollGithub();
         } else if (job->error() != QKeychain::EntryNotFound) {
             setKeychainError(i18n("Cannot read the notifications token from the keychain: %1", job->errorString()));
             setStatus({}, m_keychainError);
@@ -64,9 +73,22 @@ bool Notifier::hasToken() const
     return m_client.hasToken();
 }
 
+bool Notifier::active() const
+{
+    const auto hosts = m_forgejo.hosts();
+    return hasToken() || std::any_of(hosts.cbegin(), hosts.cend(), [this](const QString &host) {
+        return !m_denied.contains(host);
+    });
+}
+
+QStringList Notifier::deniedHosts() const
+{
+    return m_denied.values();
+}
+
 bool Notifier::running() const
 {
-    return m_running;
+    return m_running || !m_forgejoPolls.isEmpty();
 }
 
 QString Notifier::status() const
@@ -76,7 +98,7 @@ QString Notifier::status() const
 
 QString Notifier::error() const
 {
-    return m_error;
+    return (QStringList{m_error} + m_forgejoErrors.values()).filter(QRegularExpression(QStringLiteral("."))).join(QLatin1Char('\n'));
 }
 
 int Notifier::total() const
@@ -159,10 +181,106 @@ void Notifier::setToken(const QString &token)
         }
     });
     job->start();
-    refresh();
+    pollGithub();
+}
+
+void Notifier::refreshForgejo()
+{
+    for (const auto &host : m_forgejo.hosts()) {
+        if (!m_forgejoPolls.contains(host)) {
+            pollForgejo(host);
+        }
+    }
+}
+
+void Notifier::forgejoTokenChanged(const QString &host)
+{
+    m_denied.remove(host);
+    m_forgejoErrors.remove(host);
+    Q_EMIT hasTokenChanged();
+    Q_EMIT statusChanged();
+    if (!m_forgejo.hasToken(host)) {
+        Inbox::removeHost(QSqlDatabase::database(), host);
+        reloadCounts();
+    } else if (!m_forgejoPolls.contains(host)) {
+        pollForgejo(host);
+    }
+}
+
+QCoro::Task<> Notifier::pollForgejo(QString host)
+{
+    m_forgejoPolls << host;
+    Q_EMIT runningChanged();
+    const QString token = m_forgejo.token(host);
+    QList<Inbox::Thread> threads;
+    QString error;
+    bool denied = false;
+    int received = 0;
+    for (int page = 1;; ++page) {
+        const auto reply = co_await m_forgejo.get(host, {QStringLiteral("notifications")},
+                                                  {{QStringLiteral("limit"), QStringLiteral("50")}, {QStringLiteral("page"), QString::number(page)}});
+        denied = reply.status == 403;
+        error = reply.error;
+        if (!error.isEmpty()) {
+            break;
+        }
+        const auto list = reply.data.toArray();
+        for (const auto &v : list) {
+            if (const auto thread = Inbox::fromForgejo(host, v.toObject())) {
+                threads << *thread;
+            }
+        }
+        received += list.size();
+        if (list.isEmpty() || received >= reply.total) {
+            break;
+        }
+        // an incomplete list must not be stored, the rest would count as read
+        if (page >= maxForgejoPages) {
+            error = i18n("%1 has too many unread notifications", host);
+            break;
+        }
+    }
+    m_forgejoPolls.remove(host);
+    Q_EMIT runningChanged();
+
+    // removed or replaced meanwhile, or the server moved to another address
+    if (m_forgejo.token(host) != token) {
+        if (m_forgejo.hasToken(host)) {
+            pollForgejo(host);
+        }
+        co_return;
+    }
+    if (denied) {
+        m_denied << host;
+    } else {
+        m_denied.remove(host);
+    }
+    Q_EMIT hasTokenChanged();
+    if (error.isEmpty() && !Inbox::storeUnread(QSqlDatabase::database(), host, threads)) {
+        error = i18n("Cannot store notifications");
+    }
+    if (error.isEmpty() || denied) {
+        m_forgejoErrors.remove(host);
+    } else {
+        m_forgejoErrors.insert(host, error);
+    }
+    if (error.isEmpty()) {
+        reloadCounts();
+    }
+    if (error.isEmpty() && !hasToken()) {
+        setStatus(i18n("Notifications updated at %1", QLocale().toString(QTime::currentTime(), QLocale::ShortFormat)));
+    } else {
+        Q_EMIT statusChanged();
+    }
 }
 
 void Notifier::refresh()
+{
+    refreshForgejo();
+    pollGithub();
+}
+
+void Notifier::pollGithub()
 {
     if (m_running || !hasToken()) {
         return;
@@ -208,7 +326,7 @@ QCoro::Task<> Notifier::poll()
     }
     if (workersAtStart > 0 || m_actedDuringPoll) {
         m_actedDuringPoll = false;
-        refresh();
+        pollGithub();
         co_return;
     }
     if (!Inbox::replaceAll(QSqlDatabase::database(), threads)) {
@@ -248,6 +366,13 @@ void Notifier::unsubscribe(const QStringList &threadIds)
     enqueue(Action::Unsubscribe, threadIds);
 }
 
+bool Notifier::canMute(const QStringList &threadIds) const
+{
+    return std::all_of(threadIds.cbegin(), threadIds.cend(), [](const QString &id) {
+        return Inbox::threadHost(id) == Forgejo::github;
+    });
+}
+
 void Notifier::cancelActions()
 {
     m_actionTotal -= m_queue.size();
@@ -259,7 +384,7 @@ void Notifier::enqueue(Action action, const QStringList &threadIds)
 {
     const auto pending = pendingIds();
     for (const auto &id : threadIds) {
-        if (!pending.contains(id)) {
+        if (!pending.contains(id) && (action == Action::Done || canMute({id}))) {
             m_queue << Job{action, id};
             ++m_actionTotal;
         }
@@ -271,6 +396,23 @@ void Notifier::enqueue(Action action, const QStringList &threadIds)
     }
 }
 
+QCoro::Task<QString> Notifier::runForgejo(QString threadId)
+{
+    const QString host = Inbox::threadHost(threadId);
+    const auto reply = co_await m_forgejo.markRead(host, Inbox::threadNumber(threadId));
+    if (reply.status == 0 && !reply.error.isEmpty()) {
+        // every further one would wait for the same timeout
+        m_actionDone += m_queue.removeIf([&host](const Job &job) {
+            return Inbox::threadHost(job.id) == host;
+        });
+    }
+    if (reply.status == 403) {
+        co_return i18n("The token of %1 may not change notifications, it needs write permission for them", host);
+    }
+    // gone on the server, nothing left to mark
+    co_return reply.status == 404 ? QString() : reply.error;
+}
+
 QCoro::Task<> Notifier::worker()
 {
     while (!m_queue.isEmpty()) {
@@ -278,20 +420,23 @@ QCoro::Task<> Notifier::worker()
         m_runningIds << job.id;
         Q_EMIT actionProgressChanged();
 
+        const bool github = Inbox::threadHost(job.id) == Forgejo::github;
         const QUrl thread(api + QStringLiteral("/threads/") + job.id);
         const QUrl subscription(thread.toString() + QStringLiteral("/subscription"));
         NotificationClient::Reply reply;
-        if (job.action == Action::Mute) {
+        if (!github) {
+            reply.error = co_await runForgejo(job.id);
+        } else if (job.action == Action::Mute) {
             reply = co_await m_client.request("PUT", subscription, QJsonDocument(QJsonObject{{QStringLiteral("ignored"), true}}));
         } else if (job.action == Action::Unsubscribe) {
             reply = co_await m_client.request("DELETE", subscription);
         }
-        if (reply.error.isEmpty()) {
+        if (github && reply.error.isEmpty()) {
             reply = co_await m_client.request("DELETE", thread);
         }
         if (reply.error.isEmpty()) {
             Inbox::markDone(QSqlDatabase::database(), {job.id});
-            m_actedDuringPoll = m_running;
+            m_actedDuringPoll = m_running && (m_actedDuringPoll || github);
             if (!m_countsTimer.isActive()) {
                 m_countsTimer.start();
             }
@@ -317,6 +462,6 @@ QCoro::Task<> Notifier::worker()
     }
     if (m_repollAfterActions) {
         m_repollAfterActions = false;
-        refresh();
+        pollGithub();
     }
 }

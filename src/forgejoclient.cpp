@@ -3,6 +3,7 @@
 #include "forgejo.h"
 
 #include <KLocalizedString>
+#include <QCoreApplication>
 #include <QCoroNetworkReply>
 #include <QCoroTimer>
 #include <QNetworkReply>
@@ -22,9 +23,28 @@ constexpr int maxWait = 300;
 constexpr int maxBudgetWait = 60;
 }
 
+ForgejoClient *ForgejoClient::shared()
+{
+    static auto *client = new ForgejoClient(QCoreApplication::instance());
+    return client;
+}
+
 void ForgejoClient::setToken(const QString &host, const QString &token)
 {
-    m_tokens.insert(host, token.trimmed().toUtf8());
+    const QByteArray value = token.trimmed().toUtf8();
+    if (m_tokens.value(host) != value) {
+        m_tokens.insert(host, value);
+        Q_EMIT tokenChanged(host);
+    }
+}
+
+QStringList ForgejoClient::hosts() const
+{
+    auto hosts = m_tokens.keys();
+    hosts.removeIf([this](const QString &host) {
+        return !hasToken(host);
+    });
+    return hosts;
 }
 
 QString ForgejoClient::token(const QString &host) const
@@ -39,6 +59,17 @@ bool ForgejoClient::hasToken(const QString &host) const
 
 QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList path, QUrlQuery query, bool interactive)
 {
+    return request("GET", host, path, query, interactive);
+}
+
+QCoro::Task<ForgejoClient::Reply> ForgejoClient::markRead(QString host, qint64 thread)
+{
+    return request("PATCH", host, {QStringLiteral("notifications"), QStringLiteral("threads"), QString::number(thread)}, {}, true);
+}
+
+QCoro::Task<ForgejoClient::Reply> ForgejoClient::request(QByteArray verb, QString host, QStringList path, QUrlQuery query, bool interactive)
+{
+    const bool write = verb != "GET";
     const QUrl url = Forgejo::apiUrl(host, path, query);
     if (!url.isValid()) {
         co_return Reply{{}, i18n("Invalid address")};
@@ -70,7 +101,7 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
         req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
         req.setTransferTimeout(60000);
 
-        std::unique_ptr<QNetworkReply, void (*)(QNetworkReply *)> reply(m_nam.get(req), [](QNetworkReply *r) {
+        std::unique_ptr<QNetworkReply, void (*)(QNetworkReply *)> reply(m_nam.sendCustomRequest(req, verb), [](QNetworkReply *r) {
             r->deleteLater();
         });
         auto *raw = reply.get();
@@ -120,10 +151,11 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
         }
         // a 2xx whose transfer broke off is a transport error too
         if (status == 429 || status >= 500 || (failed && (status == 0 || status == 200))) {
-            if (attempt >= maxAttempts) {
+            // someone waits for a write and can repeat it
+            if (attempt >= (write && status != 429 ? 1 : maxAttempts)) {
                 // errorString() would repeat text the server chose
-                result.error = status == 0 ? i18n("Request to %1 failed after %2 attempts: %3", host, attempt, reply->errorString())
-                                           : i18n("Request to %1 failed after %2 attempts: HTTP %3", host, attempt, status);
+                result.error = i18np("Request to %2 failed after %1 attempt: %3", "Request to %2 failed after %1 attempts: %3", attempt, host,
+                                     status == 0 ? reply->errorString() : QStringLiteral("HTTP %1").arg(status));
                 co_return result;
             }
             int wait = status == 429 ? 60 * attempt : 5 * attempt;
@@ -133,6 +165,9 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::get(QString host, QStringList p
             Q_EMIT waiting(i18n("%1 returned HTTP %2, retrying in %3 s", host, status, wait));
             co_await QCoro::sleepFor(std::chrono::seconds(wait));
             continue;
+        }
+        if (write && status >= 200 && status < 300) {
+            co_return result;
         }
         if (status != 200) {
             result.error = i18n("Unexpected HTTP status %1", status);

@@ -3,6 +3,7 @@
 
 #include "forgejoclient.h"
 #include "githubclient.h"
+#include "inbox.h"
 #include "sync.h"
 
 #include <QQmlEngine>
@@ -123,6 +124,8 @@ private:
     void keychainRead();
     static Repo repoById(int repoId);
     QCoro::Task<> doFetchInboxItems(QVariantList items);
+    QCoro::Task<> doFetchForgejoInboxItems(QVariantList items);
+    static Inbox::RemoteItem remoteItem(const QJsonObject &node);
     QCoro::Task<> doFetchUser(QString login);
     QCoro::Task<> doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid);
     QCoro::Task<> doFetchChecks(QString owner, QString name, int number, QString headOid);
@@ -132,7 +135,7 @@ private:
     void setRepoState(int repoId, const QString &state = {});
 
     GithubClient m_client;
-    ForgejoClient m_forgejo;
+    ForgejoClient &m_forgejo = *ForgejoClient::shared();
     QTimer m_timer;
     std::array<Pool, 2> m_pools;
     bool m_dirty = false;
@@ -142,6 +145,7 @@ private:
     QString m_status;
     QVariantMap m_repoStates;
     bool m_fetchingInboxItems = false;
+    bool m_fetchingForgejoInboxItems = false;
     QString m_keychainError;
     QString m_forgejoKeychainError;
     int m_keychainJobs = 0;

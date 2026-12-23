@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "forgejoclient.h"
 #include "notificationclient.h"
 
 #include <QQmlEngine>
+#include <QSet>
 #include <QTimer>
 
 class Notifier : public QObject
@@ -12,6 +14,10 @@ class Notifier : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(bool hasToken READ hasToken NOTIFY hasTokenChanged)
+    // some service can be asked for notifications
+    Q_PROPERTY(bool active READ active NOTIFY hasTokenChanged)
+    // Forgejo servers whose token lacks the permission for notifications
+    Q_PROPERTY(QStringList deniedHosts READ deniedHosts NOTIFY hasTokenChanged)
     Q_PROPERTY(QString keychainError READ keychainError NOTIFY keychainErrorChanged)
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -28,6 +34,8 @@ public:
     explicit Notifier(QObject *parent = nullptr);
 
     bool hasToken() const;
+    bool active() const;
+    QStringList deniedHosts() const;
     QString keychainError() const;
     bool running() const;
     QString status() const;
@@ -44,6 +52,8 @@ public:
     Q_INVOKABLE void markDone(const QStringList &threadIds);
     Q_INVOKABLE void mute(const QStringList &threadIds);
     Q_INVOKABLE void unsubscribe(const QStringList &threadIds);
+    // Forgejo has no mute, and unsubscribing would need a token that may edit issues
+    Q_INVOKABLE bool canMute(const QStringList &threadIds) const;
     Q_INVOKABLE void cancelActions();
     Q_INVOKABLE void reloadCounts();
 
@@ -59,6 +69,11 @@ private:
     enum class Action { Done, Mute, Unsubscribe };
 
     QCoro::Task<> poll();
+    QCoro::Task<> pollForgejo(QString host);
+    void forgejoTokenChanged(const QString &host);
+    void pollGithub();
+    void refreshForgejo();
+    QCoro::Task<QString> runForgejo(QString threadId);
     struct Job {
         Action action;
         QString id;
@@ -70,7 +85,12 @@ private:
     void setKeychainError(const QString &error);
 
     NotificationClient m_client;
+    ForgejoClient &m_forgejo = *ForgejoClient::shared();
     QTimer m_timer;
+    QTimer m_forgejoTimer;
+    QSet<QString> m_forgejoPolls;
+    QSet<QString> m_denied;
+    QMap<QString, QString> m_forgejoErrors;
     bool m_running = false;
     QTimer m_countsTimer;
     QList<Job> m_queue;
