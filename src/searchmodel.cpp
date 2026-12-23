@@ -69,7 +69,8 @@ void SearchModel::apply()
     for (const auto &t : std::as_const(m_all)) {
         const bool typeOk = m_issues == m_pullRequests ? !m_issues || t.type == QLatin1String("Issue") || t.type == QLatin1String("PullRequest")
                                                        : t.type == (m_issues ? QLatin1String("Issue") : QLatin1String("PullRequest"));
-        if (typeOk && (!m_notificationsOnly || !t.id.isEmpty())) {
+        const bool isItem = t.known && t.repoId > 0;
+        if (typeOk && (m_includeNotifications || isItem)) {
             if (Inbox::matches(t, m_search)) {
                 filtered << t;
             } else if (!withBodies.bodies.isEmpty() && Inbox::matches(t, withBodies)) {

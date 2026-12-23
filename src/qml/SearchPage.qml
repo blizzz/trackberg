@@ -73,7 +73,7 @@ Kirigami.ScrollablePage {
         text: searchField.text
         issues: issuesButton.checked
         pullRequests: prsButton.checked
-        notificationsOnly: notificationsButton.checked
+        includeNotifications: notificationsButton.checked
         inDescriptions: descriptionsButton.checked
         onLoaded: ready = true
     }
@@ -108,8 +108,12 @@ Kirigami.ScrollablePage {
                 QQC2.Button {
                     id: notificationsButton
                     checkable: true
+                    checked: true
                     icon.name: "notifications"
-                    text: i18n("With notification")
+                    text: i18n("Include notifications")
+                    QQC2.ToolTip.text: i18n("Also find notifications that are not about an issue or pull request in your buckets, e.g. releases")
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
                 QQC2.Button {
                     id: descriptionsButton
