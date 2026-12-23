@@ -26,3 +26,7 @@ add_test(NAME implementtest COMMAND implementtest)
 add_executable(databasetest databasetest.cpp)
 target_link_libraries(databasetest PRIVATE trackbergcore Qt6::Test)
 add_test(NAME databasetest COMMAND databasetest)
+
+add_executable(forgejotest forgejotest.cpp)
+target_link_libraries(forgejotest PRIVATE trackbergcore Qt6::Test)
+add_test(NAME forgejotest COMMAND forgejotest)

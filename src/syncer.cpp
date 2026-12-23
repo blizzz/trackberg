@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "syncer.h"
+#include "forgejo.h"
 #include "inbox.h"
-#include "sync.h"
 
 #include <KLocalizedString>
 #include <QJsonArray>
@@ -17,6 +17,7 @@ const auto keychainKey = QStringLiteral("github-token");
 constexpr int concurrency = 3;
 constexpr qint64 watermarkMargin = 10 * 60;
 constexpr int minPageSize = 10;
+constexpr int forgejoPageSize = 50;
 
 const auto itemFields = QStringLiteral("number title state createdAt closedAt updatedAt author { __typename login } labels(first: 30) { nodes { name } }");
 
@@ -78,6 +79,7 @@ Syncer::Syncer(QObject *parent)
     : QObject(parent)
 {
     connect(&m_client, &GithubClient::waiting, this, &Syncer::setStatus);
+    connect(&m_forgejo, &ForgejoClient::waiting, this, &Syncer::setStatus);
     connect(&m_timer, &QTimer::timeout, this, &Syncer::syncNow);
     loadRepoStates();
 
@@ -220,14 +222,17 @@ void Syncer::setToken(const QString &token)
 
 void Syncer::syncNow()
 {
-    if (running() || !hasToken()) {
+    if (running()) {
         return;
     }
     m_queue.clear();
     m_errors.clear();
-    QSqlQuery q(QStringLiteral("SELECT DISTINCT r.id, r.owner, r.name FROM repos r JOIN bucket_repos b ON b.repo_id = r.id ORDER BY r.id"));
+    QSqlQuery q(QStringLiteral("SELECT DISTINCT r.id, r.host, r.owner, r.name FROM repos r JOIN bucket_repos b ON b.repo_id = r.id ORDER BY r.id"));
     while (q.next()) {
-        m_queue << Repo{q.value(0).toInt(), q.value(1).toString(), q.value(2).toString()};
+        const Repo repo{q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString()};
+        if (repo.host != Forgejo::github || hasToken()) {
+            m_queue << repo;
+        }
     }
     m_total = m_queue.size();
     m_done = 0;
@@ -256,13 +261,13 @@ QCoro::Task<> Syncer::worker()
         setRepoState(repo.id, QStringLiteral("syncing"));
         QString error;
         for (bool isPr : {false, true}) {
-            error = co_await syncConnection(repo, isPr);
+            error = co_await (repo.host == Forgejo::github ? syncConnection(repo, isPr) : syncForgejo(repo, isPr));
             if (!error.isEmpty()) {
                 m_errors << QStringLiteral("%1/%2: %3").arg(repo.owner, repo.name, error);
                 break;
             }
         }
-        if (error.isEmpty()) {
+        if (error.isEmpty() && repo.host == Forgejo::github) {
             error = co_await syncDrafts(repo);
             if (!error.isEmpty()) {
                 m_errors << QStringLiteral("%1/%2: %3").arg(repo.owner, repo.name, error);
@@ -296,12 +301,11 @@ QCoro::Task<> Syncer::worker()
     }
 }
 
-QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
+Sync::State Syncer::readState(int repoId, bool isPr)
 {
-    auto db = QSqlDatabase::database();
-    QSqlQuery state(db);
+    QSqlQuery state;
     state.prepare(QStringLiteral("SELECT cursor, full_done, watermark FROM sync_state WHERE repo_id = ? AND is_pr = ?"));
-    state.addBindValue(repo.id);
+    state.addBindValue(repoId);
     state.addBindValue(isPr);
     state.exec();
     Sync::State sync;
@@ -312,14 +316,117 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
     } else {
         // everything updated after the full sync started is picked up by the next incremental run
         sync.watermark = QDateTime::currentSecsSinceEpoch() - watermarkMargin;
-        QSqlQuery ins(db);
+        QSqlQuery ins;
         ins.prepare(QStringLiteral("INSERT INTO sync_state (repo_id, is_pr, watermark) VALUES (?, ?, ?)"));
-        ins.addBindValue(repo.id);
+        ins.addBindValue(repoId);
         ins.addBindValue(isPr);
         ins.addBindValue(sync.watermark);
         ins.exec();
     }
+    return sync;
+}
 
+void Syncer::pageStored(int repoId, bool stored, int pages)
+{
+    m_dirty = m_dirty || stored;
+    if (pages % 10 == 0 && std::exchange(m_dirty, false)) {
+        Q_EMIT dataChanged();
+    }
+    setRepoState(repoId, QStringLiteral("syncing"));
+    setStatus(i18n("Syncing… %1 of %2 repositories done", m_done, m_total));
+}
+
+QCoro::Task<QString> Syncer::syncForgejo(Repo repo, bool isPr)
+{
+    const auto db = QSqlDatabase::database();
+    auto sync = readState(repo.id, isPr);
+    const QStringList base{QStringLiteral("repos"), repo.owner, repo.name};
+    const auto listQuery = [](bool pulls, int limit) {
+        return QUrlQuery{{QStringLiteral("type"), pulls ? QStringLiteral("pulls") : QStringLiteral("issues")},
+                         {QStringLiteral("state"), QStringLiteral("all")},
+                         {QStringLiteral("limit"), QString::number(limit)}};
+    };
+
+    QJsonObject totals;
+    if (!sync.fullDone && !isPr) {
+        for (bool pulls : {false, true}) {
+            const auto reply = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("issues")}, listQuery(pulls, 1));
+            if (!reply.error.isEmpty()) {
+                co_return reply.error;
+            }
+            totals.insert(pulls ? QStringLiteral("prTotal") : QStringLiteral("issueTotal"), QJsonObject{{QStringLiteral("totalCount"), reply.total}});
+        }
+    }
+
+    Forgejo::Position position;
+    position.since = sync.fullDone ? sync.watermark : sync.cursor.isEmpty() ? 0 : Sync::ts(sync.cursor);
+    for (int pages = 1;; ++pages) {
+        auto query = listQuery(isPr, forgejoPageSize);
+        query.addQueryItem(QStringLiteral("sort"), QStringLiteral("leastupdate"));
+        query.addQueryItem(QStringLiteral("since"), Forgejo::cursor(position.since));
+        query.addQueryItem(QStringLiteral("page"), QString::number(position.page));
+        const auto list = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("issues")}, query);
+        if (!list.error.isEmpty()) {
+            co_return list.error;
+        }
+        if (!list.data.isArray()) {
+            co_return i18n("Unexpected reply from %1", repo.host);
+        }
+        const auto items = list.data.toArray();
+        if (!Forgejo::sortedByUpdate(items)) {
+            co_return i18n("The Forgejo version on %1 is too old: it cannot sort issues by update time", repo.host);
+        }
+        QJsonArray nodes;
+        for (const auto &v : items) {
+            const auto item = v.toObject();
+            const QString number = QString::number(item.value(QStringLiteral("number")).toInt());
+            QJsonArray comments, reviews;
+            if (item.value(QStringLiteral("comments")).toInt() > 0) {
+                const auto reply = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("issues"), number, QStringLiteral("comments")});
+                if (!reply.error.isEmpty()) {
+                    co_return reply.error;
+                }
+                comments = reply.data.toArray();
+            }
+            for (int page = 1; isPr; ++page) {
+                const auto reply = co_await m_forgejo.get(repo.host, base + QStringList{QStringLiteral("pulls"), number, QStringLiteral("reviews")},
+                                                          {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}});
+                if (!reply.error.isEmpty()) {
+                    co_return reply.error;
+                }
+                const auto entries = reply.data.toArray();
+                for (const auto &entry : entries) {
+                    reviews << entry;
+                }
+                if (entries.isEmpty() || reviews.size() >= reply.total) {
+                    break;
+                }
+            }
+            nodes << Forgejo::itemNode(repo.host, item, comments, reviews);
+        }
+        const bool hasNext = list.hasNext && !items.isEmpty();
+        if (!items.isEmpty()) {
+            position = Forgejo::next(position, Sync::ts(items.last().toObject().value(QStringLiteral("updated_at"))));
+        }
+        auto repository = totals;
+        repository.insert(isPr ? QStringLiteral("pullRequests") : QStringLiteral("issues"),
+                          QJsonObject{{QStringLiteral("nodes"), nodes},
+                                      {QStringLiteral("pageInfo"), QJsonObject{{QStringLiteral("hasNextPage"), hasNext}, {QStringLiteral("endCursor"), Forgejo::cursor(position.since)}}}});
+        const auto page = Sync::applyPage(db, repo.id, isPr, sync, {{QStringLiteral("repository"), repository}});
+        if (page.result != Sync::Page::Ok) {
+            co_return i18n("Storing items failed");
+        }
+        pageStored(repo.id, page.stored, pages);
+        if (!page.hasNext) {
+            co_return QString();
+        }
+    }
+}
+
+QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
+{
+    auto db = QSqlDatabase::database();
+    auto sync = readState(repo.id, isPr);
     const QString query = connectionQuery(isPr);
     int pages = 0;
     if (sync.fullDone) {
@@ -352,12 +459,7 @@ QCoro::Task<QString> Syncer::syncConnection(Repo repo, bool isPr)
         if (page.result == Sync::Page::StoreFailed) {
             co_return i18n("Storing items failed");
         }
-        m_dirty = m_dirty || page.stored;
-        if (++pages % 10 == 0 && std::exchange(m_dirty, false)) {
-            Q_EMIT dataChanged();
-        }
-        setRepoState(repo.id, QStringLiteral("syncing"));
-        setStatus(i18n("Syncing… %1 of %2 repositories done", m_done, m_total));
+        pageStored(repo.id, page.stored, ++pages);
         if (!page.hasNext) {
             co_return QString();
         }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "configmodels.h"
+#include "forgejo.h"
 #include "inboxmodel.h"
 
 #include <KLocalizedString>
@@ -320,17 +321,14 @@ void PeopleModel::setCategory(const QString &login, const QString &category)
 int PeopleModel::addMany(const QString &text, const QString &category)
 {
     static const QRegularExpression separators(QStringLiteral("[\\s,;]+"));
-    static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"));
     const bool remove = category.isEmpty() || category == QLatin1String("contributor");
     QSqlQuery q;
     q.prepare(remove ? QStringLiteral("DELETE FROM people WHERE login = ?") : QStringLiteral("INSERT OR REPLACE INTO people (login, category) VALUES (?, ?)"));
     int count = 0;
     QSqlDatabase::database().transaction();
-    for (QString login : text.split(separators, Qt::SkipEmptyParts)) {
-        if (login.startsWith(QLatin1Char('@'))) {
-            login.remove(0, 1);
-        }
-        if (!valid.match(login).hasMatch()) {
+    for (const QString &entry : text.split(separators, Qt::SkipEmptyParts)) {
+        const QString login = Forgejo::normalizeLogin(entry);
+        if (login.isEmpty()) {
             continue;
         }
         q.addBindValue(login);

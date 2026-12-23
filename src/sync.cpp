@@ -174,12 +174,14 @@ Sync::Page Sync::applyPage(QSqlDatabase db, int repoId, bool isPr, State &state,
         save.addBindValue(isPr);
         save.exec();
     }
-    QSqlQuery totals(db);
-    totals.prepare(QStringLiteral("UPDATE repos SET issue_total = ?, pr_total = ? WHERE id = ?"));
-    totals.addBindValue(repoObj.value(QStringLiteral("issueTotal")).toObject().value(QStringLiteral("totalCount")).toInt());
-    totals.addBindValue(repoObj.value(QStringLiteral("prTotal")).toObject().value(QStringLiteral("totalCount")).toInt());
-    totals.addBindValue(repoId);
-    totals.exec();
+    if (repoObj.contains(QStringLiteral("issueTotal"))) {
+        QSqlQuery totals(db);
+        totals.prepare(QStringLiteral("UPDATE repos SET issue_total = ?, pr_total = ? WHERE id = ?"));
+        totals.addBindValue(repoObj.value(QStringLiteral("issueTotal")).toObject().value(QStringLiteral("totalCount")).toInt());
+        totals.addBindValue(repoObj.value(QStringLiteral("prTotal")).toObject().value(QStringLiteral("totalCount")).toInt());
+        totals.addBindValue(repoId);
+        totals.exec();
+    }
     db.commit();
 
     state.cursor = cursor;

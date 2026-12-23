@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "forgejoclient.h"
 #include "githubclient.h"
+#include "sync.h"
 
 #include <QQmlEngine>
 #include <QTimer>
@@ -65,12 +67,17 @@ Q_SIGNALS:
 private:
     struct Repo {
         int id;
+        QString host;
         QString owner;
         QString name;
     };
 
     QCoro::Task<> worker();
     QCoro::Task<QString> syncConnection(Repo repo, bool isPr);
+    QCoro::Task<QString> syncForgejo(Repo repo, bool isPr);
+    // sync_state of one connection, created on the first run
+    Sync::State readState(int repoId, bool isPr);
+    void pageStored(int repoId, bool stored, int pages);
     // once per repository: draft flags of open PRs synced before is_draft existed
     QCoro::Task<QString> syncDrafts(Repo repo);
     QCoro::Task<> doValidate(QString fullName);
@@ -86,6 +93,7 @@ private:
     void setRepoState(int repoId, const QString &state = {});
 
     GithubClient m_client;
+    ForgejoClient m_forgejo;
     QTimer m_timer;
     QList<Repo> m_queue;
     QStringList m_errors;
