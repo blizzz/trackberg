@@ -10,6 +10,7 @@ All notable changes to Trackberg are documented here. The format follows
 
 - Settings open as a short overview with the status of each section; buckets, views, inbox filters, accounts and Claude Code have their own pages. Implementation stages are a list, each edited on its own page, and Claude's options only show when it is enabled.
 - "Add bucket…" in the empty sidebar opens a new bucket instead of the settings.
+- Views and inbox filters are saved automatically; leaving the page no longer discards changes. An invalid filter keeps its last valid version.
 
 ## [0.3.0] - 2026-12-23
 
