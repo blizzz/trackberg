@@ -29,7 +29,7 @@ To get the server's notifications in the inbox, the token also needs write permi
 
 The first sync needs at least one request per pull request and one per commented issue, more for reviewed pull requests. Codeberg allows about 250 review requests per 10 minutes, so a repository with thousands of reviewed pull requests takes hours; it continues where it stopped.
 
-People outside GitHub are written `name@codeberg.org` in Settings → People and in views. Claude works with GitHub only.
+People outside GitHub are written `name@codeberg.org` in Settings → People and in views. Claude can analyse and review items of public repositories there, see `AllowedHosts` below; private ones and *Implement* are GitHub only.
 
 ## Open the inbox instead of github.com/notifications (optional)
 
@@ -91,7 +91,7 @@ Issue text, comments and pull request code are written by strangers and may try 
 
 Only enable it on an account whose data and credentials you are willing to expose to whoever writes the issues and pull requests you analyse. *Check setup* shows whether it is on.
 
-What this does not prevent: the text of the answer can still be steered, for example a hidden instruction making a review miss a backdoor. Treat results as advisory. Trackberg warns when the content contains HTML comments, bidirectional or zero-width characters that GitHub does not show, does not load remote images from the answer, and only opens github.com links from it.
+What this does not prevent: the text of the answer can still be steered, for example a hidden instruction making a review miss a backdoor. Treat results as advisory. Trackberg warns when the content contains HTML comments, bidirectional or zero-width characters that GitHub does not show, does not load remote images from the answer, and only opens links from it that lead to github.com or, after asking, to the item's own Forgejo server.
 
 ### Setup
 
@@ -119,7 +119,8 @@ Replace `claude-user` with the account that runs Claude Code and `desktop-user` 
 | `Claude` | Path to the `claude` binary. Default: `~/.local/bin/claude`, then `PATH`. |
 | `Model` | Passed as `--model`. Default: Claude Code's default. |
 | `MaxBudgetUsd` | Passed as `--max-budget-usd`. |
-| `TestImages` | Comma-separated `owner/repo=image` or `*=image` (exact repository wins). Enables the `run` tool for reviews and analyses of matching repositories, see *Running code*. *Check setup* verifies each image exists locally. |
+| `AllowedHosts` | Comma-separated Forgejo servers this account may clone public repositories from, e.g. `codeberg.org,git.example.com:3000`. Default: none, only GitHub. Only add servers you trust: there is no limit on how much data they can send. After a server's address changed in Trackberg, change it here too. |
+| `TestImages` | Comma-separated `owner/repo=image` (`host/owner/repo=image` outside GitHub) or `*=image` (exact repository wins). Enables the `run` tool for reviews and analyses of matching repositories, see *Running code*. *Check setup* verifies each image exists locally. |
 | `ReferenceRepos` | Comma-separated public `owner/repo` (e.g. `nextcloud/server`) cloned anonymously like reviewed repositories and checked out under `ref/<owner>/<repo>/` at the reviewed pull request's base branch (e.g. `stable32`), or at the default branch if the repository has no such branch (always for issues). Skipped for the repository being reviewed. A failing fetch does not fail the review; Claude is told the reference is missing. |
 | `FullAccess` | `true` gives Claude every tool without permission checks, see *Full access*. Default: off (read-only tools). |
 | `ImplDir` | Where implementations deliver patches, screenshots and logs, see *Implementing issues*. Default: `/impl`. |
