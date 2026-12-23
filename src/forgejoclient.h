@@ -21,6 +21,7 @@ public:
         // another page follows
         bool hasNext = false;
         int total = 0;
+        bool tooLarge = false;
     };
 
     using QObject::QObject;

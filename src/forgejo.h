@@ -58,6 +58,16 @@ bool hasReview(const QJsonArray &timeline);
 QJsonObject itemNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, bool withBodies = false);
 // itemNode() plus what only the item page shows
 QJsonObject detailNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, const QJsonObject &pull);
+// changed file of a pull request; `base` is where it was before, both empty when it did not exist there
+struct ChangedFile {
+    QString base;
+    QString head;
+};
+ChangedFile changedFile(const QJsonObject &file);
+// text of a /contents reply; nothing for binary or omitted content, links and submodules
+std::optional<QString> fileText(const QJsonObject &contents);
+// commit statuses as Claude's CI checks
+QJsonArray checks(const QJsonArray &statuses);
 // readable without an account: neither the repository nor its owner is restricted
 bool isPublic(const QJsonObject &repo);
 // the avatar is left out unless it comes from the host itself (it is loaded without asking)

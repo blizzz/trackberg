@@ -106,7 +106,7 @@ private Q_SLOTS:
             QVERIFY2(!parsed(QJsonDocument(json).toJson().constData()), host);
         }
         QVERIFY(!parsed(R"({"kind":"review","host":7,"owner":"o","repo":"r","number":1})"));
-        QVERIFY(!parsed(R"({"kind":"review","host":"codeberg.org","owner":"o","repo":"r","number":1,"isPrivate":true})"));
+        QVERIFY(parsed(R"({"kind":"review","host":"codeberg.org","owner":"o","repo":"r","number":1,"isPrivate":true})")->isPrivate);
         for (const char *kind : {"implement", "answer", "cancel", "resume"}) {
             const auto json = QJsonObject{{QStringLiteral("kind"), QLatin1String(kind)}, {QStringLiteral("host"), QStringLiteral("codeberg.org")},
                                           {QStringLiteral("owner"), QStringLiteral("o")}, {QStringLiteral("repo"), QStringLiteral("r")},

@@ -86,7 +86,7 @@ bool validPath(const QString &path);
 bool validOid(const QString &oid);
 
 // kinds "check" and "status" need nothing else; the others need a valid owner, repo and number;
-// hosts other than github.com only for "analyze" and "review" of public repositories
+// hosts other than github.com only for "analyze" and "review"
 std::optional<Request> parse(const QByteArray &line, QString *error);
 QJsonObject toJson(const Request &request);
 

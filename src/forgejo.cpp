@@ -2,6 +2,7 @@
 #include "forgejo.h"
 #include "sync.h"
 
+#include <QStringDecoder>
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -154,10 +155,10 @@ QUrl Forgejo::apiUrl(const QString &host, const QStringList &path, const QUrlQue
     }
     QString full = QStringLiteral("https://%1/api/v1").arg(host);
     for (const auto &segment : path) {
-        if (!validName(segment)) {
+        if (segment.isEmpty() || segment == QLatin1String(".") || segment == QLatin1String("..") || segment.contains(QLatin1Char('/'))) {
             return {};
         }
-        full += QLatin1Char('/') + segment;
+        full += QLatin1Char('/') + QString::fromLatin1(QUrl::toPercentEncoding(segment));
     }
     QUrl url(full, QUrl::StrictMode);
     url.setQuery(query);
@@ -259,6 +260,44 @@ QJsonObject Forgejo::itemNode(const Source &source, const QJsonObject &item, con
             {QStringLiteral("labels"), QJsonObject{{QStringLiteral("nodes"), labels}}},
             {QStringLiteral("comments"), nodes(commentNodes, QStringLiteral("createdAt"))},
             {QStringLiteral("reviews"), nodes(reviewNodes, QStringLiteral("submittedAt"))}};
+}
+
+Forgejo::ChangedFile Forgejo::changedFile(const QJsonObject &file)
+{
+    const QString name = file.value(QStringLiteral("filename")).toString();
+    const QString status = file.value(QStringLiteral("status")).toString();
+    const QString previous = file.value(QStringLiteral("previous_filename")).toString();
+    // changed binary files are listed as "unchanged"
+    return {status == QLatin1String("added") || status == QLatin1String("copied") ? QString() : previous.isEmpty() ? name : previous,
+            status == QLatin1String("deleted") ? QString() : name};
+}
+
+std::optional<QString> Forgejo::fileText(const QJsonObject &contents)
+{
+    const auto content = contents.value(QStringLiteral("content"));
+    if (contents.value(QStringLiteral("type")).toString() != QLatin1String("file") || !content.isString()
+        || contents.value(QStringLiteral("encoding")).toString() != QLatin1String("base64")) {
+        return std::nullopt;
+    }
+    const auto data = QByteArray::fromBase64Encoding(content.toString().toLatin1());
+    if (!data || data.decoded.size() != contents.value(QStringLiteral("size")).toInteger() || data.decoded.contains('\0')) {
+        return std::nullopt;
+    }
+    QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+    const QString text = decoder.decode(data.decoded);
+    return decoder.hasError() ? std::nullopt : std::optional(text);
+}
+
+QJsonArray Forgejo::checks(const QJsonArray &statuses)
+{
+    QJsonArray result;
+    for (const auto &v : statuses) {
+        const auto status = v.toObject();
+        result << QJsonObject{{QStringLiteral("name"), status.value(QStringLiteral("context")).toString()},
+                              {QStringLiteral("result"), status.value(QStringLiteral("status")).toString()},
+                              {QStringLiteral("details"), status.value(QStringLiteral("description")).toString()}};
+    }
+    return result;
 }
 
 bool Forgejo::isPublic(const QJsonObject &repo)

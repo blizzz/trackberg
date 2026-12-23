@@ -92,7 +92,10 @@ private Q_SLOTS:
     void testApiUrl()
     {
         QCOMPARE(Forgejo::apiUrl(u"git.example.com:3000"_s, {u"repos"_s, u"a"_s, u"b"_s}), QUrl(u"https://git.example.com:3000/api/v1/repos/a/b"_s));
+        QCOMPARE(Forgejo::apiUrl(u"codeberg.org"_s, {u"\u00fc"_s, u"a #1%2F?@&.txt"_s}, {{u"ref"_s, u"x"_s}}).toEncoded(),
+                 "https://codeberg.org/api/v1/%C3%BC/a%20%231%252F%3F%40%26.txt?ref=x"_ba);
         QVERIFY(Forgejo::apiUrl(u"codeberg.org"_s, {u"repos"_s, u".."_s}).isEmpty());
+        QVERIFY(Forgejo::apiUrl(u"codeberg.org"_s, {u"repos"_s, QString()}).isEmpty());
         QVERIFY(Forgejo::apiUrl(u"codeberg.org"_s, {u"a/b"_s}).isEmpty());
         QVERIFY(Forgejo::apiUrl(u"codeberg.org/x"_s, {u"a"_s}).isEmpty());
         QVERIFY(Forgejo::apiUrl(u"github.com"_s, {u"a"_s}).isEmpty());
@@ -275,6 +278,28 @@ private Q_SLOTS:
         const auto before = snapshot();
         QCOMPARE(Forgejo::renameHost(db, u"git.example.com:3000"_s, u"codeberg.org"_s), Forgejo::Rename::Conflict);
         QCOMPARE(snapshot(), before);
+    }
+
+    void testChangedFiles()
+    {
+        const auto file = [](const char *text) {
+            const auto f = Forgejo::changedFile(json(text));
+            return QStringList{f.base, f.head};
+        };
+        QCOMPARE(file(R"({"filename": "a", "status": "added"})"), (QStringList{QString(), u"a"_s}));
+        QCOMPARE(file(R"({"filename": "a", "status": "deleted"})"), (QStringList{u"a"_s, QString()}));
+        QCOMPARE(file(R"({"filename": "a", "status": "changed"})"), (QStringList{u"a"_s, u"a"_s}));
+        QCOMPARE(file(R"({"filename": "b", "status": "renamed", "previous_filename": "a"})"), (QStringList{u"a"_s, u"b"_s}));
+
+        QCOMPARE(Forgejo::fileText(json(R"({"type": "file", "encoding": "base64", "size": 3, "content": "w7wK"})")), u"\u00fc\n"_s);
+        QCOMPARE(Forgejo::fileText(json(R"({"type": "file", "encoding": "base64", "size": 0, "content": ""})")), QString());
+        for (const char *none : {R"({"type": "file", "encoding": "base64", "size": 3, "content": "YQBj"})", R"({"type": "file", "encoding": "base64", "size": 1, "content": "/w=="})",
+                                 R"({"type": "file", "encoding": "base64", "size": 99, "content": ""})", R"({"type": "file", "encoding": null, "size": 9, "content": null})",
+                                 R"({"type": "symlink", "size": 7, "content": null, "target": "x"})", R"({})"}) {
+            QVERIFY2(!Forgejo::fileText(json(none)), none);
+        }
+        const auto checks = Forgejo::checks({json(R"({"context": "ci", "status": "failure", "description": "broke", "target_url": "/x"})")});
+        QCOMPARE(checks, (QJsonArray{json(R"({"name": "ci", "result": "failure", "details": "broke"})")}));
     }
 
     void testIsPublic()

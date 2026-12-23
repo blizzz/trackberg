@@ -31,8 +31,7 @@ Kirigami.ScrollablePage {
     property var localImages: ({})
     readonly property bool isPr: details.reviews !== undefined
     readonly property bool onGithub: (details.host ?? "github.com") === "github.com"
-    // outside GitHub the Claude account can only clone, so the repository has to be public and the commits known
-    readonly property bool claudeUsable: details.owner !== undefined && (onGithub || (!details.isPrivate && (!isPr || !!details.baseRefOid)))
+    readonly property bool claudeUsable: details.owner !== undefined && (onGithub || !isPr || !!details.baseRefOid)
     property string movedFrom
     // as Claude keeps results and jobs
     readonly property string claudeOwner: !details.owner ? "" : onGithub ? details.owner : details.host + "/" + details.owner
@@ -304,11 +303,11 @@ Kirigami.ScrollablePage {
             request.previous = page.claudeResult.text;
             request.thread = page.followUps.map(f => ({ question: f.question, answer: f.answer }));
         }
-        if (page.isPr && request.headOid && page.onGithub) {
+        if (page.isPr && request.headOid) {
             page.claudeRequest = request;
             page.preparingText = i18n("Fetching the CI results…");
             page.preparingClaude = true;
-            Syncer.fetchChecks(d.owner, d.name, page.number, request.headOid);
+            Syncer.fetchChecks(request.host, d.owner, d.name, page.number, request.headOid);
             return;
         }
         page.continueClaude(request);
@@ -320,7 +319,7 @@ Kirigami.ScrollablePage {
             page.claudeRequest = request;
             page.preparingText = i18n("Fetching the changed files…");
             page.preparingClaude = true;
-            Syncer.fetchPrFiles(request.owner, request.repo, page.number, request.baseOid, request.headOid);
+            Syncer.fetchPrFiles(request.host, request.owner, request.repo, page.number, request.baseOid, request.headOid);
             return;
         }
         page.claudeError = Claude.run(request);

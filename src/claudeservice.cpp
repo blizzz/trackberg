@@ -47,7 +47,7 @@ const auto fullAccessNote = QStringLiteral(
     "Run containers with --rm and stop and remove every container and background process you started before you give your final answer.");
 
 const auto ciLine = QStringLiteral(
-    "request.md ends with the GitHub CI check results for the pull request's head commit; take failing checks into account. "
+    "request.md ends with the CI check results for the pull request's head commit; take failing checks into account. "
     "Checks still pending or from an older commit may change.");
 
 struct Run {

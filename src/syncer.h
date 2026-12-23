@@ -60,9 +60,9 @@ public:
     Q_INVOKABLE void fetchInboxItems(const QVariantList &items);
     Q_INVOKABLE void fetchUser(const QString &login);
     // changed files of a pull request at base and head, for Claude reviews of repositories its account cannot clone
-    Q_INVOKABLE void fetchPrFiles(const QString &owner, const QString &name, int number, const QString &baseOid, const QString &headOid);
+    Q_INVOKABLE void fetchPrFiles(const QString &host, const QString &owner, const QString &name, int number, const QString &baseOid, const QString &headOid);
     // CI check results of a commit, for Claude reviews
-    Q_INVOKABLE void fetchChecks(const QString &owner, const QString &name, int number, const QString &headOid);
+    Q_INVOKABLE void fetchChecks(const QString &host, const QString &owner, const QString &name, int number, const QString &headOid);
 
 Q_SIGNALS:
     void runningChanged();
@@ -80,6 +80,7 @@ Q_SIGNALS:
     void detailsLoaded(int repoId, int number, const QVariantMap &details, const QString &error);
     void inboxItemsFetched();
     void userLoaded(const QString &login, const QVariantMap &user, const QString &error);
+    // `owner` is "host/owner" outside GitHub, also in checksLoaded()
     void prFilesLoaded(const QString &owner, const QString &name, int number, const QVariantList &files, bool truncated, const QString &error);
     void checksLoaded(const QString &owner, const QString &name, int number, const QVariantList &checks, const QString &error);
 
@@ -128,6 +129,8 @@ private:
     static Inbox::RemoteItem remoteItem(const QJsonObject &node);
     QCoro::Task<> doFetchUser(QString login);
     QCoro::Task<> doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid);
+    QCoro::Task<> doFetchForgejoPrFiles(QString host, QString owner, QString name, int number, QString baseOid, QString headOid);
+    QCoro::Task<> doFetchForgejoChecks(QString host, QString owner, QString name, int number, QString headOid);
     QCoro::Task<> doFetchChecks(QString owner, QString name, int number, QString headOid);
     void setStatus(const QString &status);
     void setKeychainError(const QString &error);

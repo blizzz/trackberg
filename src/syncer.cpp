@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "syncer.h"
+#include "claudecore.h"
 #include "forgejo.h"
 #include "inbox.h"
 
@@ -18,6 +19,10 @@ const auto keychainKey = QStringLiteral("github-token");
 constexpr int concurrency = 3;
 constexpr qint64 watermarkMargin = 10 * 60;
 constexpr int minPageSize = 10;
+// what a private pull request may send to Claude
+constexpr int maxPrFiles = 100;
+constexpr qint64 maxPrFileSize = 1024 * 1024;
+constexpr qint64 maxPrFilesTotal = 15 * 1024 * 1024;
 constexpr int forgejoPageSize = 50;
 constexpr int maxReviewPages = 20;
 
@@ -897,7 +902,7 @@ QCoro::Task<> Syncer::doFetchForgejoDetails(Repo repo, int number)
     if (error.isEmpty()) {
         error = info.error;
     }
-    // Claude clones without an account
+    // Claude clones public repositories without an account, for others the changed files travel with the request
     map.insert({{QStringLiteral("host"), repo.host}, {QStringLiteral("owner"), repo.owner}, {QStringLiteral("name"), repo.name}, {QStringLiteral("isPrivate"), !Forgejo::isPublic(repository)}});
     Q_EMIT detailsLoaded(repo.id, number, map, error);
 }
@@ -929,16 +934,87 @@ QCoro::Task<> Syncer::doFetchDetails(int repoId, int number)
     Q_EMIT detailsLoaded(repoId, number, map, details.isEmpty() && reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
 }
 
-void Syncer::fetchPrFiles(const QString &owner, const QString &name, int number, const QString &baseOid, const QString &headOid)
+void Syncer::fetchPrFiles(const QString &host, const QString &owner, const QString &name, int number, const QString &baseOid, const QString &headOid)
 {
+    if (host != Forgejo::github) {
+        doFetchForgejoPrFiles(host, owner, name, number, baseOid, headOid);
+        return;
+    }
     doFetchPrFiles(owner, name, number, baseOid, headOid);
+}
+
+QCoro::Task<> Syncer::doFetchForgejoPrFiles(QString host, QString owner, QString name, int number, QString baseOid, QString headOid)
+{
+    const QString key = ClaudeCore::ownerKey(host, owner);
+    const QStringList base{QStringLiteral("repos"), owner, name};
+    QList<Forgejo::ChangedFile> files;
+    bool truncated = false;
+    for (int page = 1;; ++page) {
+        const auto list = co_await m_forgejo.get(host, base + QStringList{QStringLiteral("pulls"), QString::number(number), QStringLiteral("files")},
+                                                 {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}}, true);
+        if (!list.error.isEmpty()) {
+            Q_EMIT prFilesLoaded(key, name, number, {}, false, list.error);
+            co_return;
+        }
+        const auto entries = list.data.toArray();
+        for (const auto &v : entries) {
+            files << Forgejo::changedFile(v.toObject());
+        }
+        if (files.size() > maxPrFiles || (list.hasNext && page == maxPrFiles)) {
+            truncated = true;
+            files.resize(std::min<qsizetype>(files.size(), maxPrFiles));
+            break;
+        }
+        if (!list.hasNext || entries.isEmpty()) {
+            break;
+        }
+    }
+    QVariantList result;
+    qint64 total = 0;
+    for (const auto &file : std::as_const(files)) {
+        QVariantList sides;
+        bool skip = false;
+        for (const auto &[path, oid, field] : {std::tuple{file.base, baseOid, QStringLiteral("base")}, std::tuple{file.head, headOid, QStringLiteral("head")}}) {
+            if (path.isEmpty()) {
+                continue;
+            }
+            const auto reply = co_await m_forgejo.get(host, base + QStringList{QStringLiteral("contents")} + path.split(QLatin1Char('/')), {{QStringLiteral("ref"), oid}}, true);
+            if (!reply.error.isEmpty() && !reply.tooLarge) {
+                Q_EMIT prFilesLoaded(key, name, number, {}, false, reply.error);
+                co_return;
+            }
+            const auto text = Forgejo::fileText(reply.data.toObject());
+            const qint64 size = reply.data.toObject().value(QStringLiteral("size")).toInteger();
+            if (!text || size > maxPrFileSize) {
+                skip = true;
+                break;
+            }
+            total += size;
+            // a renamed file is two entries, git finds the rename again
+            if (field == QLatin1String("head") && file.base == file.head && !sides.isEmpty()) {
+                auto both = sides.takeLast().toMap();
+                both.insert(field, *text);
+                sides << both;
+            } else {
+                sides << QVariantMap{{QStringLiteral("path"), path}, {field, *text}};
+            }
+        }
+        if (total > maxPrFilesTotal) {
+            truncated = true;
+            break;
+        }
+        if (!skip) {
+            result << sides;
+        }
+    }
+    Q_EMIT prFilesLoaded(key, name, number, result, truncated, {});
 }
 
 QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid)
 {
-    constexpr int maxFiles = 100;
-    constexpr qint64 maxFileSize = 1024 * 1024;
-    constexpr qint64 maxTotal = 15 * 1024 * 1024;
+    constexpr int maxFiles = maxPrFiles;
+    constexpr qint64 maxFileSize = maxPrFileSize;
+    constexpr qint64 maxTotal = maxPrFilesTotal;
     const QJsonObject repoVars{{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}};
     auto vars = repoVars;
     vars.insert(QStringLiteral("number"), number);
@@ -1006,9 +1082,36 @@ QCoro::Task<> Syncer::doFetchPrFiles(QString owner, QString name, int number, QS
     Q_EMIT prFilesLoaded(owner, name, number, result, truncated, {});
 }
 
-void Syncer::fetchChecks(const QString &owner, const QString &name, int number, const QString &headOid)
+void Syncer::fetchChecks(const QString &host, const QString &owner, const QString &name, int number, const QString &headOid)
 {
+    if (host != Forgejo::github) {
+        doFetchForgejoChecks(host, owner, name, number, headOid);
+        return;
+    }
     doFetchChecks(owner, name, number, headOid);
+}
+
+QCoro::Task<> Syncer::doFetchForgejoChecks(QString host, QString owner, QString name, int number, QString headOid)
+{
+    const QString key = ClaudeCore::ownerKey(host, owner);
+    QJsonArray statuses;
+    // at most 100 checks like on GitHub; the reply has no link to the next page, only a total
+    for (int page = 1; page <= 100 / forgejoPageSize; ++page) {
+        const auto reply = co_await m_forgejo.get(host, {QStringLiteral("repos"), owner, name, QStringLiteral("commits"), headOid, QStringLiteral("status")},
+                                                  {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}}, true);
+        if (!reply.error.isEmpty()) {
+            Q_EMIT checksLoaded(key, name, number, {}, reply.error);
+            co_return;
+        }
+        const auto entries = reply.data.toObject().value(QStringLiteral("statuses")).toArray();
+        for (const auto &v : entries) {
+            statuses << v;
+        }
+        if (entries.isEmpty() || statuses.size() >= reply.total) {
+            break;
+        }
+    }
+    Q_EMIT checksLoaded(key, name, number, Forgejo::checks(statuses).toVariantList(), {});
 }
 
 QCoro::Task<> Syncer::doFetchChecks(QString owner, QString name, int number, QString headOid)

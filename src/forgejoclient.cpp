@@ -133,6 +133,7 @@ QCoro::Task<ForgejoClient::Reply> ForgejoClient::request(QByteArray verb, QStrin
         // the progress signal is throttled and may miss a fast reply
         if (tooLarge || reply->bytesAvailable() > maxReplySize) {
             result.error = i18n("The reply of %1 is too large", host);
+            result.tooLarge = true;
             co_return result;
         }
         if (reply->error() == QNetworkReply::SslHandshakeFailedError) {
