@@ -236,6 +236,8 @@ QCoro::Task<> Syncer::doChangeForgejoHost(QString from, QString address)
         co_return;
     }
     if (!token.isEmpty()) {
+        // not asked any more, even if the keychain fails below
+        m_forgejo.setToken(from, {});
         storeForgejoToken(to, m_forgejo.token(to), from);
     }
     m_users.clear();
@@ -1125,8 +1127,12 @@ QCoro::Task<> Syncer::doFetchForgejoInboxItems(QVariantList items)
     QHash<QString, QJsonObject> repos;
     QSet<QString> unreachable;
     bool stored = false;
-    // the inbox asks again for what is left after each batch
-    for (const auto &v : items.mid(0, 50)) {
+    int requested = 0;
+    for (const auto &v : std::as_const(items)) {
+        // the inbox asks again for what is left after each batch
+        if (requested >= 50) {
+            break;
+        }
         const auto map = v.toMap();
         const QString host = map.value(QStringLiteral("host")).toString();
         const QStringList base{QStringLiteral("repos"), map.value(QStringLiteral("owner")).toString(), map.value(QStringLiteral("repo")).toString()};
@@ -1136,16 +1142,25 @@ QCoro::Task<> Syncer::doFetchForgejoInboxItems(QVariantList items)
         const auto missing = [](const ForgejoClient::Reply &reply) {
             return reply.status == 403 || reply.status == 404;
         };
+        // other HTTP errors concern this item only
+        const auto hostFailed = [](const ForgejoClient::Reply &reply) {
+            return reply.status == 0 || reply.status == 401 || reply.status == 429;
+        };
+        ++requested;
         const auto issue = co_await m_forgejo.get(host, base + QStringList{QStringLiteral("issues"), map.value(QStringLiteral("number")).toString()});
         if (!issue.error.isEmpty() && !missing(issue)) {
-            unreachable << host;
+            if (hostFailed(issue)) {
+                unreachable << host;
+            }
             continue;
         }
         const QString address = host + QLatin1Char('/') + base.mid(1).join(QLatin1Char('/'));
         if (issue.error.isEmpty() && !repos.contains(address)) {
             const auto info = co_await m_forgejo.get(host, base);
             if (!info.error.isEmpty() && !missing(info)) {
-                unreachable << host;
+                if (hostFailed(info)) {
+                    unreachable << host;
+                }
                 continue;
             }
             repos.insert(address, info.data.toObject());

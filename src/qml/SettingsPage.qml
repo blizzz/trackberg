@@ -35,7 +35,8 @@ FormCard.FormCardPage {
             Kirigami.Action {
                 icon.name: "dialog-ok"
                 text: moveDialog.busy ? i18n("Checking…") : i18n("Change")
-                enabled: !moveDialog.busy && addressField.text.trim() !== ""
+                // a pending action still names the thread by the old address
+                enabled: !moveDialog.busy && Notifier.pendingIds.length === 0 && addressField.text.trim() !== ""
                 onTriggered: {
                     moveDialog.busy = true;
                     moveDialog.error = "";

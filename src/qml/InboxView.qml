@@ -172,7 +172,7 @@ ColumnLayout {
     }
 
     // in display order (Object.keys would sort numeric ids ascending), so rows go away top down
-    readonly property bool canMuteSelection: (selected, inbox.totalCount, Notifier.canMute(selectedIds()))
+    readonly property bool canMuteSelection: Object.keys(selected).every(id => Notifier.canMute([id]))
 
     function selectedIds() {
         return inbox.threadIds().filter(id => selected[id] === true);
@@ -273,7 +273,7 @@ ColumnLayout {
                     icon.name: "view-refresh"
                     text: i18n("Refresh notifications")
                     display: QQC2.AbstractButton.IconOnly
-                    enabled: Notifier.active && !Notifier.running
+                    enabled: Notifier.active
                     QQC2.ToolTip.text: Notifier.status || text
                     QQC2.ToolTip.visible: hovered
                     onClicked: Notifier.refresh()
@@ -380,7 +380,7 @@ ColumnLayout {
 
                 PullToRefresh {
                     flickable: list
-                    onTriggered: if (Notifier.active && !Notifier.running) Notifier.refresh()
+                    onTriggered: if (Notifier.active) Notifier.refresh()
                 }
                 clip: true
                 focus: true

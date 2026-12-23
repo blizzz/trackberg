@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTime>
 #include <qt6keychain/keychain.h>
 
@@ -273,7 +274,7 @@ QCoro::Task<> Notifier::pollForgejo(QString host)
         reloadCounts();
     }
     if (error.isEmpty() && !hasToken()) {
-        setStatus(i18n("Notifications updated at %1", QLocale().toString(QTime::currentTime(), QLocale::ShortFormat)));
+        setStatus(i18n("Notifications updated at %1", QLocale().toString(QTime::currentTime(), QLocale::ShortFormat)), m_keychainError);
     } else {
         Q_EMIT statusChanged();
     }
@@ -395,7 +396,7 @@ void Notifier::enqueue(Action action, const QStringList &threadIds)
         }
     }
     Q_EMIT actionProgressChanged();
-    while (m_workers < actionWorkers && m_workers < m_queue.size()) {
+    for (int i = m_workers; i < actionWorkers && !m_queue.isEmpty(); ++i) {
         ++m_workers;
         worker();
     }
@@ -403,6 +404,13 @@ void Notifier::enqueue(Action action, const QStringList &threadIds)
 
 QCoro::Task<QString> Notifier::runForgejo(QString threadId)
 {
+    QSqlQuery q;
+    q.prepare(QStringLiteral("SELECT 1 FROM notifications WHERE thread_id = ? AND NOT unread"));
+    q.addBindValue(threadId);
+    if (q.exec() && q.next()) {
+        co_return QString();
+    }
+    q.finish();
     const QString host = Inbox::threadHost(threadId);
     const auto reply = co_await m_forgejo.markRead(host, Inbox::threadNumber(threadId));
     if (!reply.error.isEmpty() && (reply.status == 0 || reply.status == 429 || reply.status >= 500)) {
@@ -420,8 +428,18 @@ QCoro::Task<QString> Notifier::runForgejo(QString threadId)
 
 QCoro::Task<> Notifier::worker()
 {
-    while (!m_queue.isEmpty()) {
-        const Job job = m_queue.takeFirst();
+    for (;;) {
+        // one at a time per Forgejo server, so a slow one leaves a worker for GitHub
+        const auto next = std::find_if(m_queue.cbegin(), m_queue.cend(), [this](const Job &job) {
+            const QString host = Inbox::threadHost(job.id);
+            return host == Forgejo::github || std::none_of(m_runningIds.cbegin(), m_runningIds.cend(), [&host](const QString &id) {
+                return Inbox::threadHost(id) == host;
+            });
+        });
+        if (next == m_queue.cend()) {
+            break;
+        }
+        const Job job = m_queue.takeAt(next - m_queue.cbegin());
         m_runningIds << job.id;
         Q_EMIT actionProgressChanged();
 
