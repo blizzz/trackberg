@@ -1113,6 +1113,9 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
                                     "touch what your task is about.")
                          .arg(review.commit, base);
         }
+        lines << QStringLiteral("Only what must be fixed counts as a finding. Nit-picks and optional points of low severity do not: neither report them nor have them "
+                                "cross-checked, and tell subagents the same. This needs confidence that the severity is low: when in doubt, treat the point as a "
+                                "finding and verify it.");
         lines << QStringLiteral("Do not fix anything yourself: changes to src/ are discarded after this stage, only your findings count. The findings of all review "
                                 "stages go back to the developers together.");
     } else {

@@ -6,6 +6,10 @@ All notable changes to Trackberg are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Implement: the review stages leave out nit-picks and optional low-severity points and no longer cross-check them, which saves Claude quota.
+
 ### Fixed
 
 - HTML in descriptions and comments (headings, lists, tables, `<details>`, `<br>` and similar) is rendered instead of shown as tags. Unknown tags stay visible as text, and remote images still load only on click.
