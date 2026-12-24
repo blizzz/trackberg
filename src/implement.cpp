@@ -107,9 +107,10 @@ QList<Stage> defaultStages()
                         "it is discarded afterwards.")},
         {QStringLiteral("Commits"),
          QStringLiteral("Form the changes into commits: one commit per logical change, each with a short commit message to the point. Every change must be committed. "
-                        "Then show the difference: run the software before the changes (a separate git worktree at the base commit, outside src/) and after them, "
-                        "and save screenshots or a screen recording of both as media/before-*.png and media/after-*.png (or .webm/.mp4) in the working directory. "
-                        "Save only media that show a difference. If nothing visible changed, say so and refer to the measurements or test results instead.")},
+                        "Then show the difference between the software before the changes (a separate git worktree at the base commit, outside src/) and after them, in the "
+                        "form that fits the topic, or both: for visible changes screenshots or a screen recording as media/before-*.png and media/after-*.png (or "
+                        ".webm/.mp4), only where they show a difference; for performance, queries, sizes and the like measurements in media/measurements.md. "
+                        "Reuse measurements recorded by earlier stages if the code they measured has not changed. If neither fits, say so and refer to the test results.")},
     };
 }
 

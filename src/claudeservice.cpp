@@ -1027,7 +1027,8 @@ QString now()
 
 QStringList mediaFilters()
 {
-    return {QStringLiteral("*.png"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.gif"), QStringLiteral("*.webp"), QStringLiteral("*.webm"),
+    // not *.md: the output directory also holds log.md
+    return {QStringLiteral("measurements.md"), QStringLiteral("*.png"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.gif"), QStringLiteral("*.webp"), QStringLiteral("*.webm"),
             QStringLiteral("*.mp4"), QStringLiteral("*.mkv")};
 }
 
@@ -1150,8 +1151,9 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
                                 "stages go back to the developers together.");
     } else {
         lines << QStringLiteral("All changes of the implementation are staged in src/ (`git diff --cached`); HEAD is commit %1. When you are done, nothing may be "
-                                "left uncommitted. Screenshots and screen recordings (png, jpg, gif, webp, webm, mp4, mkv) saved in media/ of the working directory, "
-                                "not in src/, are delivered together with the patches.")
+                                "left uncommitted. Screenshots and screen recordings (png, jpg, gif, webp, webm, mp4, mkv) and measurements.md saved in media/ of the working directory, "
+                                "not in src/, are delivered together with the patches. Measurements belong in measurements.md as Markdown, never in an image: ideally one "
+                                "table with a row per measurement and the columns before and after, plus a line on how they were taken.")
                      .arg(base);
         lines << QStringLiteral("Only form commits: the committed code must be identical to the staged code, which was reviewed. Every commit message ends with the "
                                 "trailer \"Assisted-by: Claude:<the exact ID of the model you are>\", e.g. \"Assisted-by: Claude:claude-opus-5-6\". Add no Co-Authored-By "
