@@ -380,13 +380,16 @@ QString claudeResult(const QByteArray &out, QString *error)
     return result.toString().trimmed();
 }
 
-QStringList fullAccessCommand(const QString &claude, int timeoutSeconds, const QString &unit)
+QStringList fullAccessCommand(const QString &claude, int timeoutSeconds, const QString &unit, const QString &stopCommand)
 {
     QStringList args{QStringLiteral("--user"), QStringLiteral("--pipe"), QStringLiteral("--wait"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
                      QStringLiteral("--same-dir"), QStringLiteral("-p"), QStringLiteral("RuntimeMaxSec=%1").arg(timeoutSeconds - 60), QStringLiteral("-p"), QStringLiteral("TimeoutStopSec=5"),
                      QStringLiteral("-E"), QStringLiteral("PATH"), QStringLiteral("-E"), QStringLiteral("HOME")};
     if (!unit.isEmpty()) {
         args << QStringLiteral("--unit=%1").arg(unit);
+    }
+    if (!stopCommand.isEmpty()) {
+        args << QStringLiteral("-p") << QStringLiteral("ExecStop=") + stopCommand;
     }
     return args << QStringLiteral("--") << claude;
 }

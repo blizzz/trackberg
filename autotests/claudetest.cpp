@@ -205,6 +205,10 @@ private Q_SLOTS:
         QVERIFY(cmd.contains(QStringLiteral("RuntimeMaxSec=%1").arg(claudeTimeoutSeconds - 60)));
         QVERIFY(cmd.contains(QStringLiteral("TimeoutStopSec=5")));
         QCOMPARE(cmd.mid(cmd.size() - 2), (QStringList{QStringLiteral("--"), QStringLiteral("/bin/claude")}));
+        QVERIFY(cmd.filter(QStringLiteral("ExecStop")).isEmpty());
+        const auto stop = fullAccessCommand(QStringLiteral("/bin/claude"), 100, QStringLiteral("unit"), QStringLiteral("/bin/true"));
+        QVERIFY(stop.indexOf(QStringLiteral("ExecStop=/bin/true")) < stop.indexOf(QStringLiteral("--")));
+        QVERIFY(stop.contains(QStringLiteral("ExecStop=/bin/true")));
     }
 
     void testClaudeResult()

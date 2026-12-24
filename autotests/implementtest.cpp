@@ -187,6 +187,9 @@ private Q_SLOTS:
         QCOMPARE(ownerDirectory(j.host, j.owner), QStringLiteral("owner"));
         QCOMPARE(unitName(j), QStringLiteral("trackberg-implement-owner-repo-3"));
         QCOMPARE(containerLabel(j), QStringLiteral("trackberg.implement=owner/repo#3"));
+        QVERIFY(listRunningCommand(j).contains(QStringLiteral("label=trackberg.implement=owner/repo#3 ")));
+        const QByteArray id(64, 'a');
+        QCOMPARE(containerIds(id + "\n--all\nabc\n\n"), QStringList{QString::fromLatin1(id)});
         QCOMPARE(summary(j).value(QStringLiteral("owner")).toString(), QStringLiteral("Owner"));
         auto old = toJson(j);
         old.remove(QStringLiteral("host"));

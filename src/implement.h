@@ -137,6 +137,8 @@ std::optional<qint64> quotaRetry(const QString &output, qint64 now);
 QString ownerDirectory(const QString &host, const QString &owner);
 QString unitName(const Job &job);
 QString containerLabel(const Job &job);
+QString listRunningCommand(const Job &job);
+QStringList containerIds(const QByteArray &list);
 // the directory below ImplDir: <repo>-<number>
 QString outputName(const QString &repo, int number);
 }

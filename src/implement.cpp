@@ -88,7 +88,9 @@ QList<Stage> defaultStages()
                         "If none is, report no findings. Otherwise evaluate it for best practices and performance.")},
         {QStringLiteral("Performance"),
          QStringLiteral("Use two subagents, a senior software architect and a networking expert, to review the changes and ensure that performance and scalability "
-                        "are kept up. Let each review on its own first. Only if either has findings, give each the other's findings to confirm or refute. "
+                        "are kept up. Start each only if the changes touch their area, and when in doubt start them: the architect for runtime behaviour "
+                        "(code paths, queries, memory, background work), the networking expert for requests, payloads, caching or connections. "
+                        "If neither area is touched, report no findings. Let each review on its own first. Only if either has findings, give each the other's findings to confirm or refute. "
                         "Report the findings that hold up.")},
         {QStringLiteral("UX and accessibility"),
          QStringLiteral("If the changes have no user-facing part, report no findings. Otherwise use two subagents, a UX designer and an accessibility expert, "
@@ -436,6 +438,18 @@ QString unitName(const Job &job)
 QString containerLabel(const Job &job)
 {
     return QStringLiteral("trackberg.implement=%1/%2#%3").arg(ClaudeCore::ownerKey(job.host, job.owner).toLower(), job.repo.toLower()).arg(job.number);
+}
+
+// runs as ExecStop: after claude has exited, before systemd kills the containers' conmon; the working directory is ws/
+QString listRunningCommand(const Job &job)
+{
+    return QStringLiteral("/bin/sh -c 'podman ps --quiet --no-trunc --filter label=%1 > ../running'").arg(containerLabel(job));
+}
+
+QStringList containerIds(const QByteArray &list)
+{
+    static const QRegularExpression id(QStringLiteral("^[0-9a-f]{64}$"));
+    return QString::fromLatin1(list).split(QLatin1Char('\n'), Qt::SkipEmptyParts).filter(id);
 }
 
 QString outputName(const QString &repo, int number)

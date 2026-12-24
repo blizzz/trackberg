@@ -908,6 +908,30 @@ void removeContainers(const Implement::Job &job)
     podman({QStringLiteral("network"), QStringLiteral("prune"), QStringLiteral("--force"), QStringLiteral("--filter"), filter});
 }
 
+// the end of a stage's unit stops its containers; KillMode=process lets their conmon outlive this unit
+void restartContainers(const QString &dir)
+{
+    QFile f(dir + QStringLiteral("/running"));
+    if (!f.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    const auto ids = Implement::containerIds(f.readAll());
+    f.close();
+    f.remove();
+    if (ids.isEmpty()) {
+        return;
+    }
+    const auto started = run(QStringLiteral("systemd-run"),
+                             QStringList{QStringLiteral("--user"), QStringLiteral("--wait"), QStringLiteral("--pipe"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
+                                         QStringLiteral("-p"), QStringLiteral("KillMode=process"), QStringLiteral("-E"), QStringLiteral("PATH"), QStringLiteral("--"),
+                                         QStringLiteral("podman"), QStringLiteral("start"), QStringLiteral("--")}
+                                 + ids,
+                             {}, {}, 2 * 60 * 1000);
+    if (!started.ok) {
+        QTextStream(stderr) << started.error << Qt::endl;
+    }
+}
+
 std::unique_ptr<QLockFile> lockJob(const QString &dir)
 {
     QDir().mkpath(QFileInfo(dir).absolutePath());
@@ -1264,8 +1288,9 @@ void runStage(const QString &dir)
     const QString prompt = stagePrompt(job, job.base);
     const QString heading = QStringLiteral("\n## Round %1, stage %2/%3: %4 (%5)\n\n").arg(job.round + 1).arg(job.stage + 1).arg(job.stages.size()).arg(job.stages.at(job.stage).name, now());
     appendLog(job, heading + QStringLiteral("### Prompt\n\n") + prompt + QStringLiteral("\n\n"));
+    restartContainers(dir);
     const QStringList args = claudeArgs(true, implementNote(Implement::containerLabel(job))) + modelArgs();
-    const auto result = run(QStringLiteral("systemd-run"), fullAccessCommand(claude, Implement::stageTimeoutSeconds, Implement::unitName(job)) + args, ws, prompt.toUtf8(),
+    const auto result = run(QStringLiteral("systemd-run"), fullAccessCommand(claude, Implement::stageTimeoutSeconds, Implement::unitName(job), Implement::listRunningCommand(job)) + args, ws, prompt.toUtf8(),
                             (Implement::stageTimeoutSeconds + 60) * 1000);
     const QString text = claudeResult(result.out, &error);
     const auto usage = Implement::usage(result.out);

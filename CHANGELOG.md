@@ -9,9 +9,11 @@ All notable changes to Trackberg are documented here. The format follows
 ### Changed
 
 - Implement: the review stages leave out nit-picks and optional low-severity points and no longer cross-check them, which saves Claude quota.
+- Implement: the Performance stage starts its architect and networking expert only if the changes touch their area, or when in doubt.
 
 ### Fixed
 
+- Implement: test containers that were running at the end of a stage run again in the next one.
 - HTML in descriptions and comments (headings, lists, tables, `<details>`, `<br>` and similar) is rendered instead of shown as tags. Unknown tags stay visible as text, and remote images still load only on click.
 
 ## [0.4.0] - 2026-12-23

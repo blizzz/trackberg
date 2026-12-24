@@ -106,7 +106,7 @@ QString testImage(const QStringList &entries, const QString &owner, const QStrin
 QStringList containerArgs(const QString &image, const QList<QPair<QString, QString>> &mounts, const QString &command, int timeoutSeconds);
 QStringList claudeArgs(bool fullAccess, const QString &systemPrompt);
 // unit: a fixed name, so a leftover run can be stopped
-QStringList fullAccessCommand(const QString &claude, int timeoutSeconds = claudeTimeoutSeconds, const QString &unit = {});
+QStringList fullAccessCommand(const QString &claude, int timeoutSeconds = claudeTimeoutSeconds, const QString &unit = {}, const QString &stopCommand = {});
 // the final answer of claude -p --output-format json; text mode concatenates every turn when subagents run in the background
 QString claudeResult(const QByteArray &out, QString *error);
 // one JSON-RPC message of the MCP stdio server offering the tool "run"; nothing for notifications
