@@ -3,8 +3,6 @@
 
 #include <QTest>
 
-using Markdown::withoutRemoteImages;
-
 class MarkdownTest : public QObject
 {
     Q_OBJECT
@@ -12,40 +10,60 @@ class MarkdownTest : public QObject
     const QString label = QStringLiteral("Load image: %1");
 
 private Q_SLOTS:
-    void testMarkdownImages()
+    void testImages_data()
     {
-        QCOMPARE(withoutRemoteImages(QStringLiteral("a ![shot](https://x.org/a.png) b"), {}, label),
-                 QStringLiteral("a [Load image: shot](trackberg-image:https%3A%2F%2Fx.org%2Fa.png) b"));
-        QCOMPARE(withoutRemoteImages(QStringLiteral("![](https://x.org/a.png \"title\")"), {}, label),
-                 QStringLiteral("[Load image: image](trackberg-image:https%3A%2F%2Fx.org%2Fa.png)"));
-        QCOMPARE(withoutRemoteImages(QStringLiteral("![x](<https://x.org/a.png>)"), {}, label),
-                 QStringLiteral("[Load image: x](trackberg-image:https%3A%2F%2Fx.org%2Fa.png)"));
-        QCOMPARE(withoutRemoteImages(QStringLiteral("![x][ref]\n\n[ref]: https://x.org/a.png"), {}, label),
-                 QStringLiteral("[Load image: x][ref]\n\n[ref]: https://x.org/a.png"));
+        QTest::addColumn<QString>("markdown");
+        QTest::addColumn<QString>("expected");
+        const QString link = QStringLiteral("<p></a><a href=\"trackberg-image:https%3A%2F%2Fx.org%2Fa.png\">Load image: %1</a></p>\n");
+        QTest::newRow("markdown") << QStringLiteral("![shot](https://x.org/a.png)") << link.arg(QStringLiteral("shot"));
+        QTest::newRow("title") << QStringLiteral("![](https://x.org/a.png \"title\")") << link.arg(QStringLiteral("image"));
+        QTest::newRow("reference") << QStringLiteral("![x][ref]\n\n[ref]: https://x.org/a.png") << link.arg(QStringLiteral("x"));
+        QTest::newRow("html") << QStringLiteral("<img width=\"500\" alt=\"Shot\" src=\"https://x.org/a.png\" />") << link.arg(QStringLiteral("Shot")).remove(QLatin1String("<p>")).remove(QLatin1String("</p>\n"));
+        QTest::newRow("unquoted") << QStringLiteral("a <IMG SRC=https://x.org/a.png>") << link.arg(QStringLiteral("image")).replace(QLatin1String("<p>"), QLatin1String("<p>a "));
+        QTest::newRow("no source") << QStringLiteral("x<img alt=\"no source\">y") << QStringLiteral("<p>xy</p>\n");
+        QTest::newRow("data-src") << QStringLiteral("x<img data-src=\"https://x.org/a.png\">y") << QStringLiteral("<p>xy</p>\n");
+        QTest::newRow("local") << QStringLiteral("![b](https://x.org/b.png?a=1&c='2)") << QStringLiteral("<p><img src=\"file:///c/b.png\" alt=\"b\"></p>\n");
+        QTest::newRow("code") << QStringLiteral("`![a](b)` `<img src=\"c\">`") << QStringLiteral("<p><code>![a](b)</code> <code>&lt;img src=&quot;c&quot;&gt;</code></p>\n");
     }
 
-    void testHtmlImages()
+    void testImages()
     {
-        QCOMPARE(withoutRemoteImages(QStringLiteral("<img width=\"500\" alt=\"Screenshot\" src=\"https://github.com/user-attachments/assets/1\" />"), {}, label),
-                 QStringLiteral("[Load image: Screenshot](trackberg-image:https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2F1)"));
-        QCOMPARE(withoutRemoteImages(QStringLiteral("<IMG SRC='https://x.org/p.gif'>"), {}, label),
-                 QStringLiteral("[Load image: image](trackberg-image:https%3A%2F%2Fx.org%2Fp.gif)"));
-        QCOMPARE(withoutRemoteImages(QStringLiteral("<img src=https://x.org/p.gif>"), {}, label),
-                 QStringLiteral("[Load image: image](trackberg-image:https%3A%2F%2Fx.org%2Fp.gif)"));
-        QCOMPARE(withoutRemoteImages(QStringLiteral("x<img alt=\"no source\">y"), {}, label), QStringLiteral("xy"));
+        QFETCH(QString, markdown);
+        QFETCH(QString, expected);
+        const QHash<QString, QString> local{{QStringLiteral("https://x.org/b.png?a=1&c=%272"), QStringLiteral("file:///c/b.png")}};
+        QCOMPARE(Markdown::toHtml(markdown, local, label).trimmed(), expected.trimmed());
     }
 
-    void testAllowedAndUntouched()
+    void testHtml_data()
     {
-        const QString md = QStringLiteral("![a](https://x.org/1.png) <img src=\"https://x.org/2.png\"> ![b](https://x.org/3.png)");
-        const QHash<QString, QString> local{{QStringLiteral("https://x.org/1.png"), QStringLiteral("file:///c/1.png")},
-                                            {QStringLiteral("https://x.org/2.png"), QStringLiteral("file:///c/2.png")}};
-        QCOMPARE(withoutRemoteImages(md, local, label),
-                 QStringLiteral("![a](file:///c/1.png) ![](file:///c/2.png) [Load image: b](trackberg-image:https%3A%2F%2Fx.org%2F3.png)"));
-        const QString plain = QStringLiteral("A [link](https://x.org) and `![not](code)`? and an <imgfoo> tag");
-        const QString result = withoutRemoteImages(plain, {}, label);
-        QVERIFY(result.contains(QLatin1String("[link](https://x.org)")));
-        QVERIFY(result.contains(QLatin1String("<imgfoo>")));
+        QTest::addColumn<QString>("markdown");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("pasted block") << QStringLiteral("<html>\n<body>\n<!--StartFragment--><h2><span>A</span></h2><p>x</p><!--EndFragment-->\n</body>\n</html>")
+                                      << QStringLiteral("<h2>A</h2><p>x</p>");
+        QTest::newRow("details") << QStringLiteral("<details open><summary>S</summary>\n\n**b**\n\n</details>")
+                                 << QStringLiteral("<div><p><b>S</b></p>\n<p><strong>b</strong></p>\n</div>");
+        QTest::newRow("line break") << QStringLiteral("a<br/>b") << QStringLiteral("<p>a<br>b</p>");
+        QTest::newRow("unknown tag") << QStringLiteral("Map<String> x") << QStringLiteral("<p>Map&lt;String> x</p>");
+        QTest::newRow("attributes") << QStringLiteral("<p style=\"background:url(https://x.org/t)\" onclick='x'>a</p>") << QStringLiteral("<p>a</p>");
+        QTest::newRow("style") << QStringLiteral("<style>p{}</style>") << QStringLiteral("&lt;style>p{}&lt;/style>");
+        QTest::newRow("broken tag") << QStringLiteral("<div>\n<img src=\"https://x.org/t\n<b>x</b>") << QStringLiteral("<div>\n&lt;img src=\"https://x.org/t\n<b>x</b>");
+        QTest::newRow("tag in attribute") << QStringLiteral("<div>\n<a href='\"><img src=x>'>x</a></div>") << QStringLiteral("<div>\n<a href=\"&quot;&gt;&lt;img src=x&gt;\">x</a></div>");
+        QTest::newRow("tasks") << QStringLiteral("- [x] a\n- [ ] b") << QStringLiteral("<ul>\n<li>☑ a</li>\n<li>☐ b</li>\n</ul>");
+        QTest::newRow("table") << QStringLiteral("<table background=\"https://x.org/t\"><tr><td colspan=\"2\" align=right>x</td><td colspan=\"99999999\">y</td></tr></table>")
+                               << QStringLiteral("<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\"><tr><td align=\"right\" colspan=\"2\">x</td><td>y</td></tr></table>");
+    }
+
+    void testHtml()
+    {
+        QFETCH(QString, markdown);
+        QFETCH(QString, expected);
+        QCOMPARE(Markdown::toHtml(markdown, {}, label).trimmed(), expected);
+    }
+
+    void testNestedTables()
+    {
+        const QString html = Markdown::toHtml(QStringLiteral("<table><tr><td>").repeated(4000), {}, label);
+        QCOMPARE(html.count(QLatin1String("<table")), 5);
     }
 
     void testOpenableUrl()

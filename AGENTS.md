@@ -8,7 +8,7 @@ A Kirigami (KDE, Qt 6) desktop app showing GitHub and Forgejo (Codeberg, self-ho
 
 ## Stack
 
-C++20 + QML. Qt 6 (Quick, Sql/SQLite, Network), Kirigami, Kirigami Addons (FormCard), KQuickCharts, KI18n, KDBusAddons + KWindowSystem (desktop only: single instance, URL scheme), QCoro6 (async/await for network), QtKeychain (token in KWallet). Build: CMake + ECM, `qt_add_qml_module` (QML is compiled into the binary, URI `org.kde.trackberg`). UI state persists via QtCore `Settings` (not KConfig).
+C++20 + QML. Qt 6 (Quick, Sql/SQLite, Network), Kirigami, Kirigami Addons (FormCard), KQuickCharts, KI18n, KDBusAddons + KWindowSystem (desktop only: single instance, URL scheme), QCoro6 (async/await for network), QtKeychain (token in KWallet), md4c-html (Markdown; fetched at a pinned commit on Android). Build: CMake + ECM, `qt_add_qml_module` (QML is compiled into the binary, URI `org.kde.trackberg`). UI state persists via QtCore `Settings` (not KConfig).
 
 Target system: Arch Linux, Wayland only (no X11).
 
@@ -30,7 +30,7 @@ src/notificationclient.{h,cpp} REST client holding the classic notifications tok
 src/notifier.{h,cpp}      QML singleton: polls notifications, reconciles, actions, unread counts
 src/inboxmodel.{h,cpp}    inbox list model (scope + view + saved filter query + search query)
 src/searchmodel.{h,cpp}   global search list model (InboxModel subclass over Inbox::loadEverything)
-src/markdown.{h,cpp}      remote image placeholders in Markdown (unit tested)
+src/markdown.{h,cpp}      Markdown + HTML to safe rich text, remote image placeholders (unit tested)
 src/markdowntools.{h,cpp} QML singleton: Markdown helpers, image download + cache
 src/clipboard.h           QML singleton for copying links
 src/claudecore.{h,cpp}    Claude request parsing/validation, hidden-content check, SO_PEERCRED, result storage (unit tested)
@@ -45,7 +45,7 @@ autotests/databasetest.cpp QtTest for migrations keeping data
 autotests/statstest.cpp   QtTest for stats (in-memory SQLite fixture)
 autotests/forgejotest.cpp QtTest for Forgejo addresses, conversion, paging, address change
 autotests/inboxtest.cpp   QtTest for inbox parsing, matching, diff, storage, URL whitelist
-autotests/markdowntest.cpp QtTest for Markdown image placeholders
+autotests/markdowntest.cpp QtTest for Markdown rendering, sanitizing and image placeholders
 autotests/claudetest.cpp  QtTest for Claude request validation, peer uid, storage
 autotests/synctest.cpp    QtTest for sync page storage: cursor, full_done, watermark, first reply
 autotests/implementtest.cpp QtTest for the Implement transitions, outcome parsing, quota detection, request parsing
@@ -131,8 +131,8 @@ Phase 0: the APK builds (KDE Craft in KDE's Android CI image under podman) and r
 - Mixed charts: a series with `line: true` in a bar `ChartCard` is drawn by a second `LineChart` stacked over the `BarChart` (same `yMax`), inset by half a period slot so point i sits over bar group i (`pointX()`). Hover/click: the period is the bar group under the cursor; a line within one gridUnit vertically wins, otherwise the bar under the cursor; `barClicked` gets indices into the full `series` list. A line point drill-down is titled "as of <period end>".
 - Clickable line charts: x picks the period (round over `count - 1` gaps), the series is the line closest to the cursor vertically (ties: first series); a dot marks it and the tooltip underlines it.
 - Clickable bar charts: KQuickCharts `BarChart` gives every bar an equal slot (`width / (periods × series)`, ordered period by period), so `floor(mouseX / slot)` yields the bar; period = index / series, series = index % series.
-- Remote images in issue/comment bodies are never loaded automatically (privacy). `Markdown::withoutRemoteImages` (core, `markdowntest`) turns every Markdown, reference-style and HTML `<img>` image into a `trackberg-image:` placeholder link. A click calls `Markdown.fetchImage(url, width)` (`markdowntools.cpp`): Trackberg downloads it itself (no token sent, 20 MB cap; decoded only as png/jpeg/gif/webp picked by magic bytes (`Markdown::imageFormat`) with `QImageReader::setAutoDetectImageFormat(false)`, so the many kimageformats parsers never see untrusted data; measured: only the chosen plugin loads), scales it to the text width and caches it in `~/.cache/trackberg/images`; the Markdown then references the local file. Reasons: `TextEdit` with `MarkdownText` fetches remote images on its own, ignores sizes, and any raw HTML `<img>` inside Markdown makes all following text disappear, so allowed images are always emitted as Markdown `![alt](file://…)`.
-- Qt's Markdown importer drops all following prose (code spans survive) after raw HTML like an unclosed `<div>`, `<br>`, `<details>` or unknown tags (`<template>`). Bodies, comments and Claude's answer are therefore rendered via `Markdown.toHtml` (HTML comments removed, other HTML disabled and shown literally, e.g. `<br>`, `<details>`) as `RichText`. Never use `MarkdownText` for GitHub texts (Renovate dashboards lost everything after a `<br>`).
+- Remote images in issue/comment bodies are never loaded automatically (privacy). `Markdown::toHtml` (core, `markdowntest`) turns every Markdown and HTML `<img>` image into a `trackberg-image:` placeholder link. A click calls `Markdown.fetchImage(url, width)` (`markdowntools.cpp`): Trackberg downloads it itself (no token sent, 20 MB cap; decoded only as png/jpeg/gif/webp picked by magic bytes (`Markdown::imageFormat`) with `QImageReader::setAutoDetectImageFormat(false)`, so the many kimageformats parsers never see untrusted data; measured: only the chosen plugin loads), scales it to the text width and caches it in `~/.cache/trackberg/images`; the HTML then references the local file. Reason: `TextEdit` fetches remote images on its own.
+- Qt's Markdown importer drops all following prose after raw HTML (`<br>`, `<details>`, unknown tags), so never use `MarkdownText` or `QTextDocument::setMarkdown` for GitHub texts. Bodies, comments and Claude's answer go through `Markdown::toHtml` and are shown as `RichText`: md4c-html renders the Markdown with its HTML (same structure as GitHub), then `sanitized()` rebuilds the result from an allowlist of tags. Only `href`, `align`, `start`, `colspan`/`rowspan` (checked values) survive, comments are removed, unknown tags stay visible as text, nested tables are capped. Never pass an input tag or attribute through unchecked: Qt would load remote images or apply styles.
 - Never use `Kirigami.SelectableLabel` with links directly, use `LinkLabel.qml`: Kirigami (6.31, also master) shows the link URL in the app-wide shared attached ToolTip and overrides its `x`/`y` with a `Binding` that never restores them, so after hovering one link every tooltip in the app sits at that link's offset until restart (diagnosed 2026-11-04). `LinkLabel` turns that tooltip off and shows the link in its own `ToolTip`.
 - Links in GitHub texts are untrusted: `ItemDetailPage.openLink` opens only what `Markdown::openableUrl` returns (http/https with a host, mailto; relative links resolved against the item URL, `markdowntest`). Never pass such a link to `Qt.openUrlExternally` directly: xdg-open/KIO would happily open `file:`, `smb:` or any registered scheme handler.
 - Kirigami `SelectableLabel` reports `textEdit.hoveredLink` on click, not the clicked link; synthetic clicks in the test harness need a preceding `move:` step.

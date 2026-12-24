@@ -123,8 +123,8 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function withPlaceholders(markdown) {
-        return Markdown.withoutRemoteImages(markdown, localImages, i18nc("placeholder for a remote image, %1 is its description", "Load image: %1", "%1"));
+    function toHtml(markdown) {
+        return Markdown.toHtml(markdown, localImages, i18nc("placeholder for a remote image, %1 is its description", "Load image: %1", "%1"));
     }
 
     Connections {
@@ -799,7 +799,7 @@ Kirigami.ScrollablePage {
                 }
             }
             contentItem: ClaudeAnswer {
-                text: Markdown.toHtml(page.withPlaceholders(page.claudeResult.text ?? ""))
+                text: page.toHtml(page.claudeResult.text ?? "")
             }
         }
 
@@ -839,7 +839,7 @@ Kirigami.ScrollablePage {
                         }
                     }
                     contentItem: ClaudeAnswer {
-                        text: Markdown.toHtml(page.withPlaceholders(modelData.answer))
+                        text: page.toHtml(modelData.answer)
                     }
                 }
             }
@@ -881,7 +881,7 @@ Kirigami.ScrollablePage {
                 font: Kirigami.Theme.defaultFont
                 textFormat: TextEdit.RichText
                 wrapMode: Text.Wrap
-                text: Markdown.toHtml(page.details.body ? page.withPlaceholders(page.details.body) : i18n("*No description provided.*"))
+                text: page.toHtml(page.details.body || i18n("*No description provided.*"))
                 onLinkActivated: link => page.openLink(link)
             }
         }
@@ -926,7 +926,7 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         textFormat: TextEdit.RichText
                         wrapMode: Text.Wrap
-                        text: Markdown.toHtml(page.withPlaceholders(modelData.body))
+                        text: page.toHtml(modelData.body)
                         onLinkActivated: link => page.openLink(link)
                     }
                 }

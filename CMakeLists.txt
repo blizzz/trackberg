@@ -21,6 +21,17 @@ find_package(KF6 6.8 REQUIRED COMPONENTS Kirigami I18n QuickCharts)
 find_package(KF6KirigamiAddons 1.0 REQUIRED)
 find_package(QCoro6 REQUIRED COMPONENTS Core Network)
 find_package(Qt6Keychain REQUIRED)
+if(ANDROID)
+    # Craft has no md4c package
+    include(FetchContent)
+    set(BUILD_SHARED_LIBS OFF)
+    set(BUILD_MD2HTML_EXECUTABLE OFF)
+    FetchContent_Declare(md4c GIT_REPOSITORY https://github.com/mity/md4c.git GIT_TAG 7fc1815a5eeba2af7d6120a76202bf59f3b6e6e4)
+    FetchContent_MakeAvailable(md4c)
+    add_library(md4c::md4c-html ALIAS md4c-html)
+else()
+    find_package(md4c REQUIRED)
+endif()
 
 qcoro_enable_coroutines()
 

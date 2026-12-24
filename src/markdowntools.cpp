@@ -11,10 +11,7 @@
 #include <QImage>
 #include <QImageReader>
 #include <QNetworkReply>
-#include <QRegularExpression>
 #include <QStandardPaths>
-#include <QTextDocument>
-#include <QTextDocumentFragment>
 #include <QUrl>
 
 #include <memory>
@@ -24,21 +21,13 @@ namespace
 constexpr qint64 maxImageBytes = 20 * 1024 * 1024;
 }
 
-QString MarkdownTools::withoutRemoteImages(const QString &markdown, const QVariantMap &local, const QString &labelTemplate) const
+QString MarkdownTools::toHtml(const QString &markdown, const QVariantMap &localImages, const QString &labelTemplate) const
 {
     QHash<QString, QString> map;
-    for (auto it = local.cbegin(); it != local.cend(); ++it) {
+    for (auto it = localImages.cbegin(); it != localImages.cend(); ++it) {
         map.insert(it.key(), it.value().toString());
     }
-    return Markdown::withoutRemoteImages(markdown, map, labelTemplate);
-}
-
-QString MarkdownTools::toHtml(const QString &markdown) const
-{
-    static const QRegularExpression comment(QStringLiteral("<!--.*?-->"), QRegularExpression::DotMatchesEverythingOption);
-    QTextDocument doc;
-    doc.setMarkdown(QString(markdown).remove(comment), QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub | QTextDocument::MarkdownNoHTML));
-    return QTextDocumentFragment(&doc).toHtml();
+    return Markdown::toHtml(markdown, map, labelTemplate);
 }
 
 QString MarkdownTools::imageUrl(const QString &link) const

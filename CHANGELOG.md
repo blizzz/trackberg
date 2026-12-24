@@ -6,6 +6,10 @@ All notable changes to Trackberg are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- HTML in descriptions and comments (headings, lists, tables, `<details>`, `<br>` and similar) is rendered instead of shown as tags. Unknown tags stay visible as text, and remote images still load only on click.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

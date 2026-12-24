@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_library(trackbergcore STATIC database.cpp stats.cpp markdown.cpp inbox.cpp claudecore.cpp implement.cpp sync.cpp forgejo.cpp)
-target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql)
+target_link_libraries(trackbergcore PUBLIC Qt6::Core Qt6::Sql PRIVATE md4c::md4c-html)
 target_include_directories(trackbergcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 set(trackberg_SRCS main.cpp githubclient.cpp forgejoclient.cpp syncer.cpp configmodels.cpp statsmodel.cpp itemlistmodel.cpp markdowntools.cpp notificationclient.cpp notifier.cpp inboxmodel.cpp searchmodel.cpp claudeclient.cpp clipboard.h)
