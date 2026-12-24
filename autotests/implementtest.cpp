@@ -57,7 +57,7 @@ private Q_SLOTS:
         QCOMPARE(j.stage, 0);
         QCOMPARE(j.round, 1);
         QCOMPARE(j.findings,
-                 (QList<Finding>{{QStringLiteral("Clean code"), QStringLiteral("too clever")}, {QStringLiteral("Tests"), QStringLiteral("useless test")}}));
+                 (QList<Finding>{{j.stages.at(2).name, QStringLiteral("too clever")}, {QStringLiteral("Tests"), QStringLiteral("useless test")}}));
         QVERIFY(j.pending.isEmpty());
         QCOMPARE(j.history.size(), 1);
         QCOMPARE(j.reviews.at(2).findings, QStringList{QStringLiteral("too clever")});
@@ -79,7 +79,7 @@ private Q_SLOTS:
         QCOMPARE(j.status, QStringLiteral("done"));
 
         const QString md = historyMarkdown(j);
-        QVERIFY(md.contains(QStringLiteral("## Clean code\n\n- too clever")));
+        QVERIFY(md.contains(QStringLiteral("## %1\n\n- too clever").arg(j.stages.at(2).name)));
         QVERIFY(md.contains(QStringLiteral("## The developers' answer\n\nSimplified it.")));
     }
 
@@ -173,7 +173,7 @@ private Q_SLOTS:
         old.insert(QStringLiteral("findingsFrom"), QStringLiteral("Security"));
         QCOMPARE(jobFromJson(old)->findings, (QList<Finding>{{QStringLiteral("Security"), QStringLiteral("legacy")}}));
         auto broken = toJson(j);
-        broken.insert(QStringLiteral("stage"), 8);
+        broken.insert(QStringLiteral("stage"), j.stages.size());
         QVERIFY(!jobFromJson(broken));
     }
 

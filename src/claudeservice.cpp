@@ -1100,9 +1100,14 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
             lines << QStringLiteral("Question: %1").arg(a.question) << QStringLiteral("Answer: %1").arg(a.answer);
         }
     }
-    lines << QStringLiteral("notes.md in the working directory is shared by all stages: read it first. It says which test environment exists (containers, ports, "
+    const bool reviewing = job.stage > 0 && job.stage < last;
+    if (reviewing) {
+        lines << QStringLiteral("Look at the diff first. If it clearly does not touch what your task is about, stop there: do not read notes.md, start no containers "
+                                "and answer in two sentences without findings. When in doubt, review.");
+    }
+    lines << QStringLiteral("notes.md in the working directory is shared by all stages: read it before you run anything. It says which test environment exists (containers, ports, "
                             "scripts and checkouts in env/, how to reproduce the issue). Reuse it instead of building a new one, and keep notes.md up to date when you "
-                            "set up or change something.");
+                            "set up or change something. It describes the environment only: no review results, opinions or accepted risks.");
     if (job.history.size() > (job.stage == 0 && !job.findings.isEmpty() ? 1 : 0)) {
         lines << QStringLiteral("history.md holds the findings of earlier review rounds and the developers' answers to them. Do not raise again what was settled "
                                 "there unless the code is wrong again, and do not reverse an earlier finding without saying why.");
@@ -1120,7 +1125,7 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
                                     "Say in your answer what you tried and why it may not show here.");
         }
         lines << QStringLiteral("Change files in src/ only and do not commit: the process records your changes after this stage.");
-    } else if (job.stage < last) {
+    } else if (reviewing) {
         const auto review = job.reviews.value(job.stage);
         if (review.commit.isEmpty()) {
             lines << QStringLiteral("Review the changes made so far: `git diff %1` in src/.").arg(base);
@@ -1137,7 +1142,8 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
                                     "touch what your task is about.")
                          .arg(review.commit, base);
         }
-        lines << QStringLiteral("Only what must be fixed counts as a finding. Nit-picks and optional points of low severity do not: neither report them nor have them "
+        lines << QStringLiteral("Only what must be fixed counts as a finding. A defect that the changes introduce (wrong behaviour, lost data, an issue not fully solved) always "
+                                "does, even outside your task's focus and even if it is rare. Nit-picks and optional points of low severity do not: neither report them nor have them "
                                 "cross-checked, and tell subagents the same. This needs confidence that the severity is low: when in doubt, treat the point as a "
                                 "finding and verify it.");
         lines << QStringLiteral("Do not fix anything yourself: changes to src/ are discarded after this stage, only your findings count. The findings of all review "
@@ -1147,6 +1153,9 @@ QString stagePrompt(const Implement::Job &job, const QString &base)
                                 "left uncommitted. Screenshots and screen recordings (png, jpg, gif, webp, webm, mp4, mkv) saved in media/ of the working directory, "
                                 "not in src/, are delivered together with the patches.")
                      .arg(base);
+        lines << QStringLiteral("Only form commits: the committed code must be identical to the staged code, which was reviewed. Every commit message ends with the "
+                                "trailer \"Assisted-by: Claude:<the exact ID of the model you are>\", e.g. \"Assisted-by: Claude:claude-opus-5-6\". Add no Co-Authored-By "
+                                "and no Signed-off-by, even if the repository asks for it: only a person can sign off.");
     }
     lines << QStringLiteral("Your task:") << stage.prompt << outcomeRule;
     return lines.join(QLatin1Char('\n'));
@@ -1289,7 +1298,8 @@ void runStage(const QString &dir)
     const QString heading = QStringLiteral("\n## Round %1, stage %2/%3: %4 (%5)\n\n").arg(job.round + 1).arg(job.stage + 1).arg(job.stages.size()).arg(job.stages.at(job.stage).name, now());
     appendLog(job, heading + QStringLiteral("### Prompt\n\n") + prompt + QStringLiteral("\n\n"));
     restartContainers(dir);
-    const QStringList args = claudeArgs(true, implementNote(Implement::containerLabel(job))) + modelArgs();
+    const QStringList args = claudeArgs(true, implementNote(Implement::containerLabel(job)))
+        + QStringList{QStringLiteral("--settings"), QStringLiteral(R"({"attribution":{"commit":"","pr":""}})")} + modelArgs();
     const auto result = run(QStringLiteral("systemd-run"), fullAccessCommand(claude, Implement::stageTimeoutSeconds, Implement::unitName(job), Implement::listRunningCommand(job)) + args, ws, prompt.toUtf8(),
                             (Implement::stageTimeoutSeconds + 60) * 1000);
     const QString text = claudeResult(result.out, &error);
@@ -1325,6 +1335,14 @@ void runStage(const QString &dir)
         gitIn(src, snapshotIdentity
                        + QStringList{QStringLiteral("commit"), QStringLiteral("--quiet"), QStringLiteral("--allow-empty"), QStringLiteral("--no-verify"), QStringLiteral("-m"),
                                      QStringLiteral("Trackberg: %1, round %2").arg(job.stages.first().name).arg(job.round + 1)});
+        if (outcome.question.isEmpty() && gitIn(src, {QStringLiteral("diff"), QStringLiteral("--quiet"), job.base, QStringLiteral("HEAD"), QStringLiteral("--")}).ok) {
+            store(job, [&usage](Implement::Job &j) {
+                j.costUsd += usage.costUsd;
+                j.status = QStringLiteral("failed");
+                j.error = QStringLiteral("the implementation changed nothing");
+            });
+            return;
+        }
     } else if (job.stage < last) {
         gitIn(src, {QStringLiteral("reset"), QStringLiteral("--quiet"), QStringLiteral("--hard"), job.stageStart});
         gitIn(src, {QStringLiteral("clean"), QStringLiteral("-fdq")});
@@ -1332,6 +1350,13 @@ void runStage(const QString &dir)
         if (!gitIn(src, {QStringLiteral("status"), QStringLiteral("--porcelain")}).out.trimmed().isEmpty()) {
             store(job, [](Implement::Job &j) {
                 Implement::fail(j, QStringLiteral("changes were left uncommitted"));
+            });
+            return;
+        }
+        if (!gitIn(src, {QStringLiteral("diff"), QStringLiteral("--quiet"), job.stageStart, QStringLiteral("HEAD"), QStringLiteral("--")}).ok) {
+            store(job, [&usage](Implement::Job &j) {
+                j.costUsd += usage.costUsd;
+                Implement::fail(j, QStringLiteral("the commits differ from the reviewed code"));
             });
             return;
         }

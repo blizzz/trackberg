@@ -74,8 +74,14 @@ QList<Stage> defaultStages()
 {
     return {
         {QStringLiteral("Implementation"),
-         QStringLiteral("Use two subagents, both senior full-stack web developers, to implement the issue together. Follow the conventions of the repository. "
+         QStringLiteral("As a senior full-stack web developer, implement the issue yourself. You may hand the setup of the test environment to one subagent: it writes "
+                        "notes.md and only reports how to use the environment. Follow the conventions of the repository. "
                         "Add or update tests where it makes sense, build the project and run the relevant tests if the environment allows it.")},
+        {QStringLiteral("Correctness"),
+         QStringLiteral("As a senior engineer who did not write this, check whether the changes are correct. Read request.md and the diff before anything else. "
+                        "Is every point of the issue solved, and at its cause? Do callers and edge cases still work? Can a failure lose or corrupt data? "
+                        "Did anything change that the issue does not ask for? Reproduce the issue against the result where the environment allows it. "
+                        "Report only defects with a concrete trigger and a wrong outcome, and leave style to others.")},
         {QStringLiteral("Security"),
          QStringLiteral("Use two subagents, a senior software architect and a senior application security engineer, to check whether the changes introduce "
                         "any security issue. Let each analyse on its own first. Only if either has findings, give each the other's findings to confirm or refute. "
@@ -87,11 +93,10 @@ QList<Stage> defaultStages()
          QStringLiteral("As a database expert, check whether any change is database related (schema, migrations, queries, data access). "
                         "If none is, report no findings. Otherwise evaluate it for best practices and performance.")},
         {QStringLiteral("Performance"),
-         QStringLiteral("Use two subagents, a senior software architect and a networking expert, to review the changes and ensure that performance and scalability "
-                        "are kept up. Start each only if the changes touch their area, and when in doubt start them: the architect for runtime behaviour "
-                        "(code paths, queries, memory, background work), the networking expert for requests, payloads, caching or connections. "
-                        "If neither area is touched, report no findings. Let each review on its own first. Only if either has findings, give each the other's findings to confirm or refute. "
-                        "Report the findings that hold up.")},
+         QStringLiteral("Review the changes in two separate passes, yourself and without subagents, to ensure that performance and scalability are kept up. First as a "
+                        "senior software architect: runtime behaviour (code paths, queries, memory, background work). Then, from a fresh look at the diff, as a "
+                        "networking expert: requests, payloads, caching and connections. Skip a pass only if the changes clearly do not touch its area. "
+                        "Try to refute each finding before you report it.")},
         {QStringLiteral("UX and accessibility"),
          QStringLiteral("If the changes have no user-facing part, report no findings. Otherwise use two subagents, a UX designer and an accessibility expert, "
                         "to evaluate them for a smooth user experience for everybody, including people with disabilities. Let each evaluate on its own first. "
@@ -103,7 +108,8 @@ QList<Stage> defaultStages()
         {QStringLiteral("Commits"),
          QStringLiteral("Form the changes into commits: one commit per logical change, each with a short commit message to the point. Every change must be committed. "
                         "Then show the difference: run the software before the changes (a separate git worktree at the base commit, outside src/) and after them, "
-                        "and save screenshots or a screen recording of both as media/before-*.png and media/after-*.png (or .webm/.mp4) in the working directory.")},
+                        "and save screenshots or a screen recording of both as media/before-*.png and media/after-*.png (or .webm/.mp4) in the working directory. "
+                        "Save only media that show a difference. If nothing visible changed, say so and refer to the measurements or test results instead.")},
     };
 }
 

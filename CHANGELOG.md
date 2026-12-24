@@ -9,7 +9,9 @@ All notable changes to Trackberg are documented here. The format follows
 ### Changed
 
 - Implement: the review stages leave out nit-picks and optional low-severity points and no longer cross-check them, which saves Claude quota.
-- Implement: the Performance stage starts its architect and networking expert only if the changes touch their area, or when in doubt.
+- Implement: a new Correctness stage checks whether the issue is really solved, and every review stage reports defects the changes introduce, even outside its focus.
+- Implement: one developer instead of two, Performance is one session with separate passes for its two experts, and review stages stop early if the changes clearly don't concern them. Edited stage lists keep their prompts.
+- Implement: commits carry an `Assisted-by` trailer, no Co-Authored-By or Signed-off-by, and must contain exactly the reviewed code.
 
 ### Fixed
 
