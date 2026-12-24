@@ -6,6 +6,8 @@ All notable changes to Trackberg are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Changed
 
 - Implement: the review stages leave out nit-picks and optional low-severity points and no longer cross-check them, which saves Claude quota.
