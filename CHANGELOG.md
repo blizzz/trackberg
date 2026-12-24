@@ -13,6 +13,7 @@ All notable changes to Trackberg are documented here. The format follows
 - Implement: one developer instead of two, Performance is one session with separate passes for its two experts, and review stages stop early if the changes clearly don't concern them. Edited stage lists keep their prompts.
 - Implement: commits carry an `Assisted-by` trailer, no Co-Authored-By or Signed-off-by, and must contain exactly the reviewed code.
 - Implement: before/after can also be measurements, delivered as one Markdown table in `measurements.md` instead of images.
+- Implement: tests run against the most recent release of the relevant series (e.g. the newest Nextcloud 35.0.x), with images pulled first.
 
 ### Fixed
 
