@@ -1272,6 +1272,92 @@ QCoro::Task<> Syncer::doFetchChecks(QString owner, QString name, int number, QSt
     Q_EMIT checksLoaded(owner, name, number, headOid, checks, {});
 }
 
+void Syncer::fetchFollowUp(const QString &host, const QString &owner, const QString &name, int number)
+{
+    if (host != Forgejo::github) {
+        doFetchForgejoFollowUp(host, owner, name, number);
+        return;
+    }
+    doFetchFollowUp(owner, name, number);
+}
+
+QCoro::Task<> Syncer::doFetchFollowUp(QString owner, QString name, int number)
+{
+    const QString comment = QStringLiteral("author { login } authorAssociation createdAt url body isMinimized");
+    QJsonObject pull;
+    QJsonArray threads;
+    QJsonValue cursor;
+    do {
+        const auto reply = co_await m_client.query(
+            QStringLiteral("query($owner: String!, $name: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) {"
+                           " title body state baseRefName headRefOid comments(last: 100) { nodes { %1 } } reviews(last: 100) { nodes { %1 state } }"
+                           " reviewThreads(first: 50, after: $cursor) { pageInfo { hasNextPage endCursor }"
+                           " nodes { isResolved isOutdated path line originalLine comments(first: 50) { nodes { %1 diffHunk } } } } } } }")
+                .arg(comment),
+            {{QStringLiteral("owner"), owner}, {QStringLiteral("name"), name}, {QStringLiteral("number"), number}, {QStringLiteral("cursor"), cursor}}, true, true);
+        const auto page = reply.data.value(QStringLiteral("repository")).toObject().value(QStringLiteral("pullRequest")).toObject();
+        if (!reply.error.isEmpty() || page.isEmpty()) {
+            Q_EMIT followUpLoaded(owner, name, number, {}, reply.error.isEmpty() ? i18n("Not found on GitHub") : reply.error);
+            co_return;
+        }
+        pull = page;
+        const auto connection = page.value(QStringLiteral("reviewThreads")).toObject();
+        for (const auto &thread : connection.value(QStringLiteral("nodes")).toArray()) {
+            threads << thread;
+        }
+        const auto info = connection.value(QStringLiteral("pageInfo")).toObject();
+        cursor = info.value(QStringLiteral("hasNextPage")).toBool() ? info.value(QStringLiteral("endCursor")) : QJsonValue();
+    } while (cursor.isString());
+    const bool open = pull.value(QStringLiteral("state")).toString() == QLatin1String("OPEN");
+    Q_EMIT followUpLoaded(owner, name, number, ClaudeCore::followUpItem(pull, threads), open ? QString() : i18n("The pull request is no longer open"));
+}
+
+QCoro::Task<> Syncer::doFetchForgejoFollowUp(QString host, QString owner, QString name, int number)
+{
+    const QString key = ClaudeCore::ownerKey(host, owner);
+    const QStringList base{QStringLiteral("repos"), owner, name};
+    const auto pullPath = base + QStringList{QStringLiteral("pulls"), QString::number(number)};
+    const auto pull = co_await m_forgejo.get(host, pullPath, {}, true);
+    const auto info = co_await m_forgejo.get(host, base, {}, true);
+    const auto comments = co_await m_forgejo.get(host, base + QStringList{QStringLiteral("issues"), QString::number(number), QStringLiteral("comments")}, {}, true);
+    QString error = !pull.error.isEmpty() ? pull.error : !info.error.isEmpty() ? info.error : comments.error;
+    const auto source = Forgejo::source(host, info.data.toObject());
+    QJsonArray reviews, threads;
+    bool more = error.isEmpty();
+    for (int page = 1; more; ++page) {
+        const auto list = co_await m_forgejo.get(host, pullPath + QStringList{QStringLiteral("reviews")},
+                                                 {{QStringLiteral("limit"), QString::number(forgejoPageSize)}, {QStringLiteral("page"), QString::number(page)}}, true);
+        error = list.error;
+        const auto entries = list.data.toArray();
+        for (const auto &v : entries) {
+            const auto review = v.toObject();
+            if (!error.isEmpty() || Forgejo::reviewNode(source, review).isEmpty()) {
+                continue;
+            }
+            reviews << review;
+            if (review.value(QStringLiteral("comments_count")).toInt() == 0) {
+                continue;
+            }
+            const auto code = co_await m_forgejo.get(
+                host, pullPath + QStringList{QStringLiteral("reviews"), QString::number(review.value(QStringLiteral("id")).toInteger()), QStringLiteral("comments")}, {}, true);
+            error = code.error;
+            for (const auto &thread : Forgejo::reviewThreads(source, code.data.toArray())) {
+                threads << thread;
+            }
+        }
+        more = error.isEmpty() && list.hasNext && !entries.isEmpty();
+    }
+    if (!error.isEmpty()) {
+        Q_EMIT followUpLoaded(key, name, number, {}, error);
+        co_return;
+    }
+    auto item = pull.data.toObject();
+    const bool open = item.value(QStringLiteral("state")).toString() == QLatin1String("open");
+    item.insert(QStringLiteral("pull_request"), QJsonObject{});
+    const auto node = Forgejo::detailNode(source, item, comments.data.toArray(), reviews, pull.data.toObject());
+    Q_EMIT followUpLoaded(key, name, number, ClaudeCore::followUpItem(node, threads), open ? QString() : i18n("The pull request is no longer open"));
+}
+
 void Syncer::fetchUser(const QString &login)
 {
     doFetchUser(login);

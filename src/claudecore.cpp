@@ -114,7 +114,7 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
         return r;
     }
     static const QStringList kinds{QStringLiteral("analyze"), QStringLiteral("review"), QStringLiteral("implement"), QStringLiteral("answer"), QStringLiteral("cancel"),
-                                   QStringLiteral("resume")};
+                                   QStringLiteral("resume"), QStringLiteral("followup")};
     if (!kinds.contains(r.kind)) {
         return fail(QStringLiteral("unknown kind"));
     }
@@ -141,7 +141,8 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
         return r;
     }
     r.isPrivate = o.value(QLatin1String("isPrivate")).toBool();
-    if (r.kind == QLatin1String("implement")) {
+    const bool followUp = r.kind == QLatin1String("followup");
+    if (r.kind == QLatin1String("implement") || followUp) {
         if (r.isPrivate) {
             return fail(QStringLiteral("private repositories cannot be implemented: the Claude account has no access to clone them"));
         }
@@ -149,11 +150,19 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
         if (r.notes.size() > maxInstructionsSize) {
             return fail(QStringLiteral("notes too long"));
         }
-        const auto stages = Implement::stagesFromJson(o.value(QLatin1String("stages")), error);
-        if (!stages) {
-            return std::nullopt;
+        if (followUp) {
+            r.mode = str(o, "mode");
+            if (!Implement::validMode(r.mode)) {
+                return fail(QStringLiteral("unknown mode"));
+            }
+            r.reviewThreads = maps(o.value(QLatin1String("reviewThreads")));
+        } else {
+            const auto stages = Implement::stagesFromJson(o.value(QLatin1String("stages")), error);
+            if (!stages) {
+                return std::nullopt;
+            }
+            r.stages = *stages;
         }
-        r.stages = *stages;
         r.maxRounds = o.value(QLatin1String("maxRounds")).toInt(Implement::defaultMaxRounds);
         if (r.maxRounds < 1 || r.maxRounds > Implement::maxMaxRounds) {
             return fail(QStringLiteral("maxRounds must be between 1 and %1").arg(Implement::maxMaxRounds));
@@ -166,6 +175,9 @@ std::optional<Request> parse(const QByteArray &line, QString *error)
     r.headOid = str(o, "headOid");
     if ((!r.baseRef.isEmpty() && !validRef(r.baseRef)) || (!r.baseOid.isEmpty() && !validOid(r.baseOid)) || (!r.headOid.isEmpty() && !validOid(r.headOid))) {
         return fail(QStringLiteral("invalid ref or commit"));
+    }
+    if (followUp && (r.baseRef.isEmpty() || r.headOid.isEmpty())) {
+        return fail(QStringLiteral("a follow-up needs the pull request's target branch and head commit"));
     }
     r.comments = maps(o.value(QLatin1String("comments")));
     r.reviews = maps(o.value(QLatin1String("reviews")));
@@ -244,6 +256,12 @@ QJsonObject toJson(const Request &r)
         o.insert(QStringLiteral("stages"), Implement::toJson(r.stages));
         o.insert(QStringLiteral("maxRounds"), r.maxRounds);
     }
+    if (r.kind == QLatin1String("followup")) {
+        o.insert(QStringLiteral("notes"), r.notes);
+        o.insert(QStringLiteral("maxRounds"), r.maxRounds);
+        o.insert(QStringLiteral("mode"), r.mode);
+        o.insert(QStringLiteral("reviewThreads"), toArray(r.reviewThreads));
+    }
     o.insert(QStringLiteral("isPrivate"), r.isPrivate);
     o.insert(QStringLiteral("title"), r.title);
     o.insert(QStringLiteral("body"), r.body);
@@ -288,6 +306,92 @@ QJsonObject toJson(const Request &r)
         o.insert(QStringLiteral("thread"), toArray(r.thread));
     }
     return o;
+}
+
+QVariantMap followUpItem(const QJsonObject &pull, const QJsonArray &threads)
+{
+    const auto entries = [](const QJsonValue &connection) {
+        QVariantList result;
+        for (const auto &v : connection.toObject().value(QLatin1String("nodes")).toArray()) {
+            const auto c = v.toObject();
+            // hidden on the website: spam, off-topic, outdated
+            if (c.value(QLatin1String("isMinimized")).toBool()) {
+                continue;
+            }
+            // GitHub records every answer in a review thread as an empty review
+            if (str(c, "state") == QLatin1String("COMMENTED") && str(c, "body").trimmed().isEmpty()) {
+                continue;
+            }
+            const QString role = str(c, "authorAssociation");
+            result << QVariantMap{{QStringLiteral("author"), c.value(QLatin1String("author")).toObject().value(QLatin1String("login")).toString(QStringLiteral("ghost"))},
+                                  {QStringLiteral("role"), role == QLatin1String("NONE") ? QString() : role},
+                                  {QStringLiteral("createdAt"), str(c, "createdAt")},
+                                  {QStringLiteral("state"), str(c, "state")},
+                                  {QStringLiteral("url"), str(c, "url")},
+                                  {QStringLiteral("body"), str(c, "body")}};
+        }
+        return result;
+    };
+    QVariantList open;
+    for (const auto &v : threads) {
+        const auto t = v.toObject();
+        const auto comments = entries(t.value(QLatin1String("comments")));
+        if (t.value(QLatin1String("isResolved")).toBool() || comments.isEmpty()) {
+            continue;
+        }
+        const auto line = t.value(QLatin1String("line"));
+        open << QVariantMap{{QStringLiteral("path"), str(t, "path")},
+                            {QStringLiteral("line"), (line.isDouble() ? line : t.value(QLatin1String("originalLine"))).toInt()},
+                            {QStringLiteral("outdated"), t.value(QLatin1String("isOutdated")).toBool()},
+                            {QStringLiteral("diff"), str(t.value(QLatin1String("comments")).toObject().value(QLatin1String("nodes")).toArray().first().toObject(), "diffHunk")},
+                            {QStringLiteral("comments"), comments}};
+    }
+    return {{QStringLiteral("title"), str(pull, "title")},
+            {QStringLiteral("body"), str(pull, "body")},
+            {QStringLiteral("baseRef"), str(pull, "baseRefName")},
+            {QStringLiteral("headOid"), str(pull, "headRefOid")},
+            {QStringLiteral("comments"), entries(pull.value(QLatin1String("comments")))},
+            {QStringLiteral("reviews"), entries(pull.value(QLatin1String("reviews")))},
+            {QStringLiteral("reviewThreads"), open}};
+}
+
+QString threadsMarkdown(const Request &r)
+{
+    // GitHub sends the whole hunk above the commented line
+    constexpr int diffLines = 12;
+    QString md;
+    QTextStream s(&md);
+    for (const auto &t : r.reviewThreads) {
+        s << "\n## Unresolved review thread on " << t.value(QStringLiteral("path")).toString();
+        if (const int line = t.value(QStringLiteral("line")).toInt(); line > 0) {
+            s << " line " << line;
+        }
+        s << (t.value(QStringLiteral("outdated")).toBool() ? " (outdated: the code changed since)" : "") << "\n\n";
+        const auto diff = t.value(QStringLiteral("diff")).toString().split(QLatin1Char('\n'));
+        for (const auto &line : diff.mid(std::max<qsizetype>(0, diff.size() - diffLines))) {
+            s << "    " << line << "\n";
+        }
+        for (const auto &v : t.value(QStringLiteral("comments")).toList()) {
+            const auto c = v.toMap();
+            s << "\n### " << byline(c) << "\n\n" << c.value(QStringLiteral("body")).toString() << "\n";
+        }
+    }
+    return md;
+}
+
+QString byline(const QVariantMap &comment)
+{
+    const auto text = [&comment](const char *key) {
+        return comment.value(QLatin1String(key)).toString();
+    };
+    QString line = text("author");
+    if (!text("role").isEmpty()) {
+        line += QStringLiteral(" (%1)").arg(text("role"));
+    }
+    if (!text("createdAt").isEmpty()) {
+        line += QStringLiteral(" at ") + text("createdAt");
+    }
+    return text("url").isEmpty() ? line : line + QStringLiteral(", ") + text("url");
 }
 
 QString checksMarkdown(const Request &r)

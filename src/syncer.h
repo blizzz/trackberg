@@ -63,6 +63,8 @@ public:
     Q_INVOKABLE void fetchPrFiles(const QString &host, const QString &owner, const QString &name, int number, const QString &baseOid, const QString &headOid);
     // CI check results of a commit, for Claude reviews
     Q_INVOKABLE void fetchChecks(const QString &host, const QString &owner, const QString &name, int number, const QString &headOid);
+    // an open pull request with its newest comments and unresolved review threads as they are now, for a follow-up by Claude
+    Q_INVOKABLE void fetchFollowUp(const QString &host, const QString &owner, const QString &name, int number);
 
 Q_SIGNALS:
     void runningChanged();
@@ -82,6 +84,7 @@ Q_SIGNALS:
     void userLoaded(const QString &login, const QVariantMap &user, const QString &error);
     // `owner` is "host/owner" outside GitHub, also in checksLoaded()
     void prFilesLoaded(const QString &owner, const QString &name, int number, const QString &headOid, const QVariantList &files, bool truncated, const QString &error);
+    void followUpLoaded(const QString &owner, const QString &name, int number, const QVariantMap &item, const QString &error);
     void checksLoaded(const QString &owner, const QString &name, int number, const QString &headOid, const QVariantList &checks, const QString &error);
 
 private:
@@ -133,6 +136,8 @@ private:
     QCoro::Task<> doFetchPrFiles(QString owner, QString name, int number, QString baseOid, QString headOid);
     QCoro::Task<> doFetchForgejoPrFiles(QString host, QString owner, QString name, int number, QString baseOid, QString headOid);
     QCoro::Task<> doFetchForgejoChecks(QString host, QString owner, QString name, int number, QString headOid);
+    QCoro::Task<> doFetchFollowUp(QString owner, QString name, int number);
+    QCoro::Task<> doFetchForgejoFollowUp(QString host, QString owner, QString name, int number);
     QCoro::Task<> doFetchChecks(QString owner, QString name, int number, QString headOid);
     void setStatus(const QString &status);
     void setKeychainError(const QString &error);

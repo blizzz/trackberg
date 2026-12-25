@@ -6,6 +6,10 @@ All notable changes to Trackberg are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "Follow Up…" on open pull requests of public repositories (GitHub and Forgejo) lets Claude Code address the review feedback, including unresolved comments on code lines, or only resolve conflicts. Small changes are delivered as fixup commits, larger ones as new commits, and conflicts as a rebased patch series. `replies.md` says what was done about each comment. Nothing is pushed or posted. Needs the new `trackberg-claude` on the Claude account.
+
 ## [0.5.0] - 2026-12-25
 
 ### Changed

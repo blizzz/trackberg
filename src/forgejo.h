@@ -61,6 +61,8 @@ bool hasReview(const QJsonArray &timeline);
 QJsonObject itemNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, bool withBodies = false);
 // itemNode() plus what only the item page shows
 QJsonObject detailNode(const Source &source, const QJsonObject &item, const QJsonArray &comments, const QJsonArray &reviews, const QJsonObject &pull);
+// a review's code comments as GraphQL review threads
+QJsonArray reviewThreads(const Source &source, const QJsonArray &comments);
 // changed file of a pull request; `base` is where it was before, both empty when it did not exist there
 struct ChangedFile {
     QString base;

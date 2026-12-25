@@ -46,6 +46,8 @@ Kirigami.ScrollablePage {
     readonly property var implementation: claudeKey ? (Claude.implementations[claudeKey] ?? null) : null
     readonly property bool implementing: implementation !== null && !["done", "failed", "cancelled"].includes(implementation.status)
     property string implementError
+    // {mode, notes} while the pull request's current state is fetched
+    property var followUpRequest: null
     property string claudeQuestion
     readonly property var followUps: claudeResult.followUps ?? []
 
@@ -218,6 +220,20 @@ Kirigami.ScrollablePage {
             page.preparingClaude = false;
             page.continueClaude(request);
         }
+        function onFollowUpLoaded(owner, name, number, item, error) {
+            if (!page.followUpRequest || Claude.key(owner, name, number) !== page.claudeKey) {
+                return;
+            }
+            const d = page.details;
+            const request = Object.assign({}, item, page.followUpRequest, {
+                host: d.host ?? "github.com", owner: d.owner, repo: d.name, number: page.number, isPrivate: d.isPrivate
+            });
+            page.followUpRequest = null;
+            const failure = error || Claude.followUp(request);
+            if (failure) {
+                page.implementError = failure;
+            }
+        }
         function onPrFilesLoaded(owner, name, number, headOid, files, truncated, error) {
             if (page.claudeRequest?.headOid !== headOid || Claude.key(owner, name, number) !== page.claudeKey) {
                 return;
@@ -351,6 +367,12 @@ Kirigami.ScrollablePage {
         }
     }
 
+    function startFollowUp(mode, notes) {
+        page.implementError = "";
+        page.followUpRequest = { mode: mode, notes: notes };
+        Syncer.fetchFollowUp(page.details.host ?? "github.com", page.details.owner, page.details.name, page.number);
+    }
+
     function implementationText(j) {
         const text = implementationStatusText(j);
         return j.costUsd > 0 ? i18n("%1 Cost so far: %2 USD (API-equivalent).", text, j.costUsd.toFixed(2)) : text;
@@ -360,17 +382,26 @@ Kirigami.ScrollablePage {
         const stage = i18n("stage %1 of %2 (%3), round %4", j.stage + 1, j.stageCount, j.stageName, j.round + 1);
         switch (j.status) {
         case "running":
+            if (j.mode) {
+                return j.mode === "conflicts" ? i18n("Claude is resolving the conflicts, now in %1. You get a notification when it is done or has a question.", stage)
+                                              : i18n("Claude is addressing the feedback, now in %1. This takes long; you get a notification when it is done or has a question.", stage);
+            }
             return i18n("Claude is implementing the issue, now in %1. This takes long; you get a notification when it is done or has a question.", stage);
         case "waiting-user":
             return i18n("Claude has a question in %1:", stage);
         case "waiting-quota":
-            return i18n("The Claude usage limit is reached. The implementation continues in %1 after %2.", stage,
+            return i18n("The Claude usage limit is reached. Claude continues in %1 after %2.", stage,
                         new Date(j.retryAt * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat));
         case "failed":
-            return i18n("The implementation failed in %1: %2", stage, j.error);
+            return j.mode ? i18n("The follow-up failed in %1: %2", stage, j.error) : i18n("The implementation failed in %1: %2", stage, j.error);
         case "cancelled":
-            return i18n("The implementation was cancelled in %1.", stage);
+            return j.mode ? i18n("The follow-up was cancelled in %1.", stage) : i18n("The implementation was cancelled in %1.", stage);
         default:
+            if (j.mode) {
+                const patches = j.target ? i18n("The patches in %1 are the whole pull request, rebased. Reset your branch to %2, apply them with \"git am\" and force-push.", j.outputDir, j.target.slice(0, 12))
+                                         : i18n("Patches in %1, if any were needed, apply on top of the pull request with \"git am\".", j.outputDir);
+                return j.mode === "feedback" ? i18n("The follow-up is done. %1 replies.md there says what was done about each comment.", patches) : i18n("The conflicts are resolved. %1", patches);
+            }
             return i18n("The implementation is done. The patches, screenshots and the log of all prompts and replies are in %1.", j.outputDir);
         }
     }
@@ -463,6 +494,18 @@ Kirigami.ScrollablePage {
             onTriggered: {
                 notesEditor.text = "";
                 implementDialog.open();
+            }
+        },
+        Kirigami.Action {
+            visible: Claude.enabled && Claude.fullAccess && page.claudeUsable && page.isPr && page.details.state === "OPEN"
+            enabled: !page.implementing && !page.followUpRequest && !page.details.isPrivate
+            icon.name: "run-build"
+            text: i18n("Follow Up…")
+            tooltip: page.details.isPrivate ? i18n("Not for private repositories: the Claude account cannot clone them")
+                                            : i18n("Let Claude Code address review feedback or resolve conflicts")
+            onTriggered: {
+                followUpNotes.text = "";
+                followUpDialog.open();
             }
         },
         Kirigami.Action {
@@ -570,6 +613,74 @@ Kirigami.ScrollablePage {
 
                 QQC2.TextArea {
                     id: notesEditor
+                    wrapMode: TextEdit.Wrap
+                    Accessible.name: i18n("Additional information")
+                }
+            }
+        }
+    }
+
+    Kirigami.Dialog {
+        id: followUpDialog
+        parent: page.QQC2.Overlay.overlay
+        title: i18n("Follow up with Claude")
+        preferredWidth: Kirigami.Units.gridUnit * 36
+        padding: Kirigami.Units.largeSpacing
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                icon.name: "run-build"
+                text: i18n("Start")
+                onTriggered: {
+                    followUpDialog.close();
+                    page.startFollowUp(conflictsButton.checked ? "conflicts" : "feedback", followUpNotes.text);
+                }
+            }
+        ]
+
+        ColumnLayout {
+            QQC2.RadioButton {
+                id: feedbackButton
+                Layout.fillWidth: true
+                checked: true
+                text: i18n("Address the review feedback")
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit * 2
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 32
+                wrapMode: Text.Wrap
+                color: Kirigami.Theme.disabledTextColor
+                text: i18n("Unresolved review threads, reviews and comments. Small changes become fixup commits, larger ones new commits. Rebases first if there are conflicts.")
+            }
+            QQC2.RadioButton {
+                id: conflictsButton
+                Layout.fillWidth: true
+                text: i18n("Only resolve conflicts")
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit * 2
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 32
+                wrapMode: Text.Wrap
+                color: Kirigami.Theme.disabledTextColor
+                text: i18n("Rebases the pull request onto its target branch. Uses Claude only where git cannot do it alone.")
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 34
+                wrapMode: Text.Wrap
+                text: i18n("Nothing is pushed or posted: patches and a log end up in the service's output directory. Claude runs with all rights of its account and runs the pull request's code.")
+            }
+            QQC2.Label {
+                text: i18n("Additional information (optional, takes precedence over the comments):")
+            }
+            QQC2.ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 8
+
+                QQC2.TextArea {
+                    id: followUpNotes
                     wrapMode: TextEdit.Wrap
                     Accessible.name: i18n("Additional information")
                 }
@@ -710,7 +821,7 @@ Kirigami.ScrollablePage {
                 Kirigami.Action {
                     visible: page.implementing
                     icon.name: "dialog-cancel"
-                    text: i18n("Cancel Implementation")
+                    text: page.isPr ? i18n("Cancel Follow-Up") : i18n("Cancel Implementation")
                     onTriggered: Claude.cancelImplementation(page.details.host ?? "github.com", page.details.owner, page.details.name, page.number)
                 }
             ]

@@ -29,6 +29,9 @@ struct Stage {
 };
 
 QList<Stage> defaultStages();
+// follow-ups on a pull request: "feedback" addresses its reviews, "conflicts" only rebases it
+bool validMode(const QString &mode);
+QList<Stage> followUpStages(const QString &mode);
 QJsonArray toJson(const QList<Stage> &stages);
 std::optional<QList<Stage>> stagesFromJson(const QJsonValue &value, QString *error);
 
@@ -75,6 +78,15 @@ struct Job {
     int number = 0;
     QString title;
     QString notes;
+    // a follow-up on a pull request, see followUpStages(); empty: implements an issue
+    QString mode;
+    // the pull request's target branch, its head, and where its own commits begin
+    QString baseRef;
+    QString headOid;
+    QString mergeBase;
+    // the commit the pull request is rebased onto, empty when it is not; rebasing: stage 0 still has to do it
+    QString target;
+    bool rebasing = false;
     QList<Stage> stages;
     int maxRounds = defaultMaxRounds;
     // running, waiting-user, waiting-quota, failed, done, cancelled
@@ -108,6 +120,8 @@ std::optional<Job> jobFromJson(const QJsonObject &o);
 // what Trackberg shows
 QJsonObject summary(const Job &job);
 bool finished(const Job &job);
+// the delivered patches begin after this commit
+QString seriesStart(const Job &job);
 
 struct Outcome {
     bool valid = false;

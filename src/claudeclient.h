@@ -65,6 +65,8 @@ public:
     Q_INVOKABLE static QVariantList defaultImplementStages();
     // request as for run(), without kind; the stages and round limit come from the settings. Returns an error, or an empty string when sent
     Q_INVOKABLE QString implement(QVariantMap request);
+    // lets Claude continue an open pull request, request.mode as in Implement::followUpStages(); returns an error or nothing
+    Q_INVOKABLE QString followUp(QVariantMap request);
     Q_INVOKABLE void answerImplementation(const QString &host, const QString &owner, const QString &repo, int number, const QString &answer);
     Q_INVOKABLE void cancelImplementation(const QString &host, const QString &owner, const QString &repo, int number);
     Q_INVOKABLE void resumeImplementation(const QString &host, const QString &owner, const QString &repo, int number);
@@ -84,6 +86,7 @@ Q_SIGNALS:
     void openRequested(const QString &owner, const QString &repo, int number);
 
 private:
+    QString startJob(QVariantMap request);
     struct Reply {
         QJsonObject data;
         QString error;

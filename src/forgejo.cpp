@@ -263,6 +263,43 @@ QJsonObject Forgejo::itemNode(const Source &source, const QJsonObject &item, con
             {QStringLiteral("reviews"), nodes(reviewNodes, QStringLiteral("submittedAt"))}};
 }
 
+QJsonArray Forgejo::reviewThreads(const Source &source, const QJsonArray &comments)
+{
+    struct Thread {
+        QJsonObject node;
+        QJsonArray comments;
+        bool resolved = false;
+    };
+    // answers belong to the same review and line as the comment they answer
+    QList<QString> order;
+    QHash<QString, Thread> threads;
+    for (const auto &v : comments) {
+        const auto c = v.toObject();
+        const QString path = c.value(QStringLiteral("path")).toString();
+        const int line = c.value(QStringLiteral("position")).toInt();
+        const int oldLine = c.value(QStringLiteral("original_position")).toInt();
+        const QString key = QStringLiteral("%1 %2 %3").arg(line).arg(oldLine).arg(path);
+        if (!threads.contains(key)) {
+            order << key;
+            threads[key].node = {{QStringLiteral("path"), path}, {QStringLiteral("line"), line > 0 ? line : oldLine}};
+        }
+        auto &thread = threads[key];
+        thread.resolved = thread.resolved || c.value(QStringLiteral("resolver")).isObject();
+        auto node = commentNode(source, c, true);
+        node.insert(QStringLiteral("url"), c.value(QStringLiteral("html_url")));
+        node.insert(QStringLiteral("diffHunk"), c.value(QStringLiteral("diff_hunk")));
+        thread.comments << node;
+    }
+    QJsonArray result;
+    for (const auto &key : std::as_const(order)) {
+        auto node = threads[key].node;
+        node.insert(QStringLiteral("isResolved"), threads[key].resolved);
+        node.insert(QStringLiteral("comments"), QJsonObject{{QStringLiteral("nodes"), threads[key].comments}});
+        result << node;
+    }
+    return result;
+}
+
 Forgejo::ChangedFile Forgejo::changedFile(const QJsonObject &file)
 {
     const QString name = file.value(QStringLiteral("filename")).toString();

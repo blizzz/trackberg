@@ -222,7 +222,7 @@ QCoro::Task<QString> ClaudeClient::hostError(QJsonObject request)
         co_return i18n("The Claude account runs an older trackberg-claude that implements only GitHub issues. Update it there.");
     }
     // the others concern a job that exists; cancelling must always work
-    if ((analysis || kind == QLatin1String("implement")) && !status.data.value(QStringLiteral("hosts")).toArray().contains(host)) {
+    if ((analysis || kind == QLatin1String("implement") || kind == QLatin1String("followup")) && !status.data.value(QStringLiteral("hosts")).toArray().contains(host)) {
         co_return i18n("The Claude account does not allow %1 yet. Add it to AllowedHosts in ~/.config/trackberg-claude.conf of %2.", host, account());
     }
     co_return QString();
@@ -385,6 +385,17 @@ QString ClaudeClient::implement(QVariantMap request)
 {
     request.insert(QStringLiteral("kind"), QStringLiteral("implement"));
     request.insert(QStringLiteral("stages"), implementStages());
+    return startJob(request);
+}
+
+QString ClaudeClient::followUp(QVariantMap request)
+{
+    request.insert(QStringLiteral("kind"), QStringLiteral("followup"));
+    return startJob(request);
+}
+
+QString ClaudeClient::startJob(QVariantMap request)
+{
     request.insert(QStringLiteral("maxRounds"), implementMaxRounds());
     QString error;
     const auto parsed = ClaudeCore::parse(QJsonDocument(QJsonObject::fromVariantMap(request)).toJson(QJsonDocument::Compact), &error);
@@ -428,7 +439,8 @@ QCoro::Task<> ClaudeClient::command(QJsonObject request)
     }
     const auto reply = co_await send(request);
     if (!reply.error.isEmpty()) {
-        Q_EMIT implementationError(k, reply.error);
+        const bool outdated = request.value(QStringLiteral("kind")).toString() == QLatin1String("followup") && reply.error == QLatin1String("unknown kind");
+        Q_EMIT implementationError(k, outdated ? i18n("The Claude account runs an older trackberg-claude that cannot follow up on pull requests. Update it there.") : reply.error);
         co_return;
     }
     const auto job = reply.data.value(QStringLiteral("job")).toObject().toVariantMap();
@@ -482,12 +494,14 @@ void ClaudeClient::notify(const QVariantMap &job)
     const int number = job.value(QStringLiteral("number")).toInt();
     const QString item = QStringLiteral("%1/%2#%3").arg(owner, repo).arg(number);
     const QString status = job.value(QStringLiteral("status")).toString();
+    const bool followUp = !job.value(QStringLiteral("mode")).toString().isEmpty();
     auto *n = new KNotification(QStringLiteral("implement"));
     n->setTitle(status == QLatin1String("waiting-user") ? i18n("Claude has a question about %1", item)
-                    : status == QLatin1String("done")   ? i18n("Implementation of %1 is done", item)
-                                                        : i18n("Implementation of %1 failed", item));
+                    : status == QLatin1String("done")   ? (followUp ? i18n("Follow-up on %1 is done", item) : i18n("Implementation of %1 is done", item))
+                    : followUp                           ? i18n("Follow-up on %1 failed", item)
+                                                         : i18n("Implementation of %1 failed", item));
     n->setText(status == QLatin1String("waiting-user") ? job.value(QStringLiteral("question")).toString().toHtmlEscaped()
-                   : status == QLatin1String("done")   ? i18n("Patches, screenshots and the log are in %1", job.value(QStringLiteral("outputDir")).toString())
+                   : status == QLatin1String("done")   ? i18n("The results and the log are in %1", job.value(QStringLiteral("outputDir")).toString())
                                                        : job.value(QStringLiteral("error")).toString().toHtmlEscaped());
     auto *open = n->addDefaultAction(i18n("Open"));
     connect(open, &KNotificationAction::activated, this, [this, n, owner, repo, number] {

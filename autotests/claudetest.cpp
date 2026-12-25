@@ -128,6 +128,30 @@ private Q_SLOTS:
         QVERIFY(testImage(images, QStringLiteral("git.example.com/o"), QStringLiteral("r")).isEmpty());
     }
 
+    void testFollowUpItem()
+    {
+        const auto pull = QJsonDocument::fromJson(R"({"title":"T","body":"B","baseRefName":"main","headRefOid":"h","comments":{"nodes":[{"author":{"login":"spam"},"body":"buy","isMinimized":true},{"author":null,"authorAssociation":"NONE","body":"hm","createdAt":"C"}]},"reviews":{"nodes":[{"author":{"login":"m"},"authorAssociation":"MEMBER","state":"COMMENTED","body":""},{"author":{"login":"m"},"authorAssociation":"MEMBER","state":"CHANGES_REQUESTED","body":""}]}})").object();
+        const auto threads = QJsonDocument::fromJson(R"([{"isResolved":true,"path":"done.php","line":1,"comments":{"nodes":[{"body":"x"}]}},{"isResolved":false,"isOutdated":true,"path":"a.php","line":null,"originalLine":7,"comments":{"nodes":[{"author":{"login":"m"},"authorAssociation":"MEMBER","createdAt":"D","url":"LINK","body":"Rename","diffHunk":"@@ x\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n+last"},{"author":{"login":"dev"},"body":"Why?"}]}}])").array();
+        const auto item = followUpItem(pull, threads);
+        QCOMPARE(item.value(QStringLiteral("baseRef")).toString(), QStringLiteral("main"));
+        QCOMPARE(item.value(QStringLiteral("headOid")).toString(), QStringLiteral("h"));
+        QCOMPARE(item.value(QStringLiteral("comments")).toList().size(), 1);
+        QCOMPARE(byline(item.value(QStringLiteral("comments")).toList().first().toMap()), QStringLiteral("ghost at C"));
+        QCOMPARE(item.value(QStringLiteral("reviews")).toList().size(), 1);
+        Request r;
+        for (const auto &t : item.value(QStringLiteral("reviewThreads")).toList()) {
+            r.reviewThreads << t.toMap();
+        }
+        QCOMPARE(r.reviewThreads.size(), 1);
+        const QString md = threadsMarkdown(r);
+        QVERIFY(md.contains(QStringLiteral("thread on a.php line 7 (outdated")));
+        QVERIFY(md.contains(QStringLiteral("### m (MEMBER) at D, LINK\n\nRename")));
+        QVERIFY(md.contains(QStringLiteral("    +last")));
+        QVERIFY(!md.contains(QStringLiteral("@@ x")));
+        QVERIFY(md.contains(QStringLiteral("### dev\n\nWhy?")));
+        QVERIFY(threadsMarkdown({}).isEmpty());
+    }
+
     void testChecks()
     {
         QString error;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -74,7 +75,10 @@ struct Request {
     QList<QVariantMap> thread;
     // replaces defaultInstructions(kind); on a follow-up, the instructions the earlier result was made with
     QString instructions;
-    // kind "implement": the user's extra information, the stages and the round limit; kind "answer": the answer to the job's question
+    // kind "followup", on a pull request: see Implement::followUpStages(), and its unresolved review threads {path, line, outdated, diff, comments}
+    QString mode;
+    QList<QVariantMap> reviewThreads;
+    // kinds "implement" and "followup": the user's extra information, the round limit and (only "implement") the stages; kind "answer": the answer to the job's question
     QString notes;
     QList<Implement::Stage> stages;
     int maxRounds = Implement::defaultMaxRounds;
@@ -95,6 +99,13 @@ bool validOid(const QString &oid);
 // hosts other than github.com only for "analyze" and "review"
 std::optional<Request> parse(const QByteArray &line, QString *error);
 QJsonObject toJson(const Request &request);
+
+// what kind "followup" needs of a pull request, from a GraphQL PullRequest (or Forgejo's data in that shape)
+QVariantMap followUpItem(const QJsonObject &pull, const QJsonArray &threads);
+// who wrote a comment or review and when, with role and link if known
+QString byline(const QVariantMap &comment);
+// the unresolved review threads for request.md
+QString threadsMarkdown(const Request &request);
 
 // the CI section of request.md; empty when the request carries no CI information
 QString checksMarkdown(const Request &request);

@@ -336,6 +336,26 @@ private Q_SLOTS:
         QCOMPARE(avatar("http://codeberg.org/avatars/x"), QString());
     }
 
+    void testReviewThreads()
+    {
+        // as Forgejo 15 sends them: an answer has the review and line of the comment it answers
+        const auto comments = json(R"({"c": [
+            {"id": 2, "body": "Use Ten", "user": {"id": 2, "login": "maint"}, "resolver": null, "path": "a.txt", "position": 10, "original_position": 0, "diff_hunk": "+ten", "html_url": "u"},
+            {"id": 5, "body": "reply", "user": {"id": 1, "login": "dev"}, "resolver": null, "path": "a.txt", "position": 10, "original_position": 0},
+            {"id": 3, "body": "old side", "user": {"id": 2, "login": "maint"}, "resolver": {"id": 1, "login": "dev"}, "path": "a.txt", "position": 0, "original_position": 20}]})").value(u"c"_s).toArray();
+        const auto threads = Forgejo::reviewThreads(source(), comments);
+        QCOMPARE(threads.size(), 2);
+        const auto first = threads.at(0).toObject();
+        QCOMPARE(first.value(u"line"_s).toInt(), 10);
+        QVERIFY(!first.value(u"isResolved"_s).toBool());
+        const auto nodes = first.value(u"comments"_s).toObject().value(u"nodes"_s).toArray();
+        QCOMPARE(nodes.size(), 2);
+        QCOMPARE(nodes.first().toObject().value(u"author"_s).toObject().value(u"login"_s).toString(), u"maint@codeberg.org"_s);
+        QCOMPARE(nodes.first().toObject().value(u"diffHunk"_s).toString(), u"+ten"_s);
+        QCOMPARE(threads.at(1).toObject().value(u"line"_s).toInt(), 20);
+        QVERIFY(threads.at(1).toObject().value(u"isResolved"_s).toBool());
+    }
+
     void testSameLoginOnTwoHosts()
     {
         QSqlQuery q;

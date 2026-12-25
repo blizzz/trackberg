@@ -208,6 +208,43 @@ private Q_SLOTS:
         QVERIFY(!jobFromJson(broken));
     }
 
+    void testFollowUp()
+    {
+        for (const auto &mode : {QStringLiteral("feedback"), QStringLiteral("conflicts")}) {
+            QString error;
+            QVERIFY(stagesFromJson(toJson(followUpStages(mode)), &error));
+            auto j = job();
+            j.mode = mode;
+            j.stages = followUpStages(mode);
+            j.base = QStringLiteral("b");
+            QCOMPARE(seriesStart(j), QStringLiteral("b"));
+            j.baseRef = QStringLiteral("main");
+            j.headOid = QStringLiteral("h");
+            j.mergeBase = QStringLiteral("m");
+            j.target = QStringLiteral("t");
+            j.rebasing = true;
+            QCOMPARE(seriesStart(j), QStringLiteral("t"));
+            // a runner from before follow-ups would implement the pull request as an issue on the default branch
+            QVERIFY(!toJson(j).contains(QStringLiteral("owner")));
+            QVERIFY(!toJson(j).contains(QStringLiteral("hostOwner")));
+            const auto back = jobFromJson(toJson(j));
+            QVERIFY(back);
+            QCOMPARE(back->owner, j.owner);
+            QCOMPARE(back->mode, mode);
+            QCOMPARE(back->baseRef, j.baseRef);
+            QCOMPARE(back->headOid, j.headOid);
+            QCOMPARE(back->mergeBase, j.mergeBase);
+            QCOMPARE(back->target, j.target);
+            QVERIFY(back->rebasing);
+            QCOMPARE(summary(j).value(QStringLiteral("mode")).toString(), mode);
+            auto broken = toJson(j);
+            broken.insert(QStringLiteral("mode"), QStringLiteral("other"));
+            QVERIFY(!jobFromJson(broken));
+        }
+        QCOMPARE(followUpStages(QStringLiteral("feedback")).size(), 5);
+        QCOMPARE(followUpStages(QStringLiteral("conflicts")).size(), 3);
+    }
+
     void testStages()
     {
         QString error;
@@ -242,6 +279,30 @@ private Q_SLOTS:
         o.remove(QStringLiteral("maxRounds"));
         o.remove(QStringLiteral("stages"));
         QVERIFY(!ClaudeCore::parse(json(o), &error));
+
+        QJsonObject f{{QStringLiteral("kind"), QStringLiteral("followup")},
+                      {QStringLiteral("owner"), QStringLiteral("nextcloud")},
+                      {QStringLiteral("repo"), QStringLiteral("server")},
+                      {QStringLiteral("number"), 8},
+                      {QStringLiteral("mode"), QStringLiteral("feedback")},
+                      {QStringLiteral("notes"), QStringLiteral("skip the rename")},
+                      {QStringLiteral("baseRef"), QStringLiteral("main")},
+                      {QStringLiteral("headOid"), QString(40, QLatin1Char('a'))},
+                      {QStringLiteral("reviewThreads"), QJsonArray{QJsonObject{{QStringLiteral("path"), QStringLiteral("a.php")}}}}};
+        r = ClaudeCore::parse(json(f), &error);
+        QVERIFY2(r, qPrintable(error));
+        const auto again = ClaudeCore::parse(json(ClaudeCore::toJson(*r)), &error);
+        QVERIFY2(again, qPrintable(error));
+        QCOMPARE(again->mode, QStringLiteral("feedback"));
+        QCOMPARE(again->notes, QStringLiteral("skip the rename"));
+        QCOMPARE(again->reviewThreads.size(), 1);
+        for (const char *key : {"mode", "baseRef", "headOid"}) {
+            auto broken = f;
+            broken.remove(QLatin1String(key));
+            QVERIFY2(!ClaudeCore::parse(json(broken), &error), key);
+        }
+        f.insert(QStringLiteral("isPrivate"), true);
+        QVERIFY(!ClaudeCore::parse(json(f), &error));
 
         QJsonObject a{{QStringLiteral("kind"), QStringLiteral("answer")},
                       {QStringLiteral("owner"), QStringLiteral("nextcloud")},

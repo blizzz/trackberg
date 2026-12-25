@@ -62,6 +62,11 @@ qint64 integer(const QJsonObject &o, const char *key)
     return qint64(o.value(QLatin1String(key)).toDouble());
 }
 
+QString ownerField(const QString &host, const QString &mode)
+{
+    return !mode.isEmpty() ? QStringLiteral("prOwner") : host == Forgejo::github ? QStringLiteral("owner") : QStringLiteral("hostOwner");
+}
+
 void restart(Job &job)
 {
     job.attempts = 0;
@@ -114,6 +119,49 @@ QList<Stage> defaultStages()
     };
 }
 
+bool validMode(const QString &mode)
+{
+    return mode == QLatin1String("feedback") || mode == QLatin1String("conflicts");
+}
+
+QList<Stage> followUpStages(const QString &mode)
+{
+    const Stage commits{QStringLiteral("Commits"),
+                        QStringLiteral("Form the staged changes into commits on top of the pull request's own commits, which must stay as they are: never amend, reorder or squash them. "
+                                       "A small change that belongs to one of the pull request's own commits becomes a fixup commit for it (git commit --fixup=<commit>). "
+                                       "A more substantial change becomes a new commit of its own, one per logical change, with a short commit message to the point. "
+                                       "Every change must be committed.")};
+    if (mode == QLatin1String("conflicts")) {
+        return {
+            {QStringLiteral("Rebase"),
+             QStringLiteral("As a senior software engineer, resolve the conflicts. Understand what both sides wanted before you resolve one, and keep both intentions. "
+                            "Change nothing that the rebase does not need, and do not address review comments. Build the project and run the tests that cover the conflicting code.")},
+            {QStringLiteral("Correctness"),
+             QStringLiteral("As a senior engineer who did not do this, check whether the conflicts were resolved correctly: nothing of the pull request and nothing of the target branch "
+                            "may be lost or undone, and code that merged without a conflict must still fit together (renamed or changed functions, moved code). "
+                            "Report only defects with a concrete trigger and a wrong outcome.")},
+            commits,
+        };
+    }
+    QList<Stage> stages{
+        {QStringLiteral("Implementation"),
+         QStringLiteral("As a senior full-stack web developer, address the open feedback on the pull request yourself: unresolved review threads, reviews that request changes and comments "
+                        "that ask for something and are not settled yet. Do exactly what is asked and nothing beyond it, at its cause, and follow the conventions of the repository. "
+                        "Add or update tests where it makes sense, build the project and run the relevant tests if the environment allows it.")},
+        {QStringLiteral("Correctness"),
+         QStringLiteral("As a senior engineer who did not write this, check whether the changes are correct. Read request.md and the diff before anything else. "
+                        "Is every open request of the reviewers addressed as they meant it, or declined in replies.md for a good reason? Do callers and edge cases still work? "
+                        "Can a failure lose or corrupt data? Did anything change that nobody asked for? "
+                        "Report only defects with a concrete trigger and a wrong outcome, and leave style to others.")},
+    };
+    for (const auto &stage : defaultStages()) {
+        if (stage.name == QLatin1String("Security") || stage.name == QLatin1String("Tests")) {
+            stages << stage;
+        }
+    }
+    return stages << commits;
+}
+
 QJsonArray toJson(const QList<Stage> &stages)
 {
     QJsonArray result;
@@ -159,8 +207,14 @@ QJsonObject toJson(const Job &job)
     }
     return {
         {QStringLiteral("host"), job.host},
-        // a runner from before "host" must not take this for a GitHub repository: it refuses jobs without "owner"
-        {job.host == Forgejo::github ? QStringLiteral("owner") : QStringLiteral("hostOwner"), job.owner},
+        // older runners must not take this for a GitHub repository or an issue: they refuse jobs without the owner they know
+        {ownerField(job.host, job.mode), job.owner},
+        {QStringLiteral("mode"), job.mode},
+        {QStringLiteral("baseRef"), job.baseRef},
+        {QStringLiteral("headOid"), job.headOid},
+        {QStringLiteral("mergeBase"), job.mergeBase},
+        {QStringLiteral("target"), job.target},
+        {QStringLiteral("rebasing"), job.rebasing},
         {QStringLiteral("repo"), job.repo},
         {QStringLiteral("number"), job.number},
         {QStringLiteral("title"), job.title},
@@ -197,7 +251,16 @@ std::optional<Job> jobFromJson(const QJsonObject &o)
     }
     Job job;
     job.host = o.value(QLatin1String("host")).toString(Forgejo::github);
-    job.owner = str(o, job.host == Forgejo::github ? "owner" : "hostOwner");
+    job.mode = str(o, "mode");
+    if (!job.mode.isEmpty() && !validMode(job.mode)) {
+        return std::nullopt;
+    }
+    job.owner = o.value(ownerField(job.host, job.mode)).toString();
+    job.baseRef = str(o, "baseRef");
+    job.headOid = str(o, "headOid");
+    job.mergeBase = str(o, "mergeBase");
+    job.target = str(o, "target");
+    job.rebasing = o.value(QLatin1String("rebasing")).toBool();
     job.repo = str(o, "repo");
     job.number = number(o, "number");
     job.title = str(o, "title");
@@ -248,6 +311,8 @@ QJsonObject summary(const Job &job)
         {QStringLiteral("repo"), job.repo},
         {QStringLiteral("number"), job.number},
         {QStringLiteral("title"), job.title},
+        {QStringLiteral("mode"), job.mode},
+        {QStringLiteral("target"), job.target},
         {QStringLiteral("status"), job.status},
         {QStringLiteral("stage"), job.stage},
         {QStringLiteral("stageName"), job.stages.value(job.stage).name},
@@ -265,6 +330,11 @@ QJsonObject summary(const Job &job)
 bool finished(const Job &job)
 {
     return job.status == QLatin1String("done") || job.status == QLatin1String("failed") || job.status == QLatin1String("cancelled");
+}
+
+QString seriesStart(const Job &job)
+{
+    return job.target.isEmpty() ? job.base : job.target;
 }
 
 Outcome parseOutcome(const QString &text)
